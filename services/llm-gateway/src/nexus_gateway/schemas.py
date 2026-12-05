@@ -5,9 +5,18 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StringConstraints,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 ProviderKind = Literal[
     "openai",
@@ -24,6 +33,9 @@ CostBasis = Literal["provider_price", "operational_estimate", "none"]
 ReasoningEffort = Literal["none", "low", "medium", "high"]
 Alias = Annotated[str, Field(pattern=r"^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$")]
 Money = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=8)]
+ProviderName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+]
 
 _ALLOWED_SETTINGS = {
     "deterministic": {
@@ -41,6 +53,27 @@ _COMMON_SETTINGS = {"circuit_failure_threshold", "circuit_reset_seconds"}
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class PartialUpdate(Strict):
+    """Base of PATCH bodies: omitted fields keep their value and ``null`` clears a field.
+
+    ``null`` is accepted only for the fields in ``nullable_fields``. Elsewhere it is a validation error
+    naming the field, instead of being silently ignored.
+    """
+
+    nullable_fields: ClassVar[frozenset[str]] = frozenset()
+
+    @field_validator("*")
+    @classmethod
+    def _null_only_where_clearable(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None and info.field_name not in cls.nullable_fields:
+            raise ValueError("This field cannot be null; omit it to keep the current value.")
+        return value
+
+    def changes(self, *, exclude: set[str] | None = None) -> dict[str, Any]:
+        """The fields present in the request body, including explicit nulls."""
+        return self.model_dump(exclude_unset=True, exclude=exclude)
 
 
 def validate_provider_settings(kind: str, settings: dict[str, Any]) -> dict[str, Any]:
@@ -76,7 +109,7 @@ def validate_provider_settings(kind: str, settings: dict[str, Any]) -> dict[str,
 
 
 class ProviderCreate(Strict):
-    name: str = Field(min_length=1, max_length=120)
+    name: ProviderName
     kind: ProviderKind
     base_url: str | None = Field(default=None, max_length=500)
     api_key: SecretStr | None = Field(default=None, max_length=4096)
@@ -92,8 +125,11 @@ class ProviderCreate(Strict):
         return self
 
 
-class ProviderUpdate(Strict):
-    name: str | None = Field(default=None, min_length=1, max_length=120)
+class ProviderUpdate(PartialUpdate):
+    # null base_url restores the kind's default endpoint; null api_key changes nothing (use clear_api_key).
+    nullable_fields = frozenset({"base_url", "api_key"})
+
+    name: ProviderName | None = None
     base_url: str | None = Field(default=None, max_length=500)
     api_key: SecretStr | None = Field(default=None, max_length=4096)
     clear_api_key: bool = False
@@ -182,7 +218,9 @@ class ModelCreate(Strict):
     default_reasoning_effort: ReasoningEffort | None = None
 
 
-class ModelUpdate(Strict):
+class ModelUpdate(PartialUpdate):
+    nullable_fields = frozenset({"rpm_limit", "default_reasoning_effort"})
+
     display_name: str | None = Field(default=None, max_length=120)
     provider_model: str | None = Field(default=None, min_length=1, max_length=200)
     supports_streaming: bool | None = None
@@ -255,6 +293,7 @@ class InvocableModelOut(BaseModel):
     input_cost_per_million: Decimal
     output_cost_per_million: Decimal
     default_reasoning_effort: ReasoningEffort | None
+    approved: bool
 
 
 class BudgetCreate(Strict):
@@ -273,7 +312,7 @@ class BudgetCreate(Strict):
         return self
 
 
-class BudgetUpdate(Strict):
+class BudgetUpdate(PartialUpdate):
     limit_usd: Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=8)] | None = None
     enabled: bool | None = None
 

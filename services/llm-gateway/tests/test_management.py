@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 from sqlalchemy import select, text
 
+from nexus_common.ids import uuid7
 from nexus_gateway.audit import OutboxRelay, enqueue_audit_event
-from nexus_gateway.models import OutboxEvent, Provider
+from nexus_gateway.models import OutboxEvent, Provider, UsageRecord
 from nexus_gateway.service import GatewayState
 from tests.conftest import (
     FakeAuthorizer,
@@ -274,3 +275,110 @@ async def test_outbox_relay_delivers_once_and_backs_off_on_failure(
     assert received[0]["action"] == "model.created"
     assert received[0]["metadata"] == {"token": "[REDACTED]"}
     assert received[0]["actor"]["type"] == "user"
+
+
+async def test_patch_null_clears_only_clearable_fields(
+    client: httpx.AsyncClient, tenant: Tenant
+) -> None:
+    base, headers = _base(tenant), auth(tenant.admin_token)
+    provider = await create_provider(client, tenant)
+    model = await create_model(
+        client, tenant, provider["id"], "tuned", rpm_limit=60, default_reasoning_effort="low"
+    )
+    await create_model(client, tenant, provider["id"], "trial", approved=False)
+
+    cleared = await client.patch(
+        f"{base}/models/{model['id']}",
+        json={"rpm_limit": None, "default_reasoning_effort": None},
+        headers=headers,
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["rpm_limit"] is None
+    assert cleared.json()["default_reasoning_effort"] is None
+    # null is an error, not a silent no-op, for fields that always need a value.
+    rejected = await client.patch(
+        f"{base}/models/{model['id']}", json={"priority": None}, headers=headers
+    )
+    assert rejected.status_code == 400
+    assert [error["field"] for error in rejected.json()["errors"]] == ["priority"]
+
+    cloud = await create_provider(
+        client, tenant, kind="openai", base_url="https://llm-proxy.example.invalid/v1"
+    )
+    assert cloud["base_url"] == "https://llm-proxy.example.invalid/v1"
+    reset = await client.patch(
+        f"{base}/model-providers/{cloud['id']}", json={"base_url": None}, headers=headers
+    )
+    assert reset.status_code == 200, reset.text
+    assert reset.json()["base_url"] is None  # back to OpenAI's default endpoint
+    for body in ({"name": None}, {"name": "   "}, {"settings": None}):
+        response = await client.patch(
+            f"{base}/model-providers/{cloud['id']}", json=body, headers=headers
+        )
+        assert response.status_code == 400, body
+
+    budget = await client.post(
+        f"{base}/budgets",
+        json={"scope": "organization", "period": "monthly", "limit_usd": "5"},
+        headers=headers,
+    )
+    no_limit = await client.patch(
+        f"{base}/budgets/{budget.json()['id']}", json={"limit_usd": None}, headers=headers
+    )
+    assert no_limit.status_code == 400
+    assert [error["field"] for error in no_limit.json()["errors"]] == ["limit_usd"]
+
+    catalog = await client.get(
+        "/api/v1/llm/models", params={"workspace_id": str(tenant.workspace_id)}, headers=headers
+    )
+    assert {m["alias"]: m["approved"] for m in catalog.json()} == {"tuned": True, "trial": False}
+
+
+async def test_usage_days_filter_and_utc_day_buckets(
+    client: httpx.AsyncClient, state: GatewayState, tenant: Tenant
+) -> None:
+    now = datetime.now(UTC)
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    moments = [
+        now - timedelta(days=10),
+        midnight - timedelta(minutes=30),
+        midnight + timedelta(minutes=30),
+    ]
+    async with state.sessions() as session, session.begin():
+        for moment in moments:
+            session.add(
+                UsageRecord(
+                    id=uuid7(),
+                    organization_id=tenant.organization_id,
+                    workspace_id=tenant.workspace_id,
+                    user_id=tenant.admin_user_id,
+                    status="success",
+                    created_at=moment,
+                )
+            )
+    base, headers = f"{_base(tenant)}/llm-usage", auth(tenant.admin_token)
+    assert (await client.get(base, headers=headers)).json()["count"] == 3
+    assert (await client.get(base, params={"days": 7}, headers=headers)).json()["count"] == 2
+
+    # A database whose default time zone is not UTC must not move requests to another day: at
+    # America/New_York both records around UTC midnight would fall on the same local day.
+    engine = state.sessions.kw["bind"]
+    async with state.sessions() as session:
+        database = (await session.execute(text("SELECT current_database()"))).scalar_one()
+    async with state.sessions() as session, session.begin():
+        await session.execute(
+            text(f"ALTER DATABASE \"{database}\" SET timezone TO 'America/New_York'")
+        )
+    await engine.dispose()  # new connections pick up the database default
+    try:
+        async with state.sessions() as session:
+            assert (await session.execute(text("SHOW timezone"))).scalar_one() == "UTC"
+        summary = (await client.get(f"{base}/summary", params={"days": 30}, headers=headers)).json()
+    finally:
+        async with state.sessions() as session, session.begin():
+            await session.execute(text(f'ALTER DATABASE "{database}" RESET timezone'))
+        await engine.dispose()
+    assert [bucket["key"] for bucket in summary["by_day"]] == [
+        moment.date().isoformat() for moment in moments
+    ]
+    assert [bucket["requests"] for bucket in summary["by_day"]] == [1, 1, 1]

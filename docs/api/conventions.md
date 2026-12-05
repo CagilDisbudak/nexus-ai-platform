@@ -80,6 +80,16 @@ Errors use `Content-Type: application/problem+json`:
 - Filters are explicit query parameters documented per endpoint (for example `?action=`, `?outcome=`,
   `?occurred_after=`). Sorting uses `?ordering=field` or `?ordering=-field` with a documented allowlist.
 
+## Partial updates (PATCH)
+
+- A `PATCH` body contains only the fields to change; omitted fields keep their value.
+- `null` clears a field where the resource allows an empty value. Examples: a model's `rpm_limit` and
+  `default_reasoning_effort`, or a provider's `base_url`, which then falls back to the provider kind's
+  default endpoint.
+- For any other field, `null` is rejected with `400 validation_error` naming the field; it is never silently
+  ignored.
+- Secrets are not cleared with `null`: provider API keys are removed with `clear_api_key: true`.
+
 ## Idempotency (Phase 4+)
 
 Side-effecting commands listed in DIST-001 accept `Idempotency-Key` (1–255 characters). The server stores
@@ -148,6 +158,13 @@ The edge routes these paths to the gateway; everything else under `/api/` goes t
 | GET | `/api/v1/organizations/{id}/model-health` | `model:read` |
 | GET | `/api/v1/llm/models?workspace_id=…` | `model:invoke` in the workspace |
 | POST | `/api/v1/llm/chat/completions` | `model:invoke` in the workspace (`workspace_id` in the body or `X-Nexus-Workspace`) |
+
+- **Usage filters:** `?workspace_id=`, `?user_id=`, `?model_alias=`, `?status=success|error`, and `?days=`
+  (1–365, the same window as the summary's `?days=`). Summary day buckets are UTC calendar days.
+- **Model catalog:** `GET /api/v1/llm/models` lists the models the caller may use in the workspace: enabled,
+  with an enabled provider permitted for the workspace's data classification. Each entry has the alias,
+  provider, `simulated`, capabilities, context window, prices and cost basis, `default_reasoning_effort`,
+  and `approved` (models that `routing.approved_only` keeps).
 
 ### Chat completions
 

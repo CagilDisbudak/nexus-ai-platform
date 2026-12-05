@@ -588,6 +588,10 @@
             "title": "Alias",
             "type": "string"
           },
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
           "context_window": {
             "title": "Context Window",
             "type": "integer"
@@ -688,7 +692,8 @@
           "cost_basis",
           "input_cost_per_million",
           "output_cost_per_million",
-          "default_reasoning_effort"
+          "default_reasoning_effort",
+          "approved"
         ],
         "title": "InvocableModelOut",
         "type": "object"
@@ -2491,6 +2496,26 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "description": "Only records from the last N days (as in the summary).",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 365,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only records from the last N days (as in the summary).",
+              "title": "Days"
             }
           },
           {
