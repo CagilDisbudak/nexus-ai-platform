@@ -21,6 +21,10 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | [0011](0011-deployment-units-and-service-boundaries.md) | Deployment units and evolving service boundaries | Accepted |
 | [0012](0012-optional-technologies-and-compose-profiles.md) | Optional technologies and Compose profiles | Accepted |
 | [0013](0013-dependency-version-policy.md) | Dependency version policy | Accepted |
+| [0014](0014-service-to-service-authorization-and-audit.md) | Service-to-service authorization and audit delivery | Accepted |
+| [0015](0015-llm-gateway-routing-and-resilience.md) | LLM gateway routing, resilience, and labeling | Accepted |
+| [0016](0016-provider-credential-encryption.md) | Encryption of provider credentials | Accepted |
+| [0017](0017-budget-reservations.md) | Budget reservations with pessimistic locking | Accepted |
 
 ## Coverage of the brief's required ADR topics (brief §32)
 
@@ -30,7 +34,7 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | 2 | Why FastAPI for AI execution | 0002 |
 | 3 | Why LangGraph for agent orchestration | 0003 |
 | 4 | Why Flowable for business processes | 0004 |
-| 5 | Why LiteLLM for model abstraction | 0005 |
+| 5 | Why LiteLLM for model abstraction | 0005, 0015 |
 | 6 | Why Kafka and RabbitMQ have different responsibilities | 0006 |
 | 7 | Why PostgreSQL is the source of truth | 0007 |
 | 8 | Why Qdrant for vector retrieval | Planned (P3) |
@@ -40,11 +44,11 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | 12 | Why LangSmith is optional | Planned (P9) |
 | 13 | How local runtime and AgentCore differ | Planned (P10) |
 | 14 | How MCP differs from direct tool calling | Planned (P5) |
-| 15 | How tenant isolation is enforced | 0008 (+ 0010) |
+| 15 | How tenant isolation is enforced | 0008 (+ 0010, 0014) |
 | 16 | How agent execution is sandboxed | Planned (P6) |
 | 17 | How human approval is bound to specific actions | Planned (P5) |
 | 18 | How idempotency protects side effects | Planned (P4) |
-| 19 | How the transactional outbox provides reliable publication | Planned (P8) |
+| 19 | How the transactional outbox provides reliable publication | 0014 (audit events, P2); domain events planned (P8) |
 | 20 | Where strong and eventual consistency are used | Planned (P8); summary in ARCHITECTURE.md §10 |
 | 21 | How the application handles network partitions | Planned (P8); summary in ARCHITECTURE.md §10 |
 | 22 | How service boundaries evolve with usage | 0011 |

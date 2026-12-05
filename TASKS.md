@@ -2,15 +2,15 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 2 — LLM gateway (branch `feat/phase-2-llm-gateway`; Phase 0/1 committed as `d4c71e2` on `main`)
+**Current phase:** Phase 2 — LLM gateway (branch `feat/phase-2-llm-gateway`, pushed; `main` = Phase 0/1 `d4c71e2`)
+**Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private). First GitHub Actions run on `main`: all jobs green (2026-12-05).
 **Last updated:** 2026-12-05
 
 ## Next steps
 
-1. Phase 2 sections A–B: control-plane permissions and internal authorization/audit APIs, then the
-   `llm-gateway` service skeleton (config, database, migrations, authorization client).
-2. Providers, routing, resilience, budgets, usage, chat completions (non-streaming and SSE).
-3. Compose and edge integration, dashboard (providers, playground, usage), E2E, real LM Studio verification.
+1. Integrate the Phase 2 dashboard (fork), rebuild images, run both Playwright specs through the edge.
+2. README/CHANGELOG/ROADMAP updates, open and merge the Phase 2 pull request after CI passes.
+3. Then Phase 3 (knowledge engine).
 
 ---
 
@@ -94,14 +94,14 @@ Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started
 
 ### I. CI and quality
 - [x] GitHub Actions: backend (lint, types, tests with PostgreSQL), frontend (lint, types, tests, build),
-      images, OpenAPI drift, Bandit, Trivy (fs + images), dependency review, end-to-end — validated with
-      actionlint; actions pinned to SHAs; **not yet executed on GitHub** (no remote repository)
+      images, OpenAPI drift, Bandit, Trivy (fs + images), dependency review, end-to-end — actions pinned to SHAs;
+      first run on GitHub (2026-12-05): all jobs passed
 - [x] Dependabot configuration (uv, npm, Docker, GitHub Actions)
 - [x] Pre-commit hooks (config validated; hooks run once files are tracked)
 
 ### J. Documentation and acceptance
 - [x] README quick start and status (real screenshots); OpenAPI export; docs updated to match implementation
-- [x] Verify Phase 1 acceptance criteria (ROADMAP.md) and record results — all 10 met (GitHub Actions not yet executed on GitHub)
+- [x] Verify Phase 1 acceptance criteria (ROADMAP.md) and record results — all 10 met (GitHub Actions green on 2026-12-05)
 
 ---
 
@@ -136,7 +136,7 @@ Design decisions (ADRs 0014–0017 to be written with the implementation):
 - [x] Workspace access rule: any workspace-level permission grants addressability (fixes API keys with only `model:invoke`)
 - [x] Shared `packages/nexus-common` (uuid7, logging, redaction); control plane re-exports for migration compatibility
 
-### B–D. Gateway implementation (code complete, mypy strict clean; tests in progress)
+### B–D. Gateway implementation (done)
 - [x] `services/llm-gateway/src/nexus_gateway`: config, context, middleware, errors, db, models, Alembic migration `0001`,
       CLI (`nexus-llm-gateway migrate|serve|makemigration`)
 - [x] security: AES-256-GCM credentials (`security/crypto.py`), SSRF checks (`security/outbound.py`),
@@ -144,14 +144,24 @@ Design decisions (ADRs 0014–0017 to be written with the implementation):
 - [x] providers: types, deterministic (fault injection), LiteLLM adapter, registry, discovery/capability detection
 - [x] resilience (circuit breaker, retry policy, RPM limiter, latency EWMA), routing (classification enforcement),
       budgets (reserve/settle/release/sweep), service (complete + SSE stream), API routers, app factory
-- [ ] Tests: crypto, deterministic, resilience, routing, budgets (incl. concurrency), API (providers/models/budgets/
-      usage/chat/stream/fallback/circuit), LiteLLM over real HTTP, outbox relay
+- [x] Tests: crypto, deterministic, resilience, routing, budgets (incl. concurrency), API (providers/models/budgets/
+      usage/chat/stream/fallback/circuit), LiteLLM over real HTTP, outbox relay, authorizer — 70 tests, 84% coverage
+- [x] Reasoning control (found during LM Studio verification): `reasoning_effort` (request + model default,
+      migration `0002`), reasoning tokens reported, warning when hidden reasoning exhausts `max_tokens`
 
 ### E. Integration and verification
-- [ ] Compose (gateway, migrate job, provisioning, host access to LM Studio/Ollama), edge routing, CI jobs
-- [ ] Dashboard: model providers, playground (streaming), usage and budgets
-- [ ] Tests: unit, real-PostgreSQL integration (budget concurrency), LiteLLM over real HTTP (fake provider), E2E
-- [ ] Real LM Studio request through the stack (acceptance criterion 1); ADRs, docs, CHANGELOG
+- [x] Compose (gateway, migrate job, provisioning, host access to LM Studio/Ollama), edge routing (unbuffered SSE), CI jobs
+- [x] End-to-end through the edge with real control-plane authorization; gateway audit events reach the control-plane
+      audit log via the outbox (2026-12-05)
+- [x] Real LM Studio inference (Qwen 3.6 35B-A3B on host port 1235): JSON and streaming responses, real token usage,
+      operational-estimate cost, reasoning control (2026-12-06; latency dominated by host memory pressure — 12 GB swap)
+- [x] ADRs 0014–0017; architecture, API conventions, identity and access, data model updated
+- [~] Dashboard: model providers, playground (streaming), usage and budgets (fork in progress)
+- [ ] Dashboard E2E against the edge; README, CHANGELOG, ROADMAP verification table; merge PR to `main`
+
+Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active periodic provider health checks
+(passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
+of OpenAI/Anthropic/Gemini/Bedrock (no credentials), context summarization and memory selection (Phase 4).
 
 ## Later phases
 

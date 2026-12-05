@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import json
 import random
@@ -27,6 +28,7 @@ from nexus_gateway.config import Settings
 from nexus_gateway.context import get_request_context
 from nexus_gateway.errors import ProblemError
 from nexus_gateway.models import ModelDeployment, Provider, UsageRecord
+from nexus_gateway.providers.litellm_provider import REASONING_EXHAUSTED
 from nexus_gateway.providers.registry import build_provider
 from nexus_gateway.providers.types import (
     ChatProvider,
@@ -35,6 +37,7 @@ from nexus_gateway.providers.types import (
     ContentDelta,
     ErrorKind,
     ProviderError,
+    ReasoningProgress,
     StreamEvent,
     StreamFinished,
     Usage,
@@ -202,6 +205,12 @@ class ChatService:
             )
 
     # -- provider plumbing -------------------------------------------------------------------------
+    @staticmethod
+    def _request_for(call: ChatCall, model: ModelDeployment) -> ChatRequest:
+        """The request with the reasoning effort that applies to this candidate model."""
+        effort = call.request.reasoning_effort or model.default_reasoning_effort
+        return dataclasses.replace(call.request, reasoning_effort=effort)
+
     def _client(self, model: ModelDeployment) -> ChatProvider:
         provider = model.provider
         api_key: str | None = None
@@ -416,7 +425,9 @@ class ChatService:
                 await self._ensure_destination(model.provider)
                 client = self._client(model)
                 result, attempt.tries = await self._with_retries(
-                    model, breaker, functools.partial(client.complete, call.request)
+                    model,
+                    breaker,
+                    functools.partial(client.complete, self._request_for(call, model)),
                 )
             except _RetriesExhaustedError as exhausted:
                 attempt.tries, attempt.outcome, attempt.detail = (
@@ -501,10 +512,13 @@ class ChatService:
                 await self._ensure_destination(model.provider)
                 client = self._client(model)
 
+                candidate_request = self._request_for(call, model)
+
                 async def first_event(
                     client: ChatProvider = client,
+                    request: ChatRequest = candidate_request,
                 ) -> tuple[AsyncIterator[StreamEvent], StreamEvent]:
-                    iterator = client.stream(call.request).__aiter__()
+                    iterator = client.stream(request).__aiter__()
                     try:
                         return iterator, await iterator.__anext__()
                     except StopAsyncIteration as exc:
@@ -575,6 +589,8 @@ class ChatService:
         ttft_ms: int | None = None
         status, error_type = "success", None
         disconnected = False
+        reasoning_announced = False
+        finish_reason: str | None = None
 
         def chunk(delta: dict[str, Any], finish_reason: str | None = None) -> bytes:
             return _sse(
@@ -602,7 +618,11 @@ class ChatService:
             )
             event: StreamEvent | None = first
             while event is not None:
-                if isinstance(event, ContentDelta):
+                if isinstance(event, ReasoningProgress):
+                    if not reasoning_announced:
+                        reasoning_announced = True
+                        yield _sse({"status": "reasoning"}, event="nexus.reasoning")
+                elif isinstance(event, ContentDelta):
                     if ttft_ms is None:
                         ttft_ms = int((time.perf_counter() - started) * 1000)
                     text.append(event.text)
@@ -613,6 +633,7 @@ class ChatService:
                     )
                 elif isinstance(event, StreamFinished):
                     usage = event.usage
+                    finish_reason = event.finish_reason
                     delta: dict[str, Any] = (
                         {"tool_calls": event.tool_calls} if event.tool_calls else {}
                     )
@@ -672,12 +693,16 @@ class ChatService:
                     "prompt_tokens": final_usage.input_tokens,
                     "completion_tokens": final_usage.output_tokens,
                     "total_tokens": final_usage.total_tokens,
+                    "reasoning_tokens": final_usage.reasoning_tokens,
                     "estimated": final_usage.estimated,
                 },
                 "cost": {"amount_usd": f"{cost:.8f}", "basis": model.cost_basis},
                 "latency_ms": latency_ms,
                 "time_to_first_token_ms": ttft_ms,
                 "status": status,
+                "warnings": [REASONING_EXHAUSTED]
+                if not text and finish_reason == "length" and final_usage.reasoning_tokens
+                else [],
             },
             event="nexus.usage",
         )

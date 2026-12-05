@@ -72,6 +72,8 @@ class Usage:
     input_tokens: int
     output_tokens: int
     estimated: bool = False
+    # Tokens the model spent on hidden reasoning (included in output_tokens; never exposed as content).
+    reasoning_tokens: int = 0
 
     @property
     def total_tokens(self) -> int:
@@ -86,6 +88,7 @@ class ChatRequest:
     tools: list[dict[str, Any]] | None = None
     tool_choice: Any = None
     response_format: dict[str, Any] | None = None
+    reasoning_effort: str | None = None
 
 
 @dataclass(slots=True)
@@ -94,11 +97,17 @@ class ChatResult:
     tool_calls: list[dict[str, Any]] | None
     finish_reason: str
     usage: Usage
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
 class ContentDelta:
     text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReasoningProgress:
+    """The model is producing hidden reasoning. Carries no content: chain-of-thought is never exposed."""
 
 
 @dataclass(slots=True)
@@ -108,7 +117,7 @@ class StreamFinished:
     tool_calls: list[dict[str, Any]] | None = field(default=None)
 
 
-StreamEvent = ContentDelta | StreamFinished
+StreamEvent = ContentDelta | ReasoningProgress | StreamFinished
 
 
 class ChatProvider(Protocol):

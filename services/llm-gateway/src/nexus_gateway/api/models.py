@@ -65,6 +65,7 @@ def model_out(model: ModelDeployment) -> ModelOut:
         enabled=model.enabled,
         rpm_limit=model.rpm_limit,
         max_retries=model.max_retries,
+        default_reasoning_effort=model.default_reasoning_effort,  # type: ignore[arg-type]
         simulated=provider.kind == "deterministic",
         created_at=model.created_at,
         updated_at=model.updated_at,
@@ -139,6 +140,7 @@ async def create_model(
         enabled=body.enabled,
         rpm_limit=body.rpm_limit,
         max_retries=body.max_retries,
+        default_reasoning_effort=body.default_reasoning_effort,
     )
     model.provider = provider
     session.add(model)
@@ -243,6 +245,7 @@ async def invocable_models(
             cost_basis=m.cost_basis,  # type: ignore[arg-type]
             input_cost_per_million=m.input_cost_per_million,
             output_cost_per_million=m.output_cost_per_million,
+            default_reasoning_effort=m.default_reasoning_effort,  # type: ignore[arg-type]
         )
         for m in rows.scalars().unique()
         if m.provider.enabled

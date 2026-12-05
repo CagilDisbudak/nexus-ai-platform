@@ -169,8 +169,6 @@ Acceptance criteria for every phase are listed in [ROADMAP.md](ROADMAP.md); curr
 ## Known limitations
 
 - Only the foundation is implemented; there are no AI features yet.
-- The CI workflows have been validated locally (actionlint and the same commands) but have not run on
-  GitHub yet, because the repository has not been published.
 - Adding a member requires the person to have registered first, which reveals to organization
   administrators whether an email is registered. Invitation links are planned for Phase 5.
 - Email verification and password reset require a notification service (planned).

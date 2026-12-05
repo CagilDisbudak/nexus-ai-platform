@@ -20,6 +20,7 @@ from nexus_gateway.providers.types import (
     ContentDelta,
     ErrorKind,
     ProviderError,
+    ReasoningProgress,
     StreamEvent,
     StreamFinished,
     Usage,
@@ -40,6 +41,13 @@ LITELLM_PREFIX = {
 }
 # OpenAI-compatible clients require some key even when the server ignores it (LM Studio, many vLLM setups).
 _PLACEHOLDER_KEY = "not-required"
+# OpenAI-compatible servers accept `reasoning_effort` in the request body even where LiteLLM does not map it.
+_PASSTHROUGH_REASONING = {"lm_studio", "openai_compatible"}
+REASONING_IGNORED = "reasoning_effort was ignored because this model does not support it."
+REASONING_EXHAUSTED = (
+    "The model used the whole max_tokens budget for hidden reasoning and produced no answer. "
+    "Increase max_tokens or set reasoning_effort to 'none'."
+)
 
 
 def _retry_after(exc: Exception) -> float | None:
@@ -106,11 +114,17 @@ def classify_error(exc: Exception) -> ProviderError:
     )
 
 
+def _reasoning_tokens(raw: Any) -> int:
+    details = getattr(raw, "completion_tokens_details", None) if raw is not None else None
+    value = getattr(details, "reasoning_tokens", None) if details is not None else None
+    return value if isinstance(value, int) else 0
+
+
 def _usage(raw: Any, request: ChatRequest, output_text: str) -> Usage:
     prompt = getattr(raw, "prompt_tokens", None) if raw is not None else None
     completion = getattr(raw, "completion_tokens", None) if raw is not None else None
     if isinstance(prompt, int) and isinstance(completion, int):
-        return Usage(prompt, completion, estimated=False)
+        return Usage(prompt, completion, estimated=False, reasoning_tokens=_reasoning_tokens(raw))
     return Usage(
         count_message_tokens(request.messages, request.tools),
         count_text_tokens(output_text),
@@ -129,6 +143,22 @@ class LiteLLMProvider:
         self.base_url = base_url
         self.api_key = api_key
         self.timeout = timeout
+        self.warnings: list[str] = []
+
+    def _reasoning_arguments(self, effort: str | None) -> dict[str, Any]:
+        if effort is None:
+            return {}
+        if self.kind in _PASSTHROUGH_REASONING:
+            return {"extra_body": {"reasoning_effort": effort}}
+        prefix, _, model = self.model.partition("/")
+        supported = (
+            litellm.get_supported_openai_params(model=model, custom_llm_provider=prefix) or []
+        )
+        if "reasoning_effort" in supported and effort != "none":
+            return {"reasoning_effort": effort}
+        if effort != "none":
+            self.warnings.append(REASONING_IGNORED)
+        return {}
 
     def _arguments(self, request: ChatRequest, *, stream: bool) -> dict[str, Any]:
         arguments: dict[str, Any] = {
@@ -155,6 +185,7 @@ class LiteLLMProvider:
             arguments["response_format"] = request.response_format
         if stream:
             arguments["stream_options"] = {"include_usage": True}
+        arguments.update(self._reasoning_arguments(request.reasoning_effort))
         return arguments
 
     async def complete(self, request: ChatRequest) -> ChatResult:
@@ -171,12 +202,12 @@ class LiteLLMProvider:
             if raw_calls
             else None
         )
-        return ChatResult(
-            content=content,
-            tool_calls=tool_calls,
-            finish_reason=str(getattr(choice, "finish_reason", None) or "stop"),
-            usage=_usage(getattr(response, "usage", None), request, content or ""),
-        )
+        usage = _usage(getattr(response, "usage", None), request, content or "")
+        finish_reason = str(getattr(choice, "finish_reason", None) or "stop")
+        warnings = list(self.warnings)
+        if not content and not tool_calls and usage.reasoning_tokens and finish_reason == "length":
+            warnings.append(REASONING_EXHAUSTED)
+        return ChatResult(content, tool_calls, finish_reason, usage, warnings)
 
     async def stream(self, request: ChatRequest) -> AsyncIterator[StreamEvent]:
         try:
@@ -187,6 +218,7 @@ class LiteLLMProvider:
         calls: dict[int, dict[str, Any]] = {}
         finish_reason = "stop"
         usage_raw: Any = None
+        reasoning_announced = False
         try:
             async for chunk in response:
                 usage_raw = getattr(chunk, "usage", None) or usage_raw
@@ -199,6 +231,9 @@ class LiteLLMProvider:
                 delta = getattr(choice, "delta", None)
                 if delta is None:
                     continue
+                if getattr(delta, "reasoning_content", None) and not reasoning_announced:
+                    reasoning_announced = True
+                    yield ReasoningProgress()
                 if getattr(delta, "content", None):
                     text_parts.append(delta.content)
                     yield ContentDelta(delta.content)

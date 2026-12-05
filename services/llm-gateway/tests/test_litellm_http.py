@@ -60,7 +60,32 @@ def _fake_provider() -> FastAPI:
     async def completions(request: Request) -> Any:
         body = await request.json()
         FAKE["calls"] = int(FAKE["calls"]) + 1
+        FAKE["last_body"] = body
         mode = FAKE["mode"]
+        if mode == "reasoning" and not body.get("stream"):
+            return {
+                "id": "chatcmpl-r",
+                "object": "chat.completion",
+                "created": 0,
+                "model": body["model"],
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "reasoning_content": "private thoughts",
+                        },
+                        "finish_reason": "length",
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 9,
+                    "completion_tokens": 40,
+                    "total_tokens": 49,
+                    "completion_tokens_details": {"reasoning_tokens": 40},
+                },
+            }
         if mode == "rate_limit":
             return JSONResponse(
                 {"error": {"message": "slow down", "type": "rate_limit_error"}},
@@ -85,6 +110,18 @@ def _fake_provider() -> FastAPI:
                     "created": 0,
                     "model": body["model"],
                 }
+                if mode == "reasoning":
+                    reasoning = {
+                        **base,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {"reasoning_content": "thinking"},
+                                "finish_reason": None,
+                            }
+                        ],
+                    }
+                    yield "data: " + json.dumps(reasoning) + "\n\n"
                 for piece in ("Hel", "lo"):
                     yield (
                         "data: "
@@ -169,7 +206,7 @@ def fake_server() -> Iterator[str]:
 
 @pytest.fixture(autouse=True)
 def _reset_fake() -> None:
-    FAKE.update(mode="ok", calls=0)
+    FAKE.update(mode="ok", calls=0, last_body={})
 
 
 def _request() -> ChatRequest:
@@ -347,3 +384,33 @@ async def test_gateway_falls_back_from_failing_http_provider(
                     "TRUNCATE providers, models, usage_records, outbox_events, budget_reservations CASCADE"
                 )
             )
+
+
+async def test_reasoning_effort_is_forwarded_and_reasoning_is_never_exposed(
+    fake_server: str,
+) -> None:
+    FAKE["mode"] = "reasoning"
+    provider = LiteLLMProvider(
+        kind="lm_studio", model="qwen-test", base_url=fake_server, api_key=None, timeout=5
+    )
+    request = ChatRequest(
+        messages=[{"role": "user", "content": "Think hard"}], max_tokens=40, reasoning_effort="low"
+    )
+    result = await provider.complete(request)
+    assert FAKE["last_body"]["reasoning_effort"] == "low"
+    assert result.content == ""
+    assert "private thoughts" not in str(result)
+    assert result.usage.reasoning_tokens == 40
+    assert any("hidden reasoning" in warning for warning in result.warnings)
+
+
+async def test_stream_signals_reasoning_without_content(fake_server: str) -> None:
+    FAKE["mode"] = "reasoning"
+    provider = LiteLLMProvider(
+        kind="openai_compatible", model="qwen-test", base_url=fake_server, api_key=None, timeout=5
+    )
+    events = [event async for event in provider.stream(_request())]
+    kinds = [type(event).__name__ for event in events]
+    assert kinds[0] == "ReasoningProgress"
+    assert kinds.count("ReasoningProgress") == 1
+    assert "thinking" not in str(events)
