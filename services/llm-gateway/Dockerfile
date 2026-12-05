@@ -1,0 +1,59 @@
+# syntax=docker/dockerfile:1.7
+# NexusAI LLM gateway image. Build context: repository root.
+
+ARG PYTHON_IMAGE=python:3.13.18-slim-trixie
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.13
+
+FROM ${UV_IMAGE} AS uv
+
+FROM ${PYTHON_IMAGE} AS builder
+COPY --from=uv /uv /bin/uv
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+WORKDIR /src
+
+# Dependency layer: lockfile and every workspace member's metadata (uv resolves the whole workspace).
+COPY pyproject.toml uv.lock ./
+COPY apps/control-plane/pyproject.toml apps/control-plane/pyproject.toml
+COPY services/llm-gateway/pyproject.toml services/llm-gateway/pyproject.toml
+COPY packages/nexus-common/pyproject.toml packages/nexus-common/pyproject.toml
+COPY packages/nexus-testing/pyproject.toml packages/nexus-testing/pyproject.toml
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-workspace --package nexus-llm-gateway
+
+COPY packages/nexus-common/src packages/nexus-common/src
+COPY services/llm-gateway/src services/llm-gateway/src
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-editable --package nexus-llm-gateway
+
+FROM ${PYTHON_IMAGE} AS runtime
+LABEL org.opencontainers.image.title="nexus-llm-gateway" \
+      org.opencontainers.image.description="NexusAI LLM gateway: routing, resilience, budgets, usage" \
+      org.opencontainers.image.licenses="MIT"
+
+# Apply Debian security updates published after the base image was built, and remove pip (unused at runtime).
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* /usr/local/lib/python3.13/site-packages/pip* /usr/local/bin/pip* \
+    && groupadd --system --gid 10001 nexus \
+    && useradd --system --uid 10001 --gid nexus --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin nexus
+
+COPY --from=builder /opt/venv /opt/venv
+
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    LITELLM_LOCAL_MODEL_COST_MAP=True \
+    HF_HOME=/tmp/huggingface \
+    HF_HUB_OFFLINE=1
+
+USER 10001:10001
+WORKDIR /tmp
+EXPOSE 8000
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
+  CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).status == 200 else 1)"]
+
+CMD ["nexus-llm-gateway", "serve"]

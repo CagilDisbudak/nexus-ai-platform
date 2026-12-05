@@ -2,13 +2,14 @@
 # This root is virtual (no [project]); each member declares its own runtime dependencies.
 
 [tool.uv.workspace]
-members = ["apps/control-plane", "packages/nexus-testing"]
+members = ["apps/control-plane", "services/llm-gateway", "packages/nexus-common", "packages/nexus-testing"]
 
 [tool.uv]
 required-version = ">=0.13.0"
 
 [tool.uv.sources]
 nexus-testing = { workspace = true }
+nexus-common = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -48,9 +49,11 @@ ignore = [
 # Django view functions receive the request even when unused.
 "**/views.py" = ["ARG001"]
 "**/health.py" = ["ARG001"]
+# FastAPI dependencies enforce authorization even when the handler does not read the returned context.
+"services/*/src/*/api/*.py" = ["ARG001"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["nexus_control", "nexus_testing"]
+known-first-party = ["nexus_control", "nexus_gateway", "nexus_common", "nexus_testing"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
@@ -63,7 +66,7 @@ python_version = "3.13"
 strict = true
 warn_unreachable = true
 plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
-mypy_path = ["apps/control-plane/src", "packages/nexus-testing/src"]
+mypy_path = ["apps/control-plane/src", "services/llm-gateway/src", "packages/nexus-common/src", "packages/nexus-testing/src"]
 exclude = ["/migrations/"]
 
 [[tool.mypy.overrides]]

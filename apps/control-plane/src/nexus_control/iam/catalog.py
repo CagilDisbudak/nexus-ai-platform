@@ -106,6 +106,28 @@ PERMISSIONS: tuple[PermissionDefinition, ...] = (
         grantable_to_api_keys=False,
     ),
     PermissionDefinition("audit:read", ScopeLevel.ORGANIZATION, "audit", "Read audit events."),
+    PermissionDefinition(
+        "model:read",
+        ScopeLevel.ORGANIZATION,
+        "models",
+        "View model providers, models, budgets, and provider health.",
+    ),
+    PermissionDefinition(
+        "model:configure",
+        ScopeLevel.ORGANIZATION,
+        "models",
+        "Configure model providers, credentials, models, and budgets.",
+        grantable_to_api_keys=False,
+    ),
+    PermissionDefinition(
+        "model:invoke",
+        ScopeLevel.WORKSPACE,
+        "models",
+        "Send requests to models through the LLM gateway.",
+    ),
+    PermissionDefinition(
+        "usage:read", ScopeLevel.ORGANIZATION, "models", "View token usage and cost."
+    ),
 )
 
 PERMISSIONS_BY_CODE: dict[str, PermissionDefinition] = {p.code: p for p in PERMISSIONS}
@@ -138,42 +160,48 @@ ROLES: tuple[RoleDefinition, ...] = (
         "Developer",
         "Builds and runs agents and workflows in assigned workspaces.",
         ScopeLevel.ORGANIZATION,
-        _READ_COMMON | {"api_key:create"},
+        _READ_COMMON | {"api_key:create"} | {"model:read", "model:invoke"},
     ),
     RoleDefinition(
         "ai_engineer",
         "AI Engineer",
         "Configures models, agents, skills, and knowledge in assigned workspaces.",
         ScopeLevel.ORGANIZATION,
-        _READ_COMMON | {"api_key:create"},
+        _READ_COMMON
+        | {"api_key:create"}
+        | {"model:read", "model:configure", "model:invoke", "usage:read"},
     ),
     RoleDefinition(
         "operator",
         "Operator",
         "Operates executions, queues, and integrations.",
         ScopeLevel.ORGANIZATION,
-        _READ_COMMON | {"api_key:create"},
+        _READ_COMMON | {"api_key:create"} | {"model:read", "usage:read"},
     ),
     RoleDefinition(
         "security_reviewer",
         "Security Reviewer",
         "Reviews security-relevant activity and approves sensitive actions.",
         ScopeLevel.ORGANIZATION,
-        _READ_COMMON | {"api_key:create", "api_key:read", "audit:read"},
+        _READ_COMMON
+        | {"api_key:create", "api_key:read", "audit:read"}
+        | {"model:read", "usage:read"},
     ),
     RoleDefinition(
         "auditor",
         "Auditor",
         "Read-only access to activity and configuration for compliance reviews.",
         ScopeLevel.ORGANIZATION,
-        _READ_COMMON | {"api_key:create", "api_key:read", "audit:read"},
+        _READ_COMMON
+        | {"api_key:create", "api_key:read", "audit:read"}
+        | {"model:read", "usage:read"},
     ),
     RoleDefinition(
         "viewer",
         "Viewer",
         "Read-only access to workspaces and their resources.",
         ScopeLevel.ORGANIZATION,
-        _READ_COMMON,
+        _READ_COMMON | frozenset({"model:read"}),
     ),
 )
 

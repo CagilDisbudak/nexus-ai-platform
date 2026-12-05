@@ -23,6 +23,7 @@ CommaSeparated = Annotated[list[str], NoDecode]
 
 _INSECURE_SECRET_MARKERS = ("change-me", "changeme", "insecure", "example")
 _MIN_PRODUCTION_SECRET_LENGTH = 50
+_MIN_SERVICE_TOKEN_LENGTH = 32
 
 
 class ConfigurationError(RuntimeError):
@@ -98,6 +99,9 @@ class Settings(BaseSettings):
 
     static_root: Path = Path("staticfiles")
 
+    # Service-to-service authentication for /internal/v1 (comma-separated "name:token" pairs).
+    internal_service_tokens: Annotated[dict[str, SecretStr], NoDecode] = Field(default_factory=dict)
+
     @field_validator(
         "allowed_hosts",
         "allowed_origins",
@@ -110,6 +114,24 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @field_validator("internal_service_tokens", mode="before")
+    @classmethod
+    def _parse_service_tokens(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        tokens: dict[str, str] = {}
+        for item in (part.strip() for part in value.split(",")):
+            if not item:
+                continue
+            name, separator, token = item.partition(":")
+            if not separator or not name.strip() or len(token.strip()) < _MIN_SERVICE_TOKEN_LENGTH:
+                raise ValueError(
+                    "NEXUS_INTERNAL_SERVICE_TOKENS entries must look like name:token, with tokens of at "
+                    f"least {_MIN_SERVICE_TOKEN_LENGTH} characters."
+                )
+            tokens[name.strip()] = token.strip()
+        return tokens
 
     @model_validator(mode="after")
     def _validate_for_environment(self) -> Self:
@@ -153,6 +175,11 @@ class Settings(BaseSettings):
             problems.append("NEXUS_JWT_AUTO_GENERATE_KEYS must be false")
         if self.cookie_secure is False:
             problems.append("NEXUS_COOKIE_SECURE cannot be false")
+        for name, token in self.internal_service_tokens.items():
+            if any(
+                marker in token.get_secret_value().lower() for marker in _INSECURE_SECRET_MARKERS
+            ):
+                problems.append(f"the internal service token for {name} is a placeholder")
         if problems:
             raise ConfigurationError(
                 "Invalid production configuration: " + "; ".join(problems) + "."

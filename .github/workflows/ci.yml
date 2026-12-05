@@ -36,14 +36,15 @@ jobs:
       - run: uv sync --frozen
       - name: Ruff
         run: |
-          uv run ruff check apps packages
-          uv run ruff format --check apps packages
+          uv run ruff check apps services packages
+          uv run ruff format --check apps services packages
       - name: Mypy (strict)
         env:
           NEXUS_ENVIRONMENT: test
-        run: uv run mypy apps/control-plane/src packages/nexus-testing/src
+          NEXUS_GATEWAY_ENVIRONMENT: test
+        run: uv run mypy apps/control-plane/src services/llm-gateway/src packages/nexus-common/src packages/nexus-testing/src
       - name: Bandit
-        run: uv run bandit -c pyproject.toml -r apps/control-plane/src packages/nexus-testing/src -q
+        run: uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src packages -q
       - name: OpenAPI schema is current
         run: make openapi-check
 
@@ -64,6 +65,7 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       NEXUS_DATABASE_URL: postgresql://nexus:nexus-ci-only@localhost:5432/nexus
+      NEXUS_GATEWAY_DATABASE_URL: postgresql://nexus:nexus-ci-only@localhost:5432/nexus_gateway_ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,11 +82,18 @@ jobs:
         run: >-
           uv run pytest --cov=nexus_control --cov-config=../../pyproject.toml
           --cov-report=term-missing:skip-covered --cov-report=xml --cov-fail-under=80
+      - name: Gateway tests with coverage gate
+        working-directory: services/llm-gateway
+        run: |
+          PGPASSWORD=nexus-ci-only psql -h localhost -U nexus -d nexus -c "CREATE DATABASE nexus_gateway_ci"
+          uv run pytest --cov=nexus_gateway --cov-report=term-missing:skip-covered --cov-report=xml --cov-fail-under=80
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: backend-coverage
-          path: apps/control-plane/coverage.xml
+          path: |
+            apps/control-plane/coverage.xml
+            services/llm-gateway/coverage.xml
           retention-days: 14
 
   frontend:
@@ -124,6 +133,9 @@ jobs:
           - name: control-plane
             context: .
             file: apps/control-plane/Dockerfile
+          - name: llm-gateway
+            context: .
+            file: services/llm-gateway/Dockerfile
           - name: dashboard
             context: apps/dashboard
             file: apps/dashboard/Dockerfile

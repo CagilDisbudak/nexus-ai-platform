@@ -17,10 +17,13 @@ WORKDIR /src
 # Dependency layer: only lockfile and project metadata, so source edits do not invalidate it.
 COPY pyproject.toml uv.lock ./
 COPY apps/control-plane/pyproject.toml apps/control-plane/pyproject.toml
+COPY services/llm-gateway/pyproject.toml services/llm-gateway/pyproject.toml
+COPY packages/nexus-common/pyproject.toml packages/nexus-common/pyproject.toml
 COPY packages/nexus-testing/pyproject.toml packages/nexus-testing/pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace --package nexus-control-plane
 
+COPY packages/nexus-common/src packages/nexus-common/src
 COPY apps/control-plane/src apps/control-plane/src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --package nexus-control-plane

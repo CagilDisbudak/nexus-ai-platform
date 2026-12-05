@@ -18,7 +18,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: docker
-    directories: [/apps/control-plane, /apps/dashboard, /infrastructure/docker/edge]
+    directories: [/apps/control-plane, /services/llm-gateway, /apps/dashboard, /infrastructure/docker/edge]
     schedule:
       interval: weekly
 
