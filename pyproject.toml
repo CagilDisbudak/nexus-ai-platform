@@ -1,0 +1,90 @@
+# uv workspace root for NexusAI Python services and packages.
+# This root is virtual (no [project]); each member declares its own runtime dependencies.
+
+[tool.uv.workspace]
+members = ["apps/control-plane", "packages/nexus-testing"]
+
+[tool.uv]
+required-version = ">=0.13.0"
+
+[tool.uv.sources]
+nexus-testing = { workspace = true }
+
+[dependency-groups]
+dev = [
+  "nexus-testing",
+  "ruff==0.17.6",
+  "django-stubs[compatible-mypy]==5.2.9",
+  "djangorestframework-stubs[compatible-mypy]==3.16.9",
+  "pytest==9.2.0",
+  "pytest-django==4.14.0",
+  "pytest-cov==7.1.0",
+  "hypothesis==6.170.29",
+  "bandit[toml]==1.9.4",
+  "pre-commit==4.7.0",
+]
+
+# ---------------------------------------------------------------------------
+# Ruff (lint + format)
+# ---------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+extend-exclude = ["**/migrations/**"]
+
+[tool.ruff.lint]
+select = [
+  "E", "W", "F", "I", "N", "UP", "B", "S", "BLE", "DJ", "C4", "DTZ", "T20", "PIE", "PT",
+  "RET", "SIM", "TID", "ERA", "RUF", "PLE", "PLW", "ARG", "PTH", "LOG", "G",
+]
+ignore = [
+  "E501",    # line length is handled by the formatter
+  "RUF012",  # Django/DRF class attributes (Meta, permission_classes) are idiomatic
+  "ARG002",  # framework overrides (DRF permissions, authentication, serializer methods) fix signatures
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106", "S311", "ARG001", "PLW0603"]
+# Django view functions receive the request even when unused.
+"**/views.py" = ["ARG001"]
+"**/health.py" = ["ARG001"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["nexus_control", "nexus_testing"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+# ---------------------------------------------------------------------------
+# Mypy
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unreachable = true
+plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
+mypy_path = ["apps/control-plane/src", "packages/nexus-testing/src"]
+exclude = ["/migrations/"]
+
+[[tool.mypy.overrides]]
+module = ["testcontainers.*", "drf_spectacular_sidecar.*", "corsheaders.*", "whitenoise.*"]
+ignore_missing_imports = true
+
+[tool.django-stubs]
+django_settings_module = "nexus_control.settings"
+
+# ---------------------------------------------------------------------------
+# Coverage and Bandit
+# ---------------------------------------------------------------------------
+[tool.coverage.run]
+branch = true
+source = ["nexus_control"]
+omit = ["*/migrations/*", "*/nexus_control/wsgi.py", "*/nexus_control/asgi.py", "*/nexus_control/manage.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "@overload"]
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv", "node_modules"]

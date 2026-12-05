@@ -1,0 +1,44 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
+dist/
+build/
+staticfiles/
+
+# Node
+node_modules/
+.pnpm-store/
+apps/dashboard/dist/
+apps/dashboard/coverage/
+apps/dashboard/test-results/
+apps/dashboard/playwright-report/
+apps/dashboard/blob-report/
+*.tsbuildinfo
+
+# Tooling and OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
+
+# Local runtime data (development JWT keys)
+.nexus/

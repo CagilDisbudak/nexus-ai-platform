@@ -1,0 +1,3011 @@
+# NexusAI — Enterprise Agentic AI & Workflow Platform
+
+## 1. Role and Mission
+
+Act as a principal software architect, senior AI engineer, senior backend engineer, distributed systems engineer, AWS cloud architect, DevOps engineer, security engineer, and senior frontend engineer.
+
+Build a fully functional, production-oriented, open-source enterprise AI platform named **NexusAI**.
+
+The project must demonstrate advanced practical expertise in:
+
+- Artificial Intelligence and Large Language Models
+- Multi-Agent Systems
+- Retrieval-Augmented Generation
+- Model Context Protocol
+- Agentic Software Development Lifecycle
+- Enterprise Workflow Automation
+- Distributed Systems
+- Microservice Architecture
+- Cloud-Native Engineering
+- AI Observability and Evaluation
+- Enterprise Security and Governance
+
+This must not be a simple chatbot, a collection of disconnected technology demonstrations, a static dashboard, or a basic wrapper around an LLM API.
+
+Build a coherent product that developers and organizations could realistically use.
+
+The application should be designed for public release on GitHub and must demonstrate strong architectural decisions, maintainable code, reliable integrations, meaningful automated tests, and professional documentation.
+
+Repository name: `nexus-ai-platform`
+
+Project tagline:
+
+**From business requirements to intelligent execution.**
+
+---
+
+# 2. Product Vision
+
+NexusAI is a self-hosted enterprise AI operating platform that enables organizations to connect their:
+
+- Internal documents
+- Source code repositories
+- Databases
+- Business applications
+- APIs
+- External tools
+- Business workflows
+- Local and cloud-based LLMs
+
+Organizations can create AI agents, assign reusable skills, configure tools, build visual workflows, manage knowledge bases, execute multi-agent tasks, and monitor every stage of execution.
+
+The platform must combine selected capabilities inspired by:
+
+- Dify
+- n8n
+- LangSmith
+- Langfuse
+- Cursor
+- LiteLLM
+- Flowable
+- Enterprise AI agent platforms
+
+Do not copy their proprietary interfaces or implementations. Create an original product with a coherent architecture and distinctive visual identity.
+
+---
+
+# 3. Primary Demonstration Scenario
+
+The primary end-to-end demonstration must showcase an Agentic SDLC workflow.
+
+A user connects a GitHub repository and uploads organizational documentation, including architecture guidelines, security policies, and API standards.
+
+The user submits the following request:
+
+"Implement a secure API that allows customers to update their daily transaction limit. Follow the organization's security policies, analyze the existing architecture, generate automated tests, and prepare the changes for human review."
+
+NexusAI must:
+
+1. Analyze the task.
+2. Identify relevant agents and skills.
+3. Retrieve organizational policies using RAG.
+4. Analyze the existing source code.
+5. Build a dependency graph of relevant components.
+6. Generate an implementation plan.
+7. Request approval when required.
+8. Create an isolated execution workspace.
+9. Implement the requested changes.
+10. Run automated tests.
+11. Perform static security analysis.
+12. Review the generated code.
+13. Generate or update technical documentation.
+14. Display the resulting code diff.
+15. Request human approval before external write operations.
+16. Create a GitHub pull request when explicitly approved.
+17. Produce a final execution report.
+18. Record execution cost, latency, tool calls, model usage, and audit events.
+
+The entire workflow must be visible in the frontend in real time.
+
+Provide a sample Django banking API repository for this demonstration using synthetic data.
+
+No real banking systems, customer data, or financial transactions should be involved.
+
+---
+
+# 4. Technology Stack
+
+## 4.1 AI and LLM Technologies
+
+- Python
+- LangChain
+- LangGraph
+- LangSmith
+- Langfuse
+- LiteLLM
+- Model Context Protocol SDK
+- OpenAI-compatible APIs
+- Anthropic API integration
+- Google Gemini integration
+- Amazon Bedrock
+- AWS Bedrock AgentCore
+- Ollama
+- LM Studio
+- Sentence Transformers
+- Qdrant
+- Elasticsearch
+- Neo4j
+- Tree-sitter
+- Pydantic
+
+## 4.2 Backend Technologies
+
+- Django
+- Django REST Framework
+- FastAPI
+- Flask
+- Java
+- Spring Boot
+- PostgreSQL
+- Redis
+- Celery
+- RabbitMQ
+- Apache Kafka
+- Flowable
+- WebSocket
+- Server-Sent Events
+- OpenAPI
+- OAuth 2.0
+- JWT
+
+## 4.3 Frontend Technologies
+
+- React
+- TypeScript
+- Vite
+- Tailwind CSS
+- shadcn/ui
+- React Flow
+- TanStack Query
+- Zustand
+- Monaco Editor
+- Recharts
+- bpmn-js
+- Lucide Icons
+
+## 4.4 Infrastructure and DevOps
+
+- Docker
+- Docker Compose
+- Kubernetes
+- Helm
+- Terraform
+- NGINX
+- Prometheus
+- Grafana
+- OpenTelemetry
+- GitHub Actions
+- MinIO or S3-compatible object storage
+- AWS S3
+- AWS IAM
+- AWS CloudWatch
+
+## 4.5 Testing and Code Quality
+
+- Pytest
+- Hypothesis
+- Testcontainers
+- Playwright
+- Vitest
+- Locust
+- Ruff
+- Mypy
+- ESLint
+- Prettier
+- Bandit
+- Trivy
+- Pre-commit
+
+Select mutually compatible dependency versions based on official documentation.
+
+Pin dependency versions and maintain reproducible lockfiles.
+
+Do not introduce a dependency simply because it appears in this document. Every technology must have a meaningful architectural responsibility.
+
+---
+
+# 5. System Architecture
+
+Use a modular, event-driven architecture with clearly defined service boundaries.
+
+The initial implementation should prioritize a working vertical slice rather than immediately creating dozens of independently deployed services.
+
+Organize the architecture around the following logical components.
+
+## 5.1 Control Plane
+
+Responsibilities:
+
+- Authentication
+- Authorization
+- Organization management
+- Workspace management
+- Agent configuration
+- Workflow definitions
+- User settings
+- API keys
+- Feature flags
+- Audit records
+- Approval management
+
+Technology:
+
+- Django
+- Django REST Framework
+- PostgreSQL
+- Redis
+
+## 5.2 AI Execution Plane
+
+Responsibilities:
+
+- Agent execution
+- LangGraph workflows
+- Agent state management
+- Tool calling
+- Context management
+- Checkpointing
+- Parallel agent execution
+- Streaming responses
+- Model interaction
+- Runtime resource enforcement
+
+Technology:
+
+- FastAPI
+- LangGraph
+- LangChain
+- LiteLLM
+- Redis
+- PostgreSQL
+
+## 5.3 Knowledge Plane
+
+Responsibilities:
+
+- Document ingestion
+- Text extraction
+- Chunking
+- Embeddings
+- Vector search
+- Full-text search
+- Hybrid search
+- Knowledge graphs
+- Source citations
+- Repository indexing
+- Document versioning
+
+Technology:
+
+- FastAPI
+- Qdrant
+- Elasticsearch
+- Neo4j
+- PostgreSQL
+- Celery
+- RabbitMQ
+- Object storage
+
+## 5.4 Business Workflow Plane
+
+Responsibilities:
+
+- Business process management
+- BPMN workflows
+- Human tasks
+- Approval processes
+- Long-running workflow execution
+- Business timers
+- Escalation
+- Compensation workflows
+
+Technology:
+
+- Flowable
+- Java
+- Spring Boot
+- PostgreSQL
+
+## 5.5 Integration Plane
+
+Responsibilities:
+
+- MCP server registration
+- Tool discovery
+- External API integration
+- OAuth credentials
+- Webhooks
+- Tool execution policies
+- Read/write permission enforcement
+- Integration health monitoring
+
+Technology:
+
+- Python
+- Official MCP SDK
+- FastAPI
+
+## 5.6 Event and Background Processing Plane
+
+Use Apache Kafka for durable domain events and asynchronous communication between major components.
+
+Use RabbitMQ and Celery for background job execution, such as:
+
+- Document processing
+- Embedding generation
+- Repository indexing
+- Scheduled evaluations
+- Report generation
+
+Kafka and RabbitMQ must have separate responsibilities.
+
+Avoid using them as interchangeable message brokers without architectural justification.
+
+## 5.7 Observability Plane
+
+Responsibilities:
+
+- Application logs
+- Distributed tracing
+- Agent traces
+- LLM token usage
+- Evaluation results
+- Service health
+- Latency metrics
+- Cost monitoring
+- Reliability dashboards
+
+Technology:
+
+- OpenTelemetry
+- Prometheus
+- Grafana
+- Langfuse
+- Optional LangSmith integration
+
+---
+
+# 6. Multi-Tenant Authentication and Authorization
+
+Implement a secure multi-tenant enterprise environment.
+
+## Core entities
+
+- User
+- Organization
+- OrganizationMembership
+- Workspace
+- Role
+- Permission
+- APIKey
+- ServiceAccount
+- IntegrationCredential
+- FeatureFlag
+- AuditEvent
+
+## Authentication
+
+Support:
+
+- Email and password authentication
+- JWT access tokens
+- JWT refresh tokens
+- Token rotation
+- Token revocation
+- API key authentication
+- Optional OAuth/OIDC integration
+
+## Roles
+
+- Platform Administrator
+- Organization Administrator
+- Developer
+- AI Engineer
+- Operator
+- Security Reviewer
+- Auditor
+- Viewer
+
+Implement granular permissions.
+
+Examples:
+
+- `agent:create`
+- `agent:execute`
+- `workflow:publish`
+- `knowledge:read`
+- `knowledge:write`
+- `tool:execute`
+- `tool:execute_write`
+- `approval:approve`
+- `audit:read`
+- `model:configure`
+
+Every resource must be scoped to its organization and workspace.
+
+Organization isolation must apply to:
+
+- Database queries
+- Vector database retrieval
+- Elasticsearch queries
+- Knowledge graphs
+- Object storage
+- Agent execution state
+- Cache entries
+- Background tasks
+- Tool credentials
+- Audit records
+
+Do not rely solely on frontend filtering for authorization.
+
+Prevent cross-tenant data leakage through automated integration tests.
+
+---
+
+# 7. LLM Gateway
+
+Implement a centralized LLM Gateway using LiteLLM.
+
+## Supported providers
+
+- OpenAI
+- Anthropic
+- Google Gemini
+- Amazon Bedrock
+- Ollama
+- LM Studio
+- Custom OpenAI-compatible endpoints
+
+Users must be able to configure provider settings through the platform.
+
+## Required features
+
+- Unified chat completion interface
+- Streaming responses
+- Structured output
+- Tool calling
+- Model capability detection
+- Model health monitoring
+- Automatic fallback
+- Retry policies
+- Exponential backoff with jitter
+- Circuit breakers
+- Request timeout management
+- Provider rate limiting
+- Per-user budgets
+- Per-organization budgets
+- Token tracking
+- Cost tracking
+- Request correlation IDs
+- Model routing
+- Response caching
+- Optional semantic caching
+
+Model routing policies should include:
+
+- Lowest latency
+- Lowest estimated cost
+- Highest configured model quality
+- Local models only
+- Organization-approved models only
+- Custom priority ordering
+
+Never silently route sensitive enterprise data to a provider that is not authorized to receive it.
+
+Semantic caching must respect organization boundaries, model configuration, prompt versions, and data sensitivity.
+
+Cost estimates must be based on configured pricing or actual provider usage data.
+
+Local models should support configurable hardware and operational cost estimates without presenting them as provider charges.
+
+## Context Window Management
+
+Implement:
+
+- Token counting
+- Context budget allocation
+- Conversation summarization
+- Relevant memory selection
+- RAG context prioritization
+- Context truncation policies
+- Reserved output token budgets
+- Tool result size limits
+
+The system must handle models with different context window sizes.
+
+---
+
+# 8. Multi-Agent Orchestration Engine
+
+Implement a multi-agent execution system using LangGraph.
+
+## Agent configuration
+
+Each agent must support:
+
+- Name
+- Description
+- System prompt
+- Model selection
+- Temperature
+- Maximum output tokens
+- Maximum iterations
+- Execution timeout
+- Available tools
+- Assigned skills
+- Accessible knowledge bases
+- Memory configuration
+- Structured output schema
+- Approval policies
+- Token budget
+- Cost budget
+- Retry policies
+
+## Default agents
+
+### Supervisor Agent
+
+- Understands the user request.
+- Creates a task decomposition.
+- Assigns tasks to specialized agents.
+- Tracks execution progress.
+- Evaluates intermediate results.
+- Determines workflow completion.
+
+### Research Agent
+
+- Retrieves relevant documents.
+- Performs semantic and hybrid searches.
+- Produces evidence-based summaries.
+- Provides source citations.
+- Identifies missing information.
+
+### Code Intelligence Agent
+
+- Analyzes repositories.
+- Finds relevant functions and classes.
+- Examines code dependencies.
+- Determines affected modules.
+- Builds change-impact reports.
+
+### Architect Agent
+
+- Generates technical implementation plans.
+- Defines API contracts.
+- Evaluates architectural alternatives.
+- Identifies consistency and scalability requirements.
+- Produces architecture decision records.
+
+### Developer Agent
+
+- Implements approved tasks in an isolated workspace.
+- Modifies source code.
+- Generates migrations.
+- Writes tests.
+- Produces code diffs.
+
+### QA Agent
+
+- Executes tests.
+- Analyzes test failures.
+- Identifies missing coverage.
+- Generates reproducible test reports.
+
+### Security Agent
+
+- Executes approved static analysis tools.
+- Checks for insecure dependencies.
+- Identifies potentially exposed credentials.
+- Reviews authentication and authorization logic.
+- Verifies organizational policy compliance.
+
+### Reviewer Agent
+
+- Reviews code diffs.
+- Checks implementation quality.
+- Evaluates architecture compliance.
+- Produces structured review findings.
+
+### Documentation Agent
+
+- Updates README files.
+- Generates technical documentation.
+- Produces API documentation.
+- Generates Mermaid diagrams.
+- Updates architecture summaries.
+
+### Deployment Agent
+
+- Builds deployment artifacts.
+- Validates deployment configuration.
+- Prepares staging deployment plans.
+- Performs approved staging actions only.
+
+Production deployments are out of scope unless an explicitly configured, separately authorized integration is added.
+
+## Agent lifecycle
+
+Implement:
+
+- CREATED
+- QUEUED
+- RUNNING
+- WAITING_FOR_TOOL
+- WAITING_FOR_APPROVAL
+- PAUSED
+- RETRYING
+- COMPLETED
+- FAILED
+- CANCELLED
+- TIMED_OUT
+
+Enforce valid state transitions.
+
+## Agent Loop
+
+Implement a controlled agent loop that supports:
+
+1. Receiving task input.
+2. Loading authorized context.
+3. Selecting an appropriate action.
+4. Validating permissions.
+5. Executing an approved tool.
+6. Processing the tool result.
+7. Updating the execution state.
+8. Evaluating completion conditions.
+9. Continuing or terminating.
+
+Include:
+
+- Maximum iteration limits
+- Execution deadlines
+- Cancellation
+- Checkpoints
+- Persistent state
+- Failure recovery
+- Parallel execution
+- Conditional branching
+- Structured errors
+- Budget enforcement
+
+The agent must not fabricate execution results, tool responses, file changes, test outputs, or external system state.
+
+Record observable actions, tool arguments, tool results, and concise decision summaries.
+
+Do not request or expose private model chain-of-thought.
+
+## Checkpoint and Replay
+
+Support:
+
+- Resuming interrupted executions.
+- Retrying failed nodes.
+- Viewing previous execution states.
+- Comparing execution attempts.
+- Replaying read-only operations.
+
+Never automatically replay irreversible or externally state-changing operations.
+
+---
+
+# 9. Agent Skills System
+
+Build a reusable Agent Skills framework.
+
+Each skill should be stored as a versioned package containing:
+
+- `SKILL.md`
+- Metadata
+- Instructions
+- Input schema
+- Output schema
+- Allowed tools
+- Optional scripts
+- Supporting documentation
+- Version information
+- Security classification
+
+Example skills:
+
+- Django API Development
+- Database Migration Review
+- REST API Design
+- Security Code Review
+- Kubernetes Troubleshooting
+- Incident Analysis
+- SQL Query Optimization
+- Unit Test Generation
+- Architecture Documentation
+- Pull Request Review
+- Distributed Systems Analysis
+- Banking API Design
+
+Implement:
+
+- Skill discovery
+- Skill installation
+- Skill versioning
+- Skill assignment
+- Skill validation
+- Skill execution tracking
+- Permission enforcement
+- Workspace-specific skill registries
+
+Treat imported skills and scripts as untrusted.
+
+A skill must not expand the agent's permissions simply by requesting additional access in its instructions.
+
+---
+
+# 10. Advanced RAG Knowledge Engine
+
+Implement a complete Retrieval-Augmented Generation platform.
+
+## 10.1 Supported knowledge sources
+
+- PDF
+- Markdown
+- Plain text
+- HTML
+- DOCX
+- CSV
+- GitHub repositories
+- API documentation
+- Architecture documents
+- Internal runbooks
+- Security policies
+- Local source code
+- Approved website sources
+
+## 10.2 Document ingestion pipeline
+
+1. File validation.
+2. Malware and unsafe content checks where supported.
+3. Text extraction.
+4. Metadata extraction.
+5. Document normalization.
+6. Configurable chunking.
+7. Embedding generation.
+8. Vector indexing.
+9. Full-text indexing.
+10. Optional graph extraction.
+11. Index validation.
+12. Ingestion status reporting.
+
+Document processing must run asynchronously.
+
+Support:
+
+- Incremental indexing
+- Document hashing
+- Duplicate detection
+- Document versioning
+- Reindexing
+- Deletion
+- Failed ingestion retries
+- Progress tracking
+- Metadata filters
+
+## 10.3 Chunking strategies
+
+Implement configurable strategies:
+
+- Fixed-size chunking
+- Recursive character chunking
+- Token-based chunking
+- Markdown heading-based chunking
+- Code-aware chunking
+- Parent-child chunking
+
+Allow users to configure chunk size and overlap.
+
+## 10.4 Embeddings
+
+Support:
+
+- Local sentence-transformer models
+- OpenAI-compatible embedding APIs
+- Amazon Bedrock embedding providers
+
+Store embedding model names and versions.
+
+Prevent incompatible embedding dimensions from being mixed in the same vector index.
+
+## 10.5 Retrieval strategies
+
+Implement the following strategies behind a common retrieval interface.
+
+### Classic RAG
+
+Basic semantic retrieval followed by LLM answer generation.
+
+### Reranking RAG
+
+Retrieve initial candidates and apply a configurable reranking model.
+
+### Multi-Query RAG
+
+Generate alternative search queries and retrieve documents for each query.
+
+### RAG-Fusion
+
+Combine retrieval rankings using Reciprocal Rank Fusion.
+
+### Hybrid Search
+
+Combine lexical search using Elasticsearch and vector similarity search using Qdrant.
+
+### Self-RAG-inspired workflow
+
+Evaluate retrieved context and generated answers, and determine whether additional retrieval is necessary.
+
+Clearly distinguish this implementation from a reproduction of the original trained Self-RAG research model.
+
+### Corrective RAG
+
+Evaluate retrieval quality and initiate alternative retrieval when the original evidence is insufficient.
+
+External retrieval must be disabled by default for sensitive workspaces.
+
+### GraphRAG
+
+Use knowledge graph relationships to supplement document and vector retrieval.
+
+Store source references for extracted entities and relationships.
+
+## 10.6 Citations
+
+Every grounded answer should provide source references containing:
+
+- Document ID
+- Document title
+- Relevant section
+- Chunk ID
+- Page number when available
+- Source URL when applicable
+- Document version
+- Retrieved passage
+
+The system must explicitly indicate when available evidence is insufficient.
+
+Do not generate fictional citations.
+
+---
+
+# 11. RAG Playground and Evaluation Laboratory
+
+Create a dedicated frontend module for comparing retrieval approaches.
+
+Users should be able to:
+
+- Select a knowledge base.
+- Choose multiple RAG strategies.
+- Enter a question.
+- Configure top-k.
+- Configure similarity thresholds.
+- Configure reranking.
+- Compare retrieved chunks.
+- Compare generated answers.
+- Inspect citations.
+- Compare execution latency.
+- Compare token usage.
+- Compare cost.
+
+Implement evaluation datasets containing:
+
+- Question
+- Expected answer
+- Relevant document references
+- Expected retrieval evidence
+- Evaluation metadata
+
+Measure:
+
+- Precision@K
+- Recall@K
+- Mean Reciprocal Rank
+- NDCG
+- Answer relevance
+- Faithfulness
+- Context relevance
+- Citation correctness
+- Latency
+- Token usage
+- Estimated or actual model cost
+
+Use deterministic metrics when reference labels exist.
+
+Clearly label LLM-as-a-judge results as model-based evaluations rather than objective ground truth.
+
+Provide CSV and JSON exports.
+
+Include reproducible evaluation scripts and sample benchmark datasets.
+
+Never invent benchmark results.
+
+---
+
+# 12. MCP Integration Hub
+
+Implement a complete Model Context Protocol integration layer.
+
+Support NexusAI acting as an MCP client/host and exposing selected functionality through its own MCP server.
+
+## Transports
+
+- stdio
+- Streamable HTTP
+
+Support legacy SSE transport only when required for compatibility with older integrations.
+
+## MCP capabilities
+
+- Server registration
+- Tool discovery
+- Resource discovery
+- Prompt discovery
+- JSON Schema validation
+- Tool invocation
+- Connection management
+- Authentication
+- Connection timeout
+- Health monitoring
+- Tool permission configuration
+- Execution auditing
+
+## Integrations
+
+Implement adapters or supported MCP connections for:
+
+- GitHub
+- Jira
+- Figma
+- PostgreSQL
+- Kubernetes
+- Filesystem
+- Internal REST APIs
+
+External integrations requiring credentials must be optional.
+
+Provide a fully functional local demonstration MCP server that requires no external credentials.
+
+## Example tools
+
+- `search_repository`
+- `read_source_file`
+- `get_repository_tree`
+- `get_git_diff`
+- `search_knowledge_base`
+- `get_document`
+- `query_readonly_database`
+- `get_service_health`
+- `get_kubernetes_pods`
+- `run_unit_tests`
+- `run_static_analysis`
+- `create_sandbox_file`
+- `create_github_issue`
+- `create_pull_request`
+
+## Tool security
+
+Categorize tools as:
+
+- Read-only
+- Internal write
+- External write
+- Privileged
+- Destructive
+
+Require policy checks for every invocation.
+
+Require explicit approval for sensitive or external state-changing actions.
+
+Prevent:
+
+- Arbitrary command execution
+- Unauthorized file access
+- Cross-tenant data access
+- Credential exposure
+- Unrestricted network access
+- Unapproved external modifications
+
+Implement argument validation, output size limits, execution deadlines, allowlists, and audit logging.
+
+Treat tool descriptions, tool responses, retrieved documents, and repository contents as untrusted data.
+
+Do not allow prompt injection to bypass permission checks.
+
+---
+
+# 13. Code Intelligence Engine
+
+Build a repository analysis engine inspired by AI-powered code wiki and code graph tools.
+
+Do not depend on a particular third-party OpenWiki or Graphify implementation unless its actual capabilities and license have been verified.
+
+## Supported languages
+
+Initial support:
+
+- Python
+- JavaScript
+- TypeScript
+- Java
+
+Use Tree-sitter or appropriate language-aware parsers.
+
+## Analysis capabilities
+
+- Repository tree extraction
+- Module discovery
+- Class discovery
+- Function discovery
+- Import dependency extraction
+- Function call relationship extraction where reliably identifiable
+- API endpoint discovery
+- Database model discovery
+- Test discovery
+- Configuration file discovery
+- Dependency manifest analysis
+
+Use Neo4j to store graph entities and relationships.
+
+Example entities:
+
+- Repository
+- File
+- Module
+- Class
+- Function
+- Endpoint
+- DatabaseModel
+- Test
+- Dependency
+
+Example relationships:
+
+- IMPORTS
+- CONTAINS
+- CALLS
+- EXTENDS
+- IMPLEMENTS
+- EXPOSES
+- REFERENCES
+- TESTS
+- DEPENDS_ON
+
+Static analysis limitations must be documented, especially for dynamic language behavior.
+
+## Code graph features
+
+- Interactive dependency visualization
+- File-level dependency graphs
+- Function-level relationships
+- Change-impact analysis
+- Dependency exploration
+- Semantic code search
+- Repository question answering
+- Architecture summaries
+- Potential dead code identification
+- Pull request risk assessment
+
+Distinguish verified static relationships from inferred AI-generated relationships.
+
+## Automatic documentation
+
+Generate:
+
+- Project overview
+- Architecture documentation
+- Module descriptions
+- API documentation
+- Dependency diagrams
+- Mermaid diagrams
+- Onboarding guides
+- Technical wiki pages
+
+All generated documentation must reference relevant source files.
+
+---
+
+# 14. Agentic SDLC Workspace
+
+Implement a dedicated software engineering workspace.
+
+## Workflow stages
+
+1. Requirement analysis.
+2. Repository inspection.
+3. Policy retrieval.
+4. Architecture planning.
+5. Implementation approval.
+6. Code generation.
+7. Test execution.
+8. Security scanning.
+9. Code review.
+10. Documentation.
+11. Final approval.
+12. Pull request creation.
+
+## Workspace interface
+
+Provide:
+
+- Repository file tree
+- Monaco code editor
+- Read-only source inspection
+- Code diff viewer
+- Agent activity timeline
+- Test result viewer
+- Security findings
+- Architecture plan
+- Task checklist
+- Approval panel
+- Execution artifacts
+
+## Sandbox execution
+
+Each implementation task must execute in an isolated, temporary workspace.
+
+Requirements:
+
+- Ephemeral containers or equivalent isolated runtimes.
+- Non-root execution.
+- Resource limits.
+- Execution time limits.
+- Filesystem isolation.
+- Network access denied by default.
+- No privileged containers.
+- No host Docker socket mounted into agent-controlled containers.
+- No access to host credentials.
+- Restricted environment variables.
+- Approved dependency installation policies.
+- Workspace cleanup.
+- Artifact preservation according to retention policies.
+
+Do not assume Docker containers alone provide sufficient isolation for arbitrary untrusted code in a public multi-tenant deployment.
+
+Document the required additional production isolation boundary.
+
+## Git integration
+
+Support:
+
+- Repository cloning.
+- Branch creation.
+- Git status.
+- Diff generation.
+- Local commits.
+- Pull request preparation.
+- Human-approved external pushes.
+- Human-approved pull request creation.
+
+Do not automatically push to protected branches.
+
+Do not merge pull requests automatically.
+
+Do not perform destructive Git operations without separate authorization.
+
+---
+
+# 15. Visual Workflow Builder
+
+Create a professional drag-and-drop workflow editor using React Flow.
+
+## Supported node types
+
+- Start
+- End
+- LLM
+- Agent
+- Supervisor
+- RAG
+- MCP Tool
+- HTTP Request
+- Condition
+- Switch
+- Parallel
+- Join
+- Human Approval
+- Delay
+- Transform
+- Notification
+- Error Handler
+- Subworkflow
+- Code Analysis
+- Sandbox Execution
+- Evaluation
+
+Each node should support:
+
+- Configuration schema
+- Input schema
+- Output schema
+- Timeout
+- Retry policy
+- Error handling behavior
+- Permission requirements
+- Execution limits
+
+## Workflow features
+
+- Drag and drop
+- Node connection
+- Workflow validation
+- Draft mode
+- Publishing
+- Versioning
+- Execution history
+- Input variables
+- Output variables
+- Conditional branching
+- Parallel execution
+- Reusable templates
+- Subworkflows
+- Pause and resume
+- Cancellation
+- Import and export
+- Real-time execution highlighting
+
+Do not use Python eval or unrestricted code evaluation for user-defined conditions.
+
+Use a constrained expression language with validation.
+
+## Execution architecture
+
+LangGraph is responsible for agentic execution graphs and AI decision workflows.
+
+Flowable is responsible for business process orchestration, BPMN lifecycle management, human tasks, timers, and long-running organizational workflows.
+
+Do not build two competing engines for the same execution responsibility.
+
+Implement a clear integration contract between them.
+
+---
+
+# 16. Flowable and BPMN Integration
+
+Create a Spring Boot integration service for Flowable.
+
+Support:
+
+- BPMN process deployment
+- Process instance creation
+- Service tasks
+- External worker integration
+- Human tasks
+- User assignment
+- Group assignment
+- Business timers
+- Workflow escalation
+- Process variables
+- Process status
+- Task completion
+- Cancellation
+- Compensation workflows
+
+Create BPMN templates for:
+
+- Agentic SDLC approval
+- Enterprise document approval
+- Customer support escalation
+- Security incident review
+- Banking API change request
+
+Use bpmn-js to visualize business processes.
+
+Python agent workers must communicate with Flowable through documented and authenticated integration APIs.
+
+Business workflows must survive service restarts.
+
+External actions must be idempotent and enforce the same approval rules as direct agent execution.
+
+---
+
+# 17. AWS Bedrock and AgentCore Integration
+
+The platform must support both local development and an optional AWS cloud deployment mode.
+
+AWS services must not be required for the default local installation.
+
+Use official AWS SDKs and currently supported APIs.
+
+Verify actual service capabilities and regional availability before implementation.
+
+## 17.1 Amazon Bedrock
+
+Implement:
+
+- Foundation model discovery or configuration
+- Model invocation
+- Streaming where supported
+- Embedding model invocation
+- IAM-based authentication
+- Region configuration
+- Usage tracking
+- Model capability mapping
+
+## 17.2 Bedrock Agents
+
+Provide an optional integration adapter and a demonstration workflow for AWS-managed agents where supported.
+
+Keep this integration distinct from the LangGraph execution engine.
+
+Do not treat Bedrock Agents and AgentCore Runtime as interchangeable products.
+
+## 17.3 AgentCore Runtime
+
+Support deploying and invoking a compatible LangGraph-based agent on AgentCore Runtime.
+
+Provide:
+
+- Runtime deployment configuration
+- Session management
+- Runtime invocation
+- Health validation
+- Deployment documentation
+- Cloud execution examples
+
+## 17.4 AgentCore Gateway
+
+Demonstrate exposing approved APIs or tools to agents through AgentCore Gateway using supported target integrations.
+
+Implement:
+
+- Gateway configuration
+- Tool discovery
+- Authenticated invocation
+- Integration documentation
+
+## 17.5 AgentCore Identity
+
+Implement an optional integration for supported identity and credential workflows.
+
+Document:
+
+- Inbound authentication
+- Outbound authorization
+- Workload identity
+- External resource access
+- Least-privilege IAM policies
+
+## 17.6 AgentCore Memory
+
+Provide an optional memory backend supporting available short-term and long-term memory capabilities.
+
+Keep the local memory implementation available.
+
+Implement a common memory interface where the underlying capabilities permit it.
+
+## 17.7 AgentCore Observability
+
+Integrate supported telemetry and tracing capabilities.
+
+Connect cloud execution traces to NexusAI execution identifiers where possible.
+
+Document any limitations.
+
+## Cloud safety
+
+- Never create billable AWS resources automatically.
+- Never hardcode AWS credentials.
+- Never deploy cloud infrastructure without explicit user authorization.
+- Use least-privilege IAM.
+- Provide cost and cleanup documentation.
+- Clearly distinguish tested cloud integrations from unverified deployment templates.
+
+---
+
+# 18. Memory Engine
+
+Implement a configurable memory system.
+
+## Short-term memory
+
+- Current execution context
+- Recent conversation messages
+- Intermediate agent outputs
+- Workflow state
+- Temporary tool results
+
+## Long-term memory
+
+- Explicitly retained user preferences
+- Approved organizational knowledge
+- Relevant previous task summaries
+- Approved reusable execution insights
+
+Support:
+
+- Semantic retrieval
+- Recency filtering
+- Metadata filtering
+- Memory summarization
+- Memory deduplication
+- Memory expiration
+- Memory deletion
+- Memory export
+- Memory inspection
+- Organization isolation
+
+Do not automatically promote confidential tool results or sensitive personal information into long-term memory.
+
+Implement configurable retention policies.
+
+---
+
+# 19. AI Observability and Evaluation
+
+Implement unified AI observability using Langfuse as the default self-hosted integration.
+
+Provide optional LangSmith integration.
+
+Do not require both platforms to run simultaneously.
+
+## Agent telemetry
+
+Track:
+
+- Execution ID
+- Agent ID
+- Workflow ID
+- Parent execution
+- Model provider
+- Model name
+- Input tokens
+- Output tokens
+- Execution duration
+- Time to first token
+- Tool execution duration
+- Tool success rate
+- Retry count
+- Error type
+- Estimated or actual cost
+- Retrieval strategy
+- Retrieved sources
+- Approval status
+- Execution status
+
+## AI evaluation
+
+Support:
+
+- Prompt evaluations
+- Model comparison
+- Agent workflow evaluation
+- Tool calling accuracy
+- RAG evaluation
+- Regression datasets
+- Prompt version comparison
+- Human feedback
+- Evaluation history
+
+## Infrastructure monitoring
+
+Use OpenTelemetry, Prometheus, and Grafana.
+
+Track:
+
+- HTTP request rate
+- Error rate
+- P50 latency
+- P95 latency
+- P99 latency
+- Database connection usage
+- Kafka consumer lag
+- RabbitMQ queue depth
+- Celery worker health
+- Agent execution queue depth
+- Vector database latency
+- Service availability
+
+Define measurable SLIs and configurable SLO targets.
+
+Distinguish target values from actually measured results.
+
+Do not expose secrets, confidential prompts, or personal information in observability dashboards.
+
+Implement configurable telemetry redaction.
+
+---
+
+# 20. Distributed Systems Engineering
+
+Implement the following concepts in meaningful production-oriented workflows.
+
+## 20.1 Idempotency
+
+Require idempotency keys for:
+
+- Workflow execution creation
+- Agent task submission
+- Approval completion
+- External write tool execution
+- Pull request creation
+- Relevant integration callbacks
+
+Persist request fingerprints and operation references.
+
+The same key and payload must not create duplicate operations.
+
+The same key with a different payload must return an appropriate conflict response.
+
+Use database constraints and transactional protection.
+
+Redis must not be the sole source of correctness for sensitive operations.
+
+## 20.2 Transactional Outbox
+
+Implement a transactional outbox for critical domain event publishing.
+
+Persist business state changes and corresponding outbox records in the same database transaction.
+
+Implement:
+
+- Outbox publisher
+- Publication retry
+- Publication state
+- Event deduplication
+- Idempotent consumers
+- Processed-event records
+
+## 20.3 Kafka
+
+Define versioned domain event schemas.
+
+Example events:
+
+- `organization.created`
+- `document.uploaded`
+- `document.indexed`
+- `document.indexing_failed`
+- `repository.connected`
+- `repository.indexed`
+- `agent.execution.requested`
+- `agent.execution.started`
+- `agent.execution.completed`
+- `agent.execution.failed`
+- `workflow.started`
+- `workflow.completed`
+- `workflow.failed`
+- `approval.requested`
+- `approval.granted`
+- `approval.rejected`
+- `tool.execution.requested`
+- `tool.execution.completed`
+- `evaluation.completed`
+- `budget.threshold_reached`
+
+Every event must include:
+
+- Event ID
+- Event type
+- Schema version
+- Timestamp
+- Organization ID
+- Correlation ID
+- Causation ID
+- Producer
+- Payload
+
+Implement documented partitioning and ordering strategies.
+
+Assume at-least-once delivery unless stronger guarantees are implemented and demonstrated.
+
+## 20.4 Retry and Backoff
+
+Implement:
+
+- Configurable retry limits
+- Exponential backoff
+- Jitter
+- Retryable error classification
+- Non-retryable error classification
+- Timeout management
+- Retry metrics
+
+Do not retry unsafe external write operations blindly.
+
+## 20.5 Circuit Breaker
+
+Apply circuit breakers to:
+
+- External LLM providers
+- External MCP servers
+- External APIs
+- Optional cloud integrations
+
+Support:
+
+- CLOSED
+- OPEN
+- HALF_OPEN
+
+## 20.6 Dead Letter Queues
+
+Provide separate failure handling for Kafka events and background task queues.
+
+Support:
+
+- Failed message inspection
+- Failure reason
+- Retry history
+- Manual replay
+- Authorization checks
+- Replay safety validation
+
+## 20.7 Saga Pattern
+
+Implement a long-running workflow involving:
+
+- Budget reservation
+- Sandbox creation
+- Repository preparation
+- Agent execution
+- Approval
+- External action
+- Artifact storage
+
+Implement meaningful compensation operations for failures.
+
+Compensation examples:
+
+- Release unused budget.
+- Delete an ephemeral sandbox.
+- Cancel pending tasks.
+- Revoke temporary credentials.
+- Mark staged artifacts as failed.
+
+Do not pretend every external side effect can be rolled back.
+
+## 20.8 Concurrency
+
+Demonstrate:
+
+- Optimistic locking for workflow definition updates.
+- Pessimistic locking for critical budget reservations.
+- Atomic operations for approval state changes.
+- Race condition prevention for task execution.
+- Duplicate execution prevention.
+
+## 20.9 Consistency
+
+Document:
+
+- Where ACID guarantees are required.
+- Where eventual consistency is acceptable.
+- How BASE principles apply to read models and indexes.
+- CAP-related trade-offs during network partitions.
+- The source of truth for each resource.
+
+## 20.10 Django ORM Optimization
+
+Demonstrate:
+
+- `select_related`
+- `prefetch_related`
+- Database indexes
+- Query count tests
+- Pagination
+- Bulk operations where appropriate
+- N+1 query prevention
+
+---
+
+# 21. Human-in-the-Loop Approval System
+
+Build a centralized approval mechanism.
+
+Approval requests must contain:
+
+- Requested action
+- Requesting agent
+- Requesting user
+- Target resource
+- Tool name
+- Exact validated arguments
+- Expected effects
+- Risk classification
+- Supporting evidence
+- Expiration time
+- Required approver role
+
+Support:
+
+- Approve
+- Reject
+- Request modifications
+- Expire
+- Cancel
+
+Require approval for:
+
+- External repository modifications
+- Pull request creation
+- External issue creation
+- Privileged Kubernetes actions
+- Sensitive data access
+- Expensive operations exceeding configured thresholds
+- Sensitive workflow changes
+
+Bind approval to the exact action and arguments.
+
+A changed action must require a new approval.
+
+Prevent approval replay.
+
+Enforce separation of duties where configured.
+
+Keep an immutable-by-application audit history of approval decisions.
+
+---
+
+# 22. Enterprise Security and Governance
+
+Implement defense-in-depth.
+
+## Requirements
+
+- Secure password hashing
+- JWT validation
+- Token revocation
+- Role-based access control
+- Resource-level authorization
+- Organization isolation
+- API rate limiting
+- Input validation
+- Output validation
+- Secret management
+- Credential encryption
+- CORS configuration
+- CSRF protection where applicable
+- Secure HTTP headers
+- Request size limits
+- File upload restrictions
+- SSRF protection
+- Prompt injection resistance
+- Dependency security scanning
+- Sensitive data redaction
+- Audit logging
+
+## AI-specific security
+
+- Treat retrieved content as untrusted.
+- Treat tool results as untrusted.
+- Treat repository content as untrusted.
+- Separate model instructions from retrieved data.
+- Enforce permissions outside the LLM.
+- Validate every tool invocation.
+- Never expose credentials to an agent prompt.
+- Never allow an agent to grant itself additional permissions.
+- Require human approval for configured sensitive operations.
+- Restrict network destinations.
+
+## Audit Trail
+
+Record:
+
+- Actor
+- Actor type
+- Organization
+- Action
+- Resource type
+- Resource ID
+- Timestamp
+- Correlation ID
+- Execution ID
+- Outcome
+- Approval reference
+- Sanitized metadata
+
+Application users must not be able to modify or delete audit events.
+
+Document retention, integrity, and operational limitations.
+
+Do not claim SOC 2, ISO 27001, PCI DSS, GDPR, or other regulatory compliance unless independently established.
+
+---
+
+# 23. Frontend Design
+
+Build a polished enterprise SaaS interface.
+
+The UI should look like a serious commercial developer platform rather than an autogenerated admin panel.
+
+## Design principles
+
+- Original visual identity
+- Professional dark mode
+- Optional light mode
+- High information density without clutter
+- Responsive layout
+- Consistent typography
+- Accessible contrast
+- Keyboard navigation
+- Meaningful empty states
+- Loading states
+- Skeleton loaders
+- Clear error states
+- Real-time execution updates
+- Minimal unnecessary gradients
+- Consistent components
+
+Use a desktop-first approach for workflow editing and code intelligence, while keeping dashboards usable on smaller screens.
+
+## Main navigation
+
+### Workspace
+
+- Overview
+- Projects
+- Organizations
+- Team Members
+
+### Artificial Intelligence
+
+- Agents
+- Agent Skills
+- Agent Playground
+- Model Providers
+- Model Gateway
+- Memory
+
+### Knowledge
+
+- Knowledge Bases
+- Documents
+- Repository Indexes
+- Knowledge Graph
+- RAG Playground
+- Evaluations
+
+### Automation
+
+- Workflow Builder
+- BPMN Processes
+- Workflow Templates
+- Execution History
+- Approval Center
+
+### Software Engineering
+
+- Repositories
+- Code Intelligence
+- SDLC Workspace
+- Code Review
+- Documentation
+- Sandbox Sessions
+
+### Integrations
+
+- MCP Servers
+- MCP Tools
+- API Integrations
+- GitHub
+- Jira
+- Figma
+- AWS
+
+### Monitoring
+
+- Agent Traces
+- LLM Analytics
+- Service Health
+- Event Explorer
+- Task Queues
+- Dead Letter Queues
+- Audit Logs
+- Cost Management
+
+### Settings
+
+- Users
+- Roles
+- Permissions
+- API Keys
+- Feature Flags
+- Security
+- Configuration
+
+## Overview dashboard
+
+Display actual backend data for:
+
+- Active agents
+- Running workflows
+- Completed executions
+- Failed executions
+- Pending approvals
+- Indexed documents
+- Registered MCP tools
+- Connected repositories
+- Token consumption
+- Model usage
+- Cost
+- Average execution duration
+- Workflow success rate
+- Service health
+
+Do not hardcode statistics.
+
+## Agent execution detail
+
+Display:
+
+- Execution status
+- Live timeline
+- Agent hierarchy
+- Current node
+- Tool invocations
+- Retrieved sources
+- Intermediate structured outputs
+- Generated artifacts
+- Token usage
+- Cost
+- Errors
+- Approvals
+- Execution duration
+
+## Workflow editor
+
+Provide:
+
+- Node library
+- Interactive canvas
+- Configuration side panel
+- Input/output inspector
+- Validation messages
+- Execution controls
+- Live execution visualization
+- Version history
+
+All buttons and interactions in completed modules must work.
+
+Do not create nonfunctional pages merely to make the sidebar look complete.
+
+---
+
+# 24. API Design
+
+Use versioned REST APIs.
+
+Example endpoints:
+
+## Authentication
+
+- `POST /api/v1/auth/register`
+- `POST /api/v1/auth/login`
+- `POST /api/v1/auth/refresh`
+- `POST /api/v1/auth/logout`
+
+## Organizations
+
+- `GET /api/v1/organizations`
+- `POST /api/v1/organizations`
+- `GET /api/v1/organizations/{id}`
+- `GET /api/v1/organizations/{id}/members`
+
+## Agents
+
+- `GET /api/v1/agents`
+- `POST /api/v1/agents`
+- `GET /api/v1/agents/{id}`
+- `PATCH /api/v1/agents/{id}`
+- `POST /api/v1/agents/{id}/execute`
+
+## Executions
+
+- `GET /api/v1/executions`
+- `GET /api/v1/executions/{id}`
+- `POST /api/v1/executions/{id}/cancel`
+- `POST /api/v1/executions/{id}/resume`
+- `GET /api/v1/executions/{id}/events`
+
+## Knowledge
+
+- `GET /api/v1/knowledge-bases`
+- `POST /api/v1/knowledge-bases`
+- `POST /api/v1/knowledge-bases/{id}/documents`
+- `GET /api/v1/documents/{id}/status`
+- `POST /api/v1/knowledge-bases/{id}/search`
+- `POST /api/v1/rag/query`
+- `POST /api/v1/rag/compare`
+
+## MCP
+
+- `GET /api/v1/mcp/servers`
+- `POST /api/v1/mcp/servers`
+- `GET /api/v1/mcp/servers/{id}/tools`
+- `POST /api/v1/mcp/tools/{id}/execute`
+
+## Workflows
+
+- `GET /api/v1/workflows`
+- `POST /api/v1/workflows`
+- `POST /api/v1/workflows/{id}/validate`
+- `POST /api/v1/workflows/{id}/publish`
+- `POST /api/v1/workflows/{id}/execute`
+
+## Approvals
+
+- `GET /api/v1/approvals`
+- `GET /api/v1/approvals/{id}`
+- `POST /api/v1/approvals/{id}/approve`
+- `POST /api/v1/approvals/{id}/reject`
+
+## Repositories
+
+- `POST /api/v1/repositories`
+- `GET /api/v1/repositories`
+- `POST /api/v1/repositories/{id}/index`
+- `GET /api/v1/repositories/{id}/graph`
+- `POST /api/v1/repositories/{id}/query`
+
+## Evaluations
+
+- `POST /api/v1/evaluations`
+- `GET /api/v1/evaluations/{id}`
+- `GET /api/v1/evaluations/{id}/results`
+
+Provide:
+
+- OpenAPI schemas
+- Standardized error responses
+- Request validation
+- Pagination
+- Filtering
+- Sorting
+- Correlation IDs
+- Idempotency support
+- Authentication documentation
+
+Use SSE for suitable server-to-client execution streaming and WebSocket where bidirectional communication is required.
+
+---
+
+# 25. Database Design
+
+Design and document the PostgreSQL schema.
+
+Core entities should include:
+
+- User
+- Organization
+- Membership
+- Workspace
+- Role
+- Permission
+- ModelProvider
+- ModelConfiguration
+- Agent
+- AgentVersion
+- Skill
+- SkillVersion
+- KnowledgeBase
+- Document
+- DocumentVersion
+- DocumentChunk
+- Repository
+- RepositoryIndex
+- Workflow
+- WorkflowVersion
+- WorkflowExecution
+- AgentExecution
+- ExecutionCheckpoint
+- ToolInvocation
+- MCPServer
+- MCPTool
+- IntegrationCredential
+- ApprovalRequest
+- ApprovalDecision
+- MemoryRecord
+- EvaluationDataset
+- EvaluationCase
+- EvaluationRun
+- EvaluationResult
+- TokenUsage
+- Budget
+- BudgetReservation
+- Artifact
+- AuditEvent
+- IdempotencyRecord
+- OutboxEvent
+- ProcessedEvent
+- FeatureFlag
+
+Define:
+
+- Primary keys
+- Foreign keys
+- Unique constraints
+- Indexes
+- Tenant ownership
+- Retention policies
+- Deletion behavior
+- Optimistic locking fields
+- Status transitions
+
+Create Mermaid ER diagrams.
+
+Each component must have clear ownership of its persistent data.
+
+Do not introduce shared database writes across independently deployed services.
+
+---
+
+# 26. Demonstration Environments
+
+Provide working demo scenarios using synthetic data.
+
+## Demo 1 — Agentic SDLC
+
+A user requests a new endpoint in a sample Django banking application.
+
+The system retrieves policies, analyzes code, generates an implementation, runs tests, displays a diff, and requests approval.
+
+## Demo 2 — Enterprise RAG
+
+Upload sample enterprise documentation.
+
+Ask a question and compare multiple RAG strategies with citations and evaluation results.
+
+## Demo 3 — Business Workflow
+
+Run a Flowable approval process that calls an AI agent and waits for a human decision.
+
+## Demo 4 — MCP Tools
+
+Connect a local MCP server, discover tools, execute read-only tools, and demonstrate approval enforcement for write tools.
+
+## Demo 5 — LLM Provider Failure
+
+Simulate a temporary LLM provider outage.
+
+Demonstrate:
+
+- Retry
+- Backoff
+- Circuit breaker
+- Approved provider fallback
+- Execution continuation
+- Observability
+
+## Demo 6 — Distributed Execution Failure
+
+Simulate a worker crash during a workflow.
+
+Demonstrate:
+
+- Persistent checkpoints
+- Safe task retry
+- Idempotency
+- Event deduplication
+- Failure recovery
+- Compensation
+
+## Demo 7 — Tenant Security
+
+Create two organizations with separate knowledge bases.
+
+Demonstrate that agents cannot access another organization's documents, embeddings, credentials, or execution history.
+
+Provide an explicitly labeled deterministic demo model for development and automated tests.
+
+Do not present simulated model output as real AI inference.
+
+Also provide at least one working local LLM integration and a real end-to-end AI demonstration path.
+
+---
+
+# 27. Testing Requirements
+
+Testing is a core product requirement.
+
+## Backend tests
+
+- Unit tests
+- Integration tests
+- API tests
+- Authentication tests
+- Authorization tests
+- Organization isolation tests
+- Database transaction tests
+- Idempotency tests
+- Concurrency tests
+- Outbox tests
+- Kafka consumer tests
+- Celery task tests
+- Retry tests
+- Circuit breaker tests
+- Saga compensation tests
+
+## AI tests
+
+- Agent state transition tests
+- Agent termination tests
+- Structured output validation
+- Tool calling tests
+- MCP integration tests
+- RAG retrieval tests
+- Reranking tests
+- Citation validation
+- Context budget tests
+- Memory isolation tests
+- Model fallback tests
+- Prompt injection resistance tests
+- Cost budget tests
+- Approval enforcement tests
+
+## Frontend tests
+
+- Component tests
+- Workflow builder tests
+- Authentication flow tests
+- Approval flow tests
+- API error handling tests
+- Real-time execution tests
+- End-to-end browser tests
+
+## Security tests
+
+Specifically test:
+
+- Cross-tenant access attempts
+- Unauthorized tool invocation
+- Approval replay
+- Modified approved tool arguments
+- Credential leakage
+- Path traversal
+- SSRF
+- Malicious document content
+- Malicious MCP responses
+- Unauthorized external writes
+- Duplicate sensitive operations
+
+Target at least 80% coverage for critical backend and orchestration logic.
+
+Coverage is not a substitute for meaningful behavioral tests.
+
+Use real PostgreSQL and relevant infrastructure integration tests for distributed behavior.
+
+Do not mock away the exact behavior that a test is supposed to verify.
+
+---
+
+# 28. Performance and Reliability Testing
+
+Use Locust or an appropriate load testing framework.
+
+Benchmark:
+
+- API request throughput
+- Concurrent workflow creation
+- Agent execution queue behavior
+- Document ingestion
+- Vector retrieval
+- Hybrid retrieval
+- Workflow checkpoint persistence
+- Streaming connections
+- Background task processing
+
+Test appropriate concurrency levels, including 10, 50, and 100 concurrent simulated users where the available hardware permits.
+
+Document:
+
+- Hardware configuration
+- Model configuration
+- Dataset size
+- Infrastructure settings
+- Test duration
+- Concurrency level
+- Request throughput
+- P50 latency
+- P95 latency
+- P99 latency
+- Error rate
+- Resource usage
+
+Do not invent benchmark results.
+
+Separate measured infrastructure latency from model inference latency.
+
+---
+
+# 29. Local Development and Deployment
+
+Provide multiple Docker Compose profiles.
+
+## Core profile
+
+The default profile should run the minimum infrastructure required for a functional end-to-end demonstration.
+
+Include:
+
+- Frontend
+- Control plane backend
+- AI execution service
+- PostgreSQL
+- Redis
+- Qdrant
+- Background worker
+- Required message broker
+- Local demonstration MCP server
+
+## Enterprise profile
+
+Enable additional services:
+
+- Kafka
+- RabbitMQ
+- Elasticsearch
+- Neo4j
+- Flowable
+- Spring Boot integration service
+- Additional workers
+- Extended workflow features
+
+## Observability profile
+
+Enable:
+
+- Prometheus
+- Grafana
+- OpenTelemetry Collector
+- Langfuse and its required dependencies
+
+## Cloud profile
+
+Enable optional AWS integration configuration.
+
+Cloud deployment must remain a separate, explicitly authorized operation.
+
+## Local hardware compatibility
+
+Support:
+
+- Apple Silicon macOS
+- Linux ARM64 where dependencies permit
+- Linux AMD64
+- Windows through WSL2 where practical
+
+Provide multi-architecture images where possible.
+
+Support running LM Studio on the host machine while NexusAI runs in Docker.
+
+Use configurable model base URLs.
+
+Document macOS Docker host connectivity, Linux host connectivity, and local LLM configuration.
+
+Do not require a dedicated GPU for the default demo environment.
+
+Provide optional GPU-enabled inference configuration.
+
+---
+
+# 30. Kubernetes and DevOps
+
+Provide Kubernetes deployment configurations and Helm charts.
+
+Implement:
+
+- Deployments
+- Services
+- ConfigMaps
+- Secrets references
+- Persistent volume claims
+- Ingress configuration
+- Health probes
+- Readiness probes
+- Resource requests
+- Resource limits
+- Horizontal Pod Autoscaling
+- Graceful shutdown
+- Network policies
+- Service accounts
+
+Demonstrate:
+
+- Horizontal scaling
+- Vertical resource configuration
+- Load balancing
+- Rolling deployments
+- Blue-green deployment examples
+- Feature flags
+- Worker scaling
+- Service recovery
+
+Provide Terraform modules for optional AWS deployment.
+
+Terraform must not be executed automatically.
+
+## CI/CD
+
+Create GitHub Actions workflows for:
+
+- Backend linting
+- Backend type checking
+- Backend tests
+- Frontend linting
+- Frontend tests
+- Docker image builds
+- Integration tests
+- Dependency scanning
+- Container security scanning
+- Helm validation
+- Documentation validation
+
+Configure pull request checks.
+
+Do not automatically deploy production resources.
+
+---
+
+# 31. Repository Structure
+
+Use a well-organized monorepo.
+
+Suggested structure:
+
+```text
+nexus-ai-platform/
+├── apps/
+│   ├── dashboard/
+│   └── control-plane/
+├── services/
+│   ├── agent-engine/
+│   ├── knowledge-engine/
+│   ├── llm-gateway/
+│   ├── mcp-hub/
+│   ├── workflow-engine/
+│   ├── code-intelligence/
+│   ├── evaluation-engine/
+│   └── sandbox-worker/
+├── packages/
+│   ├── shared-schemas/
+│   ├── event-contracts/
+│   ├── security/
+│   └── python-sdk/
+├── agents/
+│   ├── supervisor/
+│   ├── researcher/
+│   ├── architect/
+│   ├── developer/
+│   ├── qa/
+│   ├── security/
+│   └── reviewer/
+├── skills/
+├── rag/
+│   ├── ingestion/
+│   ├── embeddings/
+│   ├── retrievers/
+│   ├── rerankers/
+│   └── strategies/
+├── mcp-servers/
+├── workflows/
+│   ├── langgraph/
+│   └── bpmn/
+├── integrations/
+│   ├── aws/
+│   ├── github/
+│   ├── jira/
+│   ├── figma/
+│   └── kubernetes/
+├── infrastructure/
+│   ├── docker/
+│   ├── kubernetes/
+│   ├── helm/
+│   ├── terraform/
+│   └── monitoring/
+├── examples/
+│   ├── sample-banking-api/
+│   ├── legacy-flask-service/
+│   ├── sample-documents/
+│   ├── sample-workflows/
+│   └── evaluation-datasets/
+├── benchmarks/
+├── evaluations/
+├── scripts/
+├── tests/
+├── docs/
+│   ├── architecture/
+│   ├── api/
+│   ├── deployment/
+│   ├── security/
+│   ├── tutorials/
+│   └── adr/
+├── .github/
+│   └── workflows/
+├── compose.yaml
+├── .env.example
+├── Makefile
+├── AGENTS.md
+├── CLAUDE.md
+├── REQUIREMENTS.md
+├── ARCHITECTURE.md
+├── ROADMAP.md
+├── TASKS.md
+├── SECURITY.md
+├── CONTRIBUTING.md
+├── CHANGELOG.md
+├── LICENSE
+└── README.md
+```
+
+Adjust the structure based on justified architectural decisions.
+
+Avoid creating empty services or directories solely to imitate a large enterprise architecture.
+
+---
+
+# 32. Architecture Decision Records
+
+Create ADRs explaining:
+
+1. Why Django is used for the control plane.
+2. Why FastAPI is used for AI execution.
+3. Why LangGraph is used for agent orchestration.
+4. Why Flowable is used for business processes.
+5. Why LiteLLM is used for model abstraction.
+6. Why Kafka and RabbitMQ have different responsibilities.
+7. Why PostgreSQL is the primary transactional source of truth.
+8. Why Qdrant is used for vector retrieval.
+9. Why Elasticsearch is used for lexical retrieval.
+10. Why Neo4j is used for relationship exploration.
+11. Why Langfuse is the default observability platform.
+12. Why LangSmith is optional.
+13. How local runtime and AgentCore differ.
+14. How MCP differs from direct tool calling.
+15. How tenant isolation is enforced.
+16. How agent execution is sandboxed.
+17. How human approval is bound to specific actions.
+18. How idempotency protects side effects.
+19. How the transactional outbox provides reliable event publication.
+20. Where strong and eventual consistency are used.
+21. How the application handles network partitions.
+22. How service boundaries can evolve as usage increases.
+23. Why certain technologies are optional rather than mandatory.
+
+Every ADR must include:
+
+- Context
+- Decision
+- Alternatives
+- Consequences
+- Trade-offs
+- Current implementation status
+
+---
+
+# 33. GitHub Presentation and Documentation
+
+The repository must be suitable for serious open-source publication.
+
+Create a professional English README containing:
+
+- Project logo
+- Concise product introduction
+- Feature overview
+- Real application screenshots
+- Architecture diagram
+- Agent execution diagram
+- RAG pipeline diagram
+- Workflow diagram
+- Technology stack
+- Quick-start guide
+- Local LLM configuration
+- AWS integration guide
+- Demo scenarios
+- API documentation
+- Security model
+- Testing instructions
+- Benchmark methodology
+- Known limitations
+- Roadmap
+- Contribution instructions
+- License
+
+Add GitHub badges only for real workflows, licenses, and published metrics.
+
+Do not create fake coverage badges, fake download counts, fake benchmark claims, or fake testimonials.
+
+Include a documentation site if it adds value without delaying the functional core.
+
+Provide an MIT license for original project code, subject to verifying compatibility and documenting third-party dependency licenses.
+
+Use actual screenshots of the implemented application.
+
+Do not use generated mockups as evidence of completed functionality.
+
+---
+
+# 34. Engineering Standards
+
+Apply:
+
+- SOLID
+- Clean Architecture where appropriate
+- Dependency injection
+- Explicit service boundaries
+- Domain-oriented modules
+- Type hints
+- Structured schemas
+- Centralized exception handling
+- Structured logging
+- Correlation IDs
+- Database migrations
+- Configuration validation
+- Health endpoints
+- Graceful shutdown
+- Reproducible environments
+- API versioning
+- Event schema versioning
+
+Avoid:
+
+- Unnecessary abstraction
+- God classes
+- Circular dependencies
+- Duplicated business logic
+- Unbounded agent loops
+- Global mutable execution state
+- Silent exception handling
+- Hardcoded secrets
+- Hardcoded dashboard values
+- Unsafe shell execution
+- Uncontrolled external network calls
+- Premature microservice fragmentation
+- Placeholder implementations presented as complete
+
+Prefer simple, maintainable implementations that can evolve.
+
+---
+
+# 35. Implementation Roadmap
+
+Implement the project incrementally.
+
+## Phase 0 — Architecture and Planning
+
+Before writing production code:
+
+1. Inspect the existing repository.
+2. Inspect available development tools.
+3. Identify host architecture and resource constraints.
+4. Identify existing configuration.
+5. Verify technology compatibility.
+6. Create `REQUIREMENTS.md`.
+7. Create `ARCHITECTURE.md`.
+8. Create `ROADMAP.md`.
+9. Create `TASKS.md`.
+10. Create `CLAUDE.md`.
+11. Create initial ADRs.
+12. Define database models.
+13. Define API contracts.
+14. Define event contracts.
+15. Create a technology responsibility matrix.
+16. Define acceptance criteria for every phase.
+
+## Phase 1 — Foundation
+
+Implement:
+
+- Monorepo foundation
+- Docker Compose core environment
+- Django control plane
+- PostgreSQL
+- Redis
+- Authentication
+- Organizations
+- Workspaces
+- RBAC
+- Audit logging
+- Frontend application shell
+- CI pipeline
+
+Acceptance criteria:
+
+A user can start the platform locally, register, authenticate, create an organization, and access an authorized workspace.
+
+## Phase 2 — LLM Gateway
+
+Implement:
+
+- LiteLLM gateway
+- Local LLM support
+- Provider configuration
+- Streaming
+- Model playground
+- Token tracking
+- Budget enforcement
+- Fallback policies
+- Deterministic test provider
+
+Acceptance criteria:
+
+A user can configure a local model, send a real request, stream the response, and inspect actual usage information.
+
+## Phase 3 — Knowledge Engine
+
+Implement:
+
+- Document upload
+- Background ingestion
+- Embeddings
+- Qdrant
+- Classic RAG
+- Source citations
+- Knowledge base frontend
+
+Acceptance criteria:
+
+A user can upload a document, wait for successful indexing, and ask a question that returns relevant source citations.
+
+## Phase 4 — Agent Engine
+
+Implement:
+
+- Agent registry
+- LangGraph execution
+- Supervisor and research agents
+- Tool calling
+- Checkpoints
+- Execution lifecycle
+- Agent skills
+- Real-time execution timeline
+
+Acceptance criteria:
+
+A multi-agent workflow executes a documented task and can recover from an interrupted execution.
+
+## Phase 5 — MCP and Approval
+
+Implement:
+
+- MCP client
+- Local MCP server
+- Tool discovery
+- Tool permissions
+- Approval system
+- Approval audit trail
+- GitHub integration
+
+Acceptance criteria:
+
+An agent can invoke an authorized read-only tool, while an external write operation is blocked until the exact action is approved.
+
+## Phase 6 — Code Intelligence and Agentic SDLC
+
+Implement:
+
+- Repository indexing
+- Tree-sitter analysis
+- Code search
+- Dependency graph
+- Isolated sandbox
+- Developer agent
+- QA agent
+- Security agent
+- Reviewer agent
+- Code diff viewer
+- Pull request preparation
+
+Acceptance criteria:
+
+The primary Agentic SDLC demonstration works end to end on the sample repository.
+
+## Phase 7 — Advanced RAG and Evaluation
+
+Implement:
+
+- Reranking RAG
+- Multi-Query RAG
+- RAG-Fusion
+- Hybrid Search
+- Self-RAG-inspired workflow
+- Corrective RAG
+- GraphRAG
+- Elasticsearch
+- Neo4j
+- RAG Playground
+- Evaluation datasets
+
+Acceptance criteria:
+
+A user can compare retrieval strategies against a reproducible evaluation dataset.
+
+## Phase 8 — Enterprise Distributed Workflows
+
+Implement:
+
+- Visual workflow builder
+- Kafka domain events
+- RabbitMQ and Celery background jobs
+- Transactional outbox
+- Idempotent consumers
+- Flowable
+- Spring Boot integration
+- Saga compensation
+- Dead letter queues
+- Failure recovery
+
+Acceptance criteria:
+
+A long-running business workflow survives service interruptions without duplicating approved external operations.
+
+## Phase 9 — Observability
+
+Implement:
+
+- Langfuse
+- Optional LangSmith
+- OpenTelemetry
+- Prometheus
+- Grafana
+- Model analytics
+- Agent traces
+- Service dashboards
+- SLI and SLO reporting
+
+Acceptance criteria:
+
+A complete agent execution can be correlated across application logs, tool invocations, model usage, and distributed traces.
+
+## Phase 10 — AWS Integration
+
+Implement:
+
+- Bedrock
+- Optional Bedrock Agents
+- AgentCore Runtime
+- AgentCore Gateway
+- AgentCore Identity
+- AgentCore Memory
+- AgentCore Observability
+- Terraform deployment templates
+
+Acceptance criteria:
+
+Cloud integrations have clear setup documentation and automated configuration tests. Live deployment verification must be explicitly reported as tested or untested.
+
+## Phase 11 — Production Hardening
+
+Implement:
+
+- Kubernetes
+- Helm
+- Security hardening
+- Load testing
+- Integration tests
+- End-to-end tests
+- Failure simulations
+- Deployment strategies
+- Final documentation
+- Real screenshots
+- Open-source release preparation
+
+---
+
+# 36. Implementation Protocol
+
+Follow these rules throughout development.
+
+## Before implementation
+
+Read all existing project files relevant to the current task.
+
+Do not overwrite existing user work unnecessarily.
+
+Do not assume the environment is empty.
+
+Create and maintain a task checklist.
+
+## During implementation
+
+- Work on one coherent phase at a time.
+- Prioritize working vertical slices.
+- Implement actual backend behavior before completing related frontend features.
+- Run tests after meaningful changes.
+- Fix regressions before expanding the scope.
+- Update documentation.
+- Maintain architectural consistency.
+- Record technical decisions.
+- Use official documentation when external API behavior is uncertain.
+- Mark unverified integration assumptions explicitly.
+- Avoid destructive commands.
+- Do not push to remote repositories without authorization.
+- Do not install unsafe dependencies or execute unreviewed external scripts.
+
+## At the end of every phase
+
+Provide a structured report containing:
+
+1. Completed features.
+2. Files created.
+3. Files modified.
+4. Architecture decisions.
+5. Commands executed.
+6. Tests executed.
+7. Actual test results.
+8. Known issues.
+9. Security considerations.
+10. Remaining requirements.
+11. Exact local startup instructions.
+12. Next implementation phase.
+
+Update:
+
+- `TASKS.md`
+- `ROADMAP.md`
+- `CHANGELOG.md`
+- Relevant documentation
+
+Create meaningful local Git commits only when authorized.
+
+Never mark a feature as complete unless its acceptance criteria have been satisfied.
+
+## If a blocker occurs
+
+Do not hide it.
+
+Document:
+
+- The exact error.
+- The affected component.
+- The likely cause.
+- Attempted resolutions.
+- Remaining limitations.
+- Whether a safe alternative exists.
+
+Never claim that a command, test, integration, or deployment succeeded unless it was actually executed and verified.
+
+---
+
+# 37. Project Completion Criteria
+
+NexusAI is considered functionally complete only when:
+
+- The application starts locally using documented commands.
+- Users can authenticate and create isolated organizations.
+- A real local or cloud LLM can be configured.
+- Documents can be uploaded and indexed.
+- RAG answers include valid source citations.
+- Multiple retrieval strategies can be compared.
+- Agents can be created and executed.
+- Multi-agent workflows have persistent execution state.
+- MCP tools can be discovered and securely invoked.
+- Sensitive operations require human approval.
+- Repositories can be analyzed.
+- Code dependency relationships can be visualized.
+- The Agentic SDLC demonstration produces actual code changes and test results.
+- Visual workflows can be created and executed.
+- Business workflows can integrate with Flowable.
+- Distributed events and background tasks are processed reliably.
+- Duplicate sensitive operations are prevented.
+- Execution failures are recoverable where designed.
+- Observability dashboards display actual execution data.
+- Security controls are tested.
+- Automated tests pass.
+- Documentation reflects the actual implementation.
+- Optional cloud integrations are clearly documented and their verification status is disclosed.
+
+---
+
+# 38. Initial Task
+
+Start now with Phase 0.
+
+Inspect the repository and the development environment.
+
+Create the architecture documentation, requirements, roadmap, task checklist, dependency responsibility matrix, initial database design, service boundaries, and implementation acceptance criteria.
+
+After completing Phase 0, proceed to Phase 1 and implement the first fully functional foundation.
+
+Do not attempt to implement the entire platform simultaneously.
+
+Do not generate only a plan and stop if the local development environment permits implementation.
+
+Build the application incrementally and verify every completed phase.
+
+All source code, comments, documentation, API descriptions, and user interface text must be written in professional English.
+
+The final objective is a reliable, impressive, open-source enterprise Agentic AI platform that demonstrates real software engineering ability rather than the superficial use of many technologies.

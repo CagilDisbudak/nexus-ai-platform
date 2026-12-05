@@ -1,0 +1,71 @@
+# Domain Event Contracts
+
+Domain events communicate facts between deployment units ([ADR-0006](../adr/0006-kafka-and-rabbitmq-responsibilities.md)).
+They are written to a transactional outbox in the producer's database in the same transaction as the state
+change, then relayed to Kafka (enterprise profile) or to Celery-dispatched handlers (core profile).
+
+**Status:** contract defined in Phase 0; producers and consumers are implemented from Phase 4 (outbox) and
+Phase 8 (Kafka).
+
+## Envelope (schema version 1)
+
+Every event uses this envelope. Payload schemas are versioned per event type.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nexus:event-envelope:v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "schema_version", "occurred_at", "organization_id",
+               "correlation_id", "causation_id", "producer", "payload"],
+  "properties": {
+    "event_id":        { "type": "string", "format": "uuid", "description": "UUIDv7, unique per event; consumers deduplicate on it" },
+    "event_type":      { "type": "string", "pattern": "^[a-z]+(\\.[a-z_]+)+$", "examples": ["document.indexed"] },
+    "schema_version":  { "type": "integer", "minimum": 1, "description": "Version of the payload schema for this event_type" },
+    "occurred_at":     { "type": "string", "format": "date-time", "description": "UTC time of the state change" },
+    "organization_id": { "type": ["string", "null"], "format": "uuid", "description": "Owning tenant; null only for platform events" },
+    "workspace_id":    { "type": ["string", "null"], "format": "uuid" },
+    "correlation_id":  { "type": "string", "maxLength": 128, "description": "End-to-end request/execution correlation" },
+    "causation_id":    { "type": ["string", "null"], "description": "event_id or request ID that directly caused this event" },
+    "producer":        { "type": "string", "examples": ["control-plane", "knowledge-engine"] },
+    "subject":         { "type": "object", "required": ["type", "id"],
+                         "properties": { "type": { "type": "string" }, "id": { "type": "string" } },
+                         "description": "Aggregate the event is about; its id is the partition key" },
+    "payload":         { "type": "object", "description": "Event-type-specific data; never secrets or raw credentials" }
+  }
+}
+```
+
+## Rules
+
+1. **Naming:** `<aggregate>.<past_tense_fact>` (for example `approval.granted`). Commands are not events.
+2. **Versioning:** additive payload changes keep `schema_version`; breaking changes increment it, and
+   producers publish both versions during a documented migration window. Schemas live in
+   `packages/event-contracts` (created with the first producer) and are validated in CI.
+3. **Topics:** one topic per aggregate family, versioned: `nexus.<aggregate>.v1` (for example
+   `nexus.document.v1`).
+4. **Partitioning and ordering:** the partition key is `subject.id`, so all events of one aggregate are
+   ordered. No ordering is guaranteed across aggregates.
+5. **Delivery:** at-least-once. Consumers record `(consumer_name, event_id)` in a `processed_event` table in
+   the same transaction as their side effects, making processing idempotent.
+6. **Security:** payloads contain identifiers and sanitized facts only — no secrets, credentials, raw
+   prompts, or document content. Consumers re-check authorization when acting on behalf of a principal.
+7. **Failure handling:** a consumer retries transient failures with backoff; poison messages go to
+   `nexus.<aggregate>.v1.dlq` with failure reason and retry history, and can be replayed by authorized
+   operators after validation (DIST-006).
+
+## Event catalog
+
+| Event type | Producer | Subject | Payload (summary) | Phase |
+|---|---|---|---|---|
+| `organization.created` | control-plane | organization | name, slug, created_by | P8 |
+| `repository.connected` / `repository.indexed` | control-plane / knowledge-engine | repository | provider, default branch, index stats | P6 |
+| `document.uploaded` | knowledge-engine | document | knowledge_base_id, version, content hash, media type | P3 (outbox) / P8 (Kafka) |
+| `document.indexed` / `document.indexing_failed` | knowledge-engine | document | version, chunk count, embedding model / error class | P3 / P8 |
+| `agent.execution.requested` / `started` / `completed` / `failed` | agent-engine | execution | agent version, status, duration, token and cost totals, error class | P4 / P8 |
+| `workflow.started` / `completed` / `failed` | agent-engine or workflow-bridge | workflow execution | workflow version, status, duration | P8 |
+| `approval.requested` / `granted` / `rejected` | control-plane | approval | action hash, tool, risk level, decided_by | P5 / P8 |
+| `tool.execution.requested` / `completed` | mcp-hub | tool invocation | tool, risk category, outcome, duration (no raw outputs) | P5 / P8 |
+| `evaluation.completed` | knowledge-engine | evaluation run | dataset, strategies, metric summary | P7 |
+| `budget.threshold_reached` | llm-gateway | budget | scope, threshold, consumed, limit | P2 / P8 |

@@ -1,0 +1,131 @@
+# TASKS
+
+Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
+
+**Current phase:** Phase 1 complete (2026-12-05) — next: Phase 2, LLM gateway
+**Last updated:** 2026-12-05
+
+## Next steps
+
+1. Publish the repository (user decision) so the GitHub Actions workflows run; fix anything that only
+   surfaces on GitHub runners.
+2. Start Phase 2 (LLM gateway): re-verify LiteLLM/FastAPI versions, write the P2 ADRs (gateway API,
+   provider credential encryption, budget reservation design), then build the `llm-gateway` service with
+   LM Studio as the first real provider and a labeled deterministic test provider.
+
+---
+
+## Phase 0 — Architecture and planning (Done, 2026-12-05)
+
+- [x] Inspect repository (contained only `development.txt` and `rules.txt`; not a Git repository)
+- [x] Inspect tools and host (Apple M-series arm64, 32 GB RAM; Docker 29.10 / Compose 5.8; uv 0.13.13;
+      Node 26.10 / pnpm 10.34; no JDK; LM Studio CLI with local models; Docker VM limited to ~7.7 GB and
+      shared with other projects; ports 3000, 5173, 5432, 6379, 8000, 8800–8808, 9090 already in use)
+- [x] Verify technology versions and compatibility (PyPI, npm, Docker Hub) → ADR-0013
+- [x] `REQUIREMENTS.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `TASKS.md`, `AGENTS.md`, `CLAUDE.md`
+- [x] ADRs 0001–0013 and ADR index mapped to brief §32
+- [x] Data model (`docs/architecture/data-model.md`), event contracts, API conventions
+- [x] Technology responsibility matrix (ARCHITECTURE.md §8)
+- [x] Identity and access design (`docs/security/identity-and-access.md`), `SECURITY.md`
+- [x] Acceptance criteria for every phase (ROADMAP.md)
+
+## Phase 1 — Foundation (Done, 2026-12-05)
+
+### A. Monorepo foundation
+- [x] `git init` (no commits without authorization), `.gitignore`, `.editorconfig`, `.gitattributes`, `.dockerignore`
+- [x] uv workspace (`pyproject.toml`, `uv.lock`), Ruff/mypy/pytest configuration
+- [x] `packages/nexus-testing` pytest plugin: Testcontainers PostgreSQL with Docker Desktop socket detection
+- [x] `.env.example`, `scripts/bootstrap-env.sh`, `Makefile`, `.pre-commit-config.yaml`
+- [x] `LICENSE` (MIT), `CONTRIBUTING.md`, `CHANGELOG.md`, `README.md` (README finalized after dashboard integration)
+
+### B. Control plane core (`apps/control-plane`)
+- [x] Typed configuration (pydantic-settings) with environment-specific validation
+- [x] Settings: security headers, CORS, request size limits, Redis cache, DRF, drf-spectacular
+- [x] Structured logging (structlog), correlation ID middleware, request context
+- [x] RFC 9457 exception handler, pagination classes
+- [x] Health endpoints (`/health/live`, `/health/ready`, `/api/v1/system/health`)
+- [x] UUIDv7 ID generator
+
+### C. Identity (`accounts`)
+- [x] User model (email login, Argon2id), AuthSession, RefreshToken
+- [x] RS256 key management (file / development auto-generation), JWKS endpoint
+- [x] Register, login, refresh (rotation + reuse detection + leeway), logout
+- [x] `/users/me` (get/update), password change (revokes other sessions), sessions list/revoke
+- [x] Throttling for authentication endpoints; Origin check for cookie endpoints
+- [x] Session/token purge management command
+
+### D. Tenancy and IAM (`tenancy`, `iam`)
+- [x] Organization, OrganizationMembership, Workspace (data classification, default workspace)
+- [x] Permission catalog, system roles, post-migrate synchronization
+- [x] RoleAssignment with scope constraints; effective-permission evaluation with per-request cache
+- [x] Organization CRUD (create provisions default workspace + admin assignment)
+- [x] Members: list, add by email with role assignments, remove/leave; last-admin protection (row lock)
+- [x] Role assignments: list, create (escalation check), delete
+- [x] Workspaces: list (filtered by access), create, get, update
+- [x] API keys: create (scopes ⊆ permissions), list, revoke; authentication class; expiry
+- [x] Roles and permissions read endpoints; `create_platform_admin` management command
+
+### E. Audit (`audit`)
+- [x] AuditEvent model, recorder service with redaction and integrity HMAC
+- [x] Immutability: ORM guard + PostgreSQL trigger (purge bypass setting)
+- [x] Audit query endpoint with filters and cursor pagination
+- [x] `verify_audit_integrity` and `purge_audit_events` management commands
+
+### F. Backend tests
+- [x] Authentication flows, token rotation/reuse, revocation, throttling
+- [x] Authorization matrix, escalation prevention, last-admin protection (including concurrency)
+- [x] Cross-tenant isolation for every endpoint
+- [x] Audit immutability (ORM and trigger) and integrity verification
+- [x] Query-count tests for list endpoints; OpenAPI schema generation
+- [x] Coverage ≥ 80% for `accounts`, `tenancy`, `iam`, `audit` (measured: 94% overall, 114 tests, 2026-12-05)
+
+### G. Dashboard (`apps/dashboard`)
+- [x] Vite + React + TypeScript + Tailwind + shadcn/ui primitives, theme (dark default, light optional)
+- [x] API client (problem details, correlation IDs, single-flight refresh), auth store (memory)
+- [x] Login, register, onboarding (create organization)
+- [x] App shell: sidebar (implemented modules only), organization/workspace switchers, user menu
+- [x] Overview (real data), workspaces, members and role assignments, roles, API keys, audit log, sessions/security
+- [x] Vitest component tests; Playwright end-to-end test (register → create org → open workspace)
+
+### H. Containers and environment
+- [x] Control plane Dockerfile (multi-stage, non-root, healthcheck) — verified running in Compose
+- [x] Dashboard Dockerfile (NGINX unprivileged, read-only root filesystem verified) and edge image
+- [x] `compose.yaml` core services — `make up` from empty volumes verified (exit 0, all services healthy)
+- [x] Edge NGINX config (routing, headers, size limits); PostgreSQL provisioning (role + database per owner)
+
+### I. CI and quality
+- [x] GitHub Actions: backend (lint, types, tests with PostgreSQL), frontend (lint, types, tests, build),
+      images, OpenAPI drift, Bandit, Trivy (fs + images), dependency review, end-to-end — validated with
+      actionlint; actions pinned to SHAs; **not yet executed on GitHub** (no remote repository)
+- [x] Dependabot configuration (uv, npm, Docker, GitHub Actions)
+- [x] Pre-commit hooks (config validated; hooks run once files are tracked)
+
+### J. Documentation and acceptance
+- [x] README quick start and status (real screenshots); OpenAPI export; docs updated to match implementation
+- [x] Verify Phase 1 acceptance criteria (ROADMAP.md) and record results — all 10 met (GitHub Actions not yet executed on GitHub)
+
+---
+
+## Later phases
+
+See [ROADMAP.md](ROADMAP.md) for scope and acceptance criteria of Phases 2–11. Deferred items noted during
+Phase 1: service accounts and invitations (P5), feature flags (P8), PostgreSQL row-level security
+evaluation (P11), audit export to write-once storage (P11).
+
+## Known issues and notes
+
+- Security fix during Phase 1 self-review: API keys could remove their owner from an organization through the
+  self-removal path; now blocked (regression test in `test_api_keys.py`).
+- Local Trivy runs flag the development JWT key in `apps/control-plane/.nexus/keys/` (gitignored, generated
+  by tests); exclude that directory locally. CI checkouts do not contain it.
+
+- Docker Desktop memory (~7.7 GB VM, ~5.4 GB used by other stacks) is sufficient for the core profile only.
+- Every Playwright run registers a new `e2e-<timestamp>@example.com` user and organization in the local
+  database (and the screenshot spec creates synthetic "Acme Robotics" data). `docker compose down -v` resets it.
+- The registration throttle is 5/hour per IP by default; `.env.example` sets 60/hour for local development
+  because host traffic reaches the API from a single Docker gateway address.
+- Unauthenticated page loads log one expected `401` from the session-restore refresh call in the browser
+  console (HttpOnly refresh-cookie design).
+- Deferred to later phases: service accounts and invitations (P5), feature flags (P8), docs link checking and
+  Helm validation in CI (P11), PostgreSQL row-level security evaluation (P11), audit export to WORM storage (P11).
+- `development.txt` and `rules.txt` (the original brief and rules) are kept unchanged at the repository root.

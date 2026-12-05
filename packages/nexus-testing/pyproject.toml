@@ -1,0 +1,17 @@
+[project]
+name = "nexus-testing"
+version = "0.1.0"
+description = "Shared pytest plugins for NexusAI services (real PostgreSQL via Testcontainers)."
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+dependencies = [
+  "pytest==9.2.0",
+  "testcontainers[postgres]==4.15.0",
+]
+
+[project.entry-points.pytest11]
+nexus_testing = "nexus_testing.plugin"
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"

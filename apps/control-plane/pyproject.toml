@@ -1,0 +1,51 @@
+[project]
+name = "nexus-control-plane"
+version = "0.1.0"
+description = "NexusAI control plane: identity, tenancy, access control, and audit."
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+dependencies = [
+  "argon2-cffi==25.1.0",
+  "cryptography==51.0.1",
+  "django==5.2.20",
+  "django-cors-headers==4.9.0",
+  "djangorestframework==3.18.3",
+  "drf-spectacular==0.30.0",
+  "drf-spectacular-sidecar==2026.10.1",
+  "gunicorn==27.0.1",
+  "psycopg[binary]==3.3.9",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.4",
+  "pyjwt[crypto]==2.15.1",
+  "redis==8.2.0",
+  "structlog==26.1.0",
+  "whitenoise==6.12.0",
+]
+
+[project.scripts]
+nexus-control-plane = "nexus_control.manage:main"
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "nexus_control"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "nexus_control.settings"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+nexus_postgres = "auto"
+nexus_env = [
+  "NEXUS_ENVIRONMENT=test",
+  "NEXUS_LOG_FORMAT=console",
+  "NEXUS_LOG_LEVEL=WARNING",
+]
+markers = [
+  "concurrency: tests that use multiple database connections and threads",
+]
+filterwarnings = [
+  # WhiteNoise warns when STATIC_ROOT has not been collected; tests serve assets through finders.
+  "ignore:No directory at:UserWarning",
+]

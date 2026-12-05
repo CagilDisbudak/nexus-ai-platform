@@ -1,0 +1,29 @@
+#!/bin/sh
+# Idempotently provision one login role and one database per owning service (ADR-0007).
+# Runs on every `docker compose up` as a one-shot job, so services added in later phases only need a new
+# provision_database call. Passwords are re-applied on every run to follow changes in .env.
+set -eu
+
+: "${PGHOST:?PGHOST is required}"
+: "${PGUSER:?PGUSER is required}"
+: "${PGPASSWORD:?PGPASSWORD is required}"
+: "${NEXUS_CONTROL_DB_PASSWORD:?NEXUS_CONTROL_DB_PASSWORD is required}"
+
+provision_database() {
+  role="$1"
+  password="$2"
+  database="$3"
+  psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --dbname postgres \
+       --set role="$role" --set password="$password" --set database="$database" <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN', :'role')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \gexec
+SELECT format('ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L', :'role', :'password') \gexec
+SELECT format('CREATE DATABASE %I OWNER %I', :'database', :'role')
+ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'database') \gexec
+SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'database') \gexec
+SELECT format('GRANT ALL ON DATABASE %I TO %I', :'database', :'role') \gexec
+SQL
+  echo "provisioned database ${database} (owner ${role})"
+}
+
+provision_database nexus_control "$NEXUS_CONTROL_DB_PASSWORD" nexus_control

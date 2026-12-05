@@ -1,0 +1,92 @@
+# NexusAI — Persistent Development Instructions
+
+## Source of Truth
+
+Always read these files before implementing a new feature:
+
+- REQUIREMENTS.md
+- ARCHITECTURE.md
+- ROADMAP.md
+- TASKS.md
+- Relevant Architecture Decision Records
+
+## Development Rules
+
+- Act as a senior engineer.
+- Implement working functionality, not superficial demonstrations.
+- Use production-oriented engineering principles.
+- Prefer maintainable solutions over unnecessary complexity.
+- Never hardcode secrets.
+- Never fake test results.
+- Never fake AI responses outside explicitly labeled demo and testing modes.
+- Never hardcode dashboard metrics.
+- Never mark unfinished features as complete.
+- Never leave placeholder implementations in completed functionality.
+- Never bypass authentication, authorization, or tenant isolation.
+- Never allow agents to execute unauthorized tools.
+- Never automatically perform external write operations without the required approval.
+- Never deploy billable cloud resources without explicit authorization.
+- Preserve existing user modifications.
+- Use English for all code and documentation.
+
+## Development Workflow
+
+1. Inspect the current repository.
+2. Read TASKS.md.
+3. Identify the next incomplete requirement.
+4. Inspect relevant architecture decisions.
+5. Implement the smallest complete vertical slice.
+6. Run relevant tests.
+7. Fix failures.
+8. Verify acceptance criteria.
+9. Update documentation.
+10. Update TASKS.md.
+11. Report completed work and remaining limitations.
+
+## Context Management
+
+When approaching context window limits:
+
+- Update TASKS.md.
+- Record current implementation status.
+- Document unfinished work.
+- Record architectural decisions.
+- Record outstanding errors.
+- Preserve the information required for another session to continue.
+
+Do not rely on conversation history as the only source of project state.
+
+## Architecture
+
+Keep these responsibilities distinct:
+
+- Django: Control plane.
+- FastAPI: AI execution and supporting APIs.
+- LangGraph: Agent orchestration.
+- Flowable: Business process orchestration.
+- LiteLLM: LLM provider abstraction.
+- MCP: Standardized tool and resource integration.
+- Kafka: Durable domain events.
+- RabbitMQ and Celery: Background job execution.
+- PostgreSQL: Transactional source of truth.
+- Redis: Caching and temporary coordination.
+- Qdrant: Vector retrieval.
+- Elasticsearch: Lexical retrieval.
+- Neo4j: Knowledge and code relationships.
+- Langfuse: AI observability.
+- LangSmith: Optional tracing and evaluation integration.
+- AgentCore: Optional AWS-managed agent infrastructure.
+
+Every dependency must serve a documented purpose.
+
+## Testing
+
+Run relevant tests after every meaningful implementation.
+
+Do not replace critical integration tests with mocks simply to achieve a passing result.
+
+Report actual test output.
+
+## Completion
+
+A task is complete only when its implementation, tests, security requirements, documentation, and acceptance criteria are satisfied.
