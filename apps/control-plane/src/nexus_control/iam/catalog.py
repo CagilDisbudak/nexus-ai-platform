@@ -1,0 +1,207 @@
+"""The permission catalog and system roles, defined in code and synchronized to the database.
+
+Changing this file changes authorization behavior: every change must be reflected in
+``docs/security/identity-and-access.md`` and covered by tests.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class ScopeLevel(StrEnum):
+    PLATFORM = "platform"
+    ORGANIZATION = "organization"
+    WORKSPACE = "workspace"
+
+
+@dataclass(frozen=True, slots=True)
+class PermissionDefinition:
+    code: str
+    scope_level: ScopeLevel
+    category: str
+    description: str
+    # API keys may never hold permissions that manage credentials or access (no persistence/escalation).
+    grantable_to_api_keys: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class RoleDefinition:
+    key: str
+    name: str
+    description: str
+    scope_level: ScopeLevel
+    permissions: frozenset[str]
+
+
+PERMISSIONS: tuple[PermissionDefinition, ...] = (
+    PermissionDefinition(
+        "platform:read",
+        ScopeLevel.PLATFORM,
+        "platform",
+        "View platform-wide organization metadata.",
+    ),
+    PermissionDefinition(
+        "platform:manage",
+        ScopeLevel.PLATFORM,
+        "platform",
+        "Manage platform settings and administrators.",
+        grantable_to_api_keys=False,
+    ),
+    PermissionDefinition(
+        "organization:read",
+        ScopeLevel.ORGANIZATION,
+        "organization",
+        "View the organization profile.",
+    ),
+    PermissionDefinition(
+        "organization:update",
+        ScopeLevel.ORGANIZATION,
+        "organization",
+        "Update the organization profile.",
+    ),
+    PermissionDefinition(
+        "member:read",
+        ScopeLevel.ORGANIZATION,
+        "members",
+        "List members and their role assignments.",
+    ),
+    PermissionDefinition(
+        "member:manage",
+        ScopeLevel.ORGANIZATION,
+        "members",
+        "Add and remove members and manage role assignments.",
+        grantable_to_api_keys=False,
+    ),
+    PermissionDefinition(
+        "role:read", ScopeLevel.ORGANIZATION, "members", "View roles and permissions."
+    ),
+    PermissionDefinition(
+        "workspace:create", ScopeLevel.ORGANIZATION, "workspaces", "Create workspaces."
+    ),
+    PermissionDefinition("workspace:read", ScopeLevel.WORKSPACE, "workspaces", "View a workspace."),
+    PermissionDefinition(
+        "workspace:update", ScopeLevel.WORKSPACE, "workspaces", "Update a workspace."
+    ),
+    PermissionDefinition(
+        "api_key:read",
+        ScopeLevel.ORGANIZATION,
+        "api_keys",
+        "View metadata of all API keys in the organization.",
+        grantable_to_api_keys=False,
+    ),
+    PermissionDefinition(
+        "api_key:create",
+        ScopeLevel.ORGANIZATION,
+        "api_keys",
+        "Create personal API keys limited to one's own permissions.",
+        grantable_to_api_keys=False,
+    ),
+    PermissionDefinition(
+        "api_key:manage",
+        ScopeLevel.ORGANIZATION,
+        "api_keys",
+        "Revoke any API key in the organization.",
+        grantable_to_api_keys=False,
+    ),
+    PermissionDefinition("audit:read", ScopeLevel.ORGANIZATION, "audit", "Read audit events."),
+)
+
+PERMISSIONS_BY_CODE: dict[str, PermissionDefinition] = {p.code: p for p in PERMISSIONS}
+
+# Every active member of an organization holds these, even with only workspace-scoped roles.
+MEMBER_BASELINE_PERMISSIONS: frozenset[str] = frozenset({"organization:read", "role:read"})
+
+_READ_COMMON = frozenset({"organization:read", "member:read", "role:read", "workspace:read"})
+
+PLATFORM_ADMIN = "platform_admin"
+ORG_ADMIN = "org_admin"
+
+ROLES: tuple[RoleDefinition, ...] = (
+    RoleDefinition(
+        PLATFORM_ADMIN,
+        "Platform Administrator",
+        "Operates the NexusAI installation. Has no implicit access to tenant data.",
+        ScopeLevel.PLATFORM,
+        frozenset({"platform:read", "platform:manage"}),
+    ),
+    RoleDefinition(
+        ORG_ADMIN,
+        "Organization Administrator",
+        "Full control of an organization: profile, members, roles, workspaces, API keys, and audit.",
+        ScopeLevel.ORGANIZATION,
+        frozenset(p.code for p in PERMISSIONS if p.scope_level is not ScopeLevel.PLATFORM),
+    ),
+    RoleDefinition(
+        "developer",
+        "Developer",
+        "Builds and runs agents and workflows in assigned workspaces.",
+        ScopeLevel.ORGANIZATION,
+        _READ_COMMON | {"api_key:create"},
+    ),
+    RoleDefinition(
+        "ai_engineer",
+        "AI Engineer",
+        "Configures models, agents, skills, and knowledge in assigned workspaces.",
+        ScopeLevel.ORGANIZATION,
+        _READ_COMMON | {"api_key:create"},
+    ),
+    RoleDefinition(
+        "operator",
+        "Operator",
+        "Operates executions, queues, and integrations.",
+        ScopeLevel.ORGANIZATION,
+        _READ_COMMON | {"api_key:create"},
+    ),
+    RoleDefinition(
+        "security_reviewer",
+        "Security Reviewer",
+        "Reviews security-relevant activity and approves sensitive actions.",
+        ScopeLevel.ORGANIZATION,
+        _READ_COMMON | {"api_key:create", "api_key:read", "audit:read"},
+    ),
+    RoleDefinition(
+        "auditor",
+        "Auditor",
+        "Read-only access to activity and configuration for compliance reviews.",
+        ScopeLevel.ORGANIZATION,
+        _READ_COMMON | {"api_key:create", "api_key:read", "audit:read"},
+    ),
+    RoleDefinition(
+        "viewer",
+        "Viewer",
+        "Read-only access to workspaces and their resources.",
+        ScopeLevel.ORGANIZATION,
+        _READ_COMMON,
+    ),
+)
+
+ROLES_BY_KEY: dict[str, RoleDefinition] = {r.key: r for r in ROLES}
+
+
+def permissions_applicable_at(permissions: frozenset[str], level: ScopeLevel) -> frozenset[str]:
+    """Permissions of a role that take effect when it is assigned at ``level``.
+
+    Organization-scoped assignments grant organization- and workspace-level permissions; workspace-scoped
+    assignments grant only workspace-level permissions within that workspace.
+    """
+    if level is ScopeLevel.WORKSPACE:
+        allowed = {ScopeLevel.WORKSPACE}
+    elif level is ScopeLevel.ORGANIZATION:
+        allowed = {ScopeLevel.ORGANIZATION, ScopeLevel.WORKSPACE}
+    else:
+        allowed = {ScopeLevel.PLATFORM}
+    return frozenset(
+        code for code in permissions if PERMISSIONS_BY_CODE[code].scope_level in allowed
+    )
+
+
+def _validate_catalog() -> None:
+    for role in ROLES:
+        unknown = role.permissions - PERMISSIONS_BY_CODE.keys()
+        if unknown:
+            raise ValueError(f"Role {role.key} references unknown permissions: {sorted(unknown)}")
+
+
+_validate_catalog()

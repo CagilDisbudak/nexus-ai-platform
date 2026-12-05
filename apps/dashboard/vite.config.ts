@@ -1,0 +1,56 @@
+/// <reference types="vitest/config" />
+import { fileURLToPath, URL } from "node:url";
+
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+
+const apiTarget = process.env.NEXUS_API_PROXY_TARGET ?? "http://127.0.0.1:8301";
+
+// The proxy keeps the browser's Host header (changeOrigin: false) so the control plane's same-origin
+// check for the refresh-token cookie endpoints sees the dashboard origin.
+const proxy = {
+  "/api": { target: apiTarget, changeOrigin: false },
+  "/.well-known": { target: apiTarget, changeOrigin: false },
+};
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+  },
+  server: { port: 8305, strictPort: true, proxy },
+  preview: { port: 8305, strictPort: true, proxy },
+  // Source maps are opt-in (NEXUS_SOURCEMAP=true) so production images do not publish them by default.
+  build: {
+    sourcemap: process.env.NEXUS_SOURCEMAP === "true",
+    target: "es2023",
+    rolldownOptions: {
+      output: {
+        // Long-lived vendor chunks keep browser caches warm across application releases.
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-react",
+              test: /node_modules[\\/](react|react-dom|scheduler|react-router|@tanstack|zustand)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "vendor-ui",
+              test: /node_modules[\\/](radix-ui|@radix-ui|@floating-ui|lucide-react|sonner|class-variance-authority|clsx|tailwind-merge)[\\/]/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
+  test: {
+    environment: "jsdom",
+    globals: false,
+    setupFiles: ["./src/test/setup.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
+    css: false,
+    restoreMocks: true,
+  },
+});

@@ -1,0 +1,114 @@
+# NexusAI developer commands. Run `make help` for the list.
+SHELL := /bin/sh
+.DEFAULT_GOAL := help
+
+COMPOSE ?= docker compose
+DASHBOARD := apps/dashboard
+CONTROL_PLANE := apps/control-plane
+PNPM := pnpm --dir $(DASHBOARD)
+
+# Values from .env (when present) for host-side development targets.
+-include .env
+NEXUS_POSTGRES_PORT ?= 55432
+NEXUS_REDIS_PORT ?= 56379
+NEXUS_API_PORT ?= 8301
+
+.PHONY: help
+help: ## Show available targets
+	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_-]+:.*##/ {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+## --- Environment -------------------------------------------------------------------------------
+.PHONY: env install
+env: ## Create .env with generated secrets (keeps an existing .env)
+	@sh scripts/bootstrap-env.sh
+
+install: ## Install Python (uv) and dashboard (pnpm) dependencies from lockfiles
+	uv sync --frozen
+	$(PNPM) install --frozen-lockfile
+
+## --- Docker Compose ----------------------------------------------------------------------------
+.PHONY: up down logs ps restart
+up: env ## Build and start the core environment (http://localhost:8300)
+	$(COMPOSE) up -d --build --wait
+	@echo "NexusAI is running at http://localhost:$${NEXUS_HTTP_PORT:-8300}"
+
+down: ## Stop the environment (data volumes are kept)
+	$(COMPOSE) down
+
+logs: ## Follow logs of all services
+	$(COMPOSE) logs -f --tail=200
+
+ps: ## Show service status
+	$(COMPOSE) ps
+
+restart: ## Rebuild and restart application services
+	$(COMPOSE) up -d --build --wait control-plane dashboard edge
+
+## --- Quality ----------------------------------------------------------------------------------
+.PHONY: lint lint-backend lint-frontend format typecheck typecheck-backend typecheck-frontend
+lint: lint-backend lint-frontend ## Run all linters
+
+lint-backend: ## Ruff lint and format check
+	uv run ruff check apps packages
+	uv run ruff format --check apps packages
+
+lint-frontend: ## ESLint and Prettier check
+	$(PNPM) lint
+	$(PNPM) format:check
+
+format: ## Apply formatters (Ruff, Prettier)
+	uv run ruff format apps packages
+	uv run ruff check --fix apps packages
+	$(PNPM) format
+
+typecheck: typecheck-backend typecheck-frontend ## Run all type checkers
+
+typecheck-backend: ## Mypy (strict) for Python code
+	NEXUS_ENVIRONMENT=test uv run mypy apps/control-plane/src packages/nexus-testing/src
+
+typecheck-frontend: ## TypeScript compiler check
+	$(PNPM) typecheck
+
+## --- Tests ------------------------------------------------------------------------------------
+.PHONY: test test-backend test-frontend test-e2e build-frontend check
+test: test-backend test-frontend ## Run backend and frontend tests
+
+test-backend: ## Backend tests on real PostgreSQL (Testcontainers unless NEXUS_DATABASE_URL is set)
+	cd $(CONTROL_PLANE) && uv run pytest --cov=nexus_control --cov-config=../../pyproject.toml --cov-report=term-missing:skip-covered
+
+test-frontend: ## Dashboard unit and component tests (Vitest)
+	$(PNPM) test
+
+test-e2e: ## Playwright end-to-end tests against the running stack (make up first)
+	$(PNPM) test:e2e
+
+build-frontend: ## Production build of the dashboard
+	$(PNPM) build
+
+check: lint typecheck test build-frontend openapi-check ## Everything CI runs locally (except image builds)
+
+## --- API and security -------------------------------------------------------------------------
+.PHONY: openapi openapi-check security
+openapi: ## Export the control-plane OpenAPI schema to docs/api/openapi
+	cd $(CONTROL_PLANE) && NEXUS_ENVIRONMENT=test uv run python manage.py spectacular --validate --fail-on-warn --file ../../docs/api/openapi/control-plane.yaml
+
+openapi-check: ## Fail if the committed OpenAPI schema is out of date
+	cd $(CONTROL_PLANE) && NEXUS_ENVIRONMENT=test uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/nexus-openapi-check.yaml
+	diff -u docs/api/openapi/control-plane.yaml /tmp/nexus-openapi-check.yaml
+
+security: ## Bandit (Python) and Trivy filesystem scan (via Docker)
+	uv run bandit -c pyproject.toml -r apps/control-plane/src packages/nexus-testing/src -q
+	docker run --rm -v "$(CURDIR):/src:ro" aquasec/trivy:0.77.0 fs --scanners vuln,secret,misconfig --exit-code 1 --severity HIGH,CRITICAL --skip-dirs node_modules --skip-dirs .venv /src
+
+## --- Host-side development --------------------------------------------------------------------
+.PHONY: dev-api dev-web
+dev-api: ## Run Django on the host (port 8301) against the Compose PostgreSQL and Redis
+	$(COMPOSE) up -d --wait postgres redis db-provision
+	cd $(CONTROL_PLANE) && \
+	NEXUS_DATABASE_URL="postgresql://nexus_control:$(NEXUS_CONTROL_DB_PASSWORD)@127.0.0.1:$(NEXUS_POSTGRES_PORT)/nexus_control" \
+	NEXUS_REDIS_URL="redis://:$(NEXUS_REDIS_PASSWORD)@127.0.0.1:$(NEXUS_REDIS_PORT)/0" \
+	NEXUS_LOG_FORMAT=console NEXUS_DEBUG=true \
+	sh -c 'uv run python manage.py migrate --noinput && uv run python manage.py runserver 127.0.0.1:$(NEXUS_API_PORT)'
+
+dev-web: ## Run the dashboard dev server (port 8305, proxies /api to the control plane)
+	$(PNPM) dev

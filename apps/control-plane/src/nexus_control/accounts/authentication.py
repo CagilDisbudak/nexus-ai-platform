@@ -1,0 +1,75 @@
+"""DRF authentication with session-bound access tokens."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from rest_framework.authentication import BaseAuthentication, get_authorization_header
+from rest_framework.exceptions import AuthenticationFailed, NotAuthenticated
+from rest_framework.request import Request
+
+from nexus_control.accounts.models import AuthSession, User
+from nexus_control.accounts.tokens import ACCESS, TokenClaims, decode_token
+from nexus_control.iam.api_keys import KEY_PREFIX
+
+
+@dataclass(frozen=True, slots=True)
+class SessionAuth:
+    """``request.auth`` for interactive users."""
+
+    session: AuthSession
+    claims: TokenClaims
+    is_api_key: bool = False
+
+    @property
+    def pk(self) -> object:
+        return self.session.pk
+
+
+def current_user(request: Request) -> User:
+    """The authenticated user of a request guarded by ``IsAuthenticated``."""
+    user = request.user
+    if not isinstance(user, User):  # pragma: no cover - guarded by IsAuthenticated
+        raise NotAuthenticated()
+    return user
+
+
+def current_session(request: Request) -> AuthSession | None:
+    auth = request.auth
+    return auth.session if isinstance(auth, SessionAuth) else None
+
+
+def bearer_token(request: Request) -> str | None:
+    parts = get_authorization_header(request).split()
+    if not parts or parts[0].lower() != b"bearer":
+        return None
+    if len(parts) != 2:
+        raise AuthenticationFailed("Invalid Authorization header.", code="authentication_failed")
+    try:
+        return parts[1].decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise AuthenticationFailed(
+            "Invalid Authorization header.", code="authentication_failed"
+        ) from exc
+
+
+class AccessTokenAuthentication(BaseAuthentication):
+    def authenticate(self, request: Request) -> tuple[User, SessionAuth] | None:
+        token = bearer_token(request)
+        if token is None or token.startswith(KEY_PREFIX):
+            return None
+        claims = decode_token(token, expected_type=ACCESS)
+        # One query loads the session and the user; revoked or expired sessions fail immediately.
+        session = (
+            AuthSession.objects.select_related("user")
+            .filter(pk=claims.session_id, user_id=claims.user_id)
+            .first()
+        )
+        if session is None or not session.is_active:
+            raise AuthenticationFailed("The session is no longer valid.", code="session_revoked")
+        if not session.user.is_active:
+            raise AuthenticationFailed("The account is disabled.", code="authentication_failed")
+        return session.user, SessionAuth(session=session, claims=claims)
+
+    def authenticate_header(self, request: Request) -> str:
+        return 'Bearer realm="nexus"'

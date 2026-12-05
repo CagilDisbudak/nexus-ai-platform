@@ -1,0 +1,156 @@
+# Identity and Access
+
+This document describes how NexusAI authenticates principals, authorizes actions, isolates tenants, and
+records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
+[ADR-0009](../adr/0009-authentication-tokens-and-sessions.md), [ADR-0010](../adr/0010-scoped-rbac-model.md).
+
+**Implementation status:** Phase 1 (control plane). Items marked *(planned)* are not implemented yet.
+
+## 1. Principals
+
+| Principal | Authenticates with | Notes |
+|---|---|---|
+| User | Email + password → access/refresh tokens | Interactive use (dashboard) |
+| API key | `nxs_…` secret | Acts for its owner, limited to its scopes, organization, and optional workspace |
+| Service account *(planned, P5)* | API key or workload identity | Non-human automation with its own role assignments |
+| System | Internal | Background processes; recorded as `actor_type=system` in audit events |
+
+## 2. Authentication
+
+### 2.1 Passwords
+
+- Argon2id with OWASP-recommended parameters (memory 19 MiB, 2 iterations, parallelism 1).
+- Validation: minimum 12 characters, maximum 256, not entirely numeric, not a common password, not too
+  similar to the email or display name.
+- Login failures return a generic `authentication_failed` error; a dummy hash is computed for unknown emails
+  so response timing does not reveal account existence.
+- Registration mode (`NEXUS_REGISTRATION_MODE`): `open` (default for local development), `invite_only`
+  (registration requires an invitation — invitations are planned for P5, so this mode currently rejects
+  self-registration), `disabled`.
+
+### 2.2 Tokens and sessions
+
+| Token | Format | Lifetime (default) | Storage (browser) |
+|---|---|---|---|
+| Access token | JWT RS256, claims `iss`, `aud`, `sub`, `sid`, `jti`, `iat`, `nbf`, `exp`, `typ=access` | 10 minutes | Memory only |
+| Refresh token | JWT RS256, claims `iss`, `aud` (`<issuer>:refresh`, never accepted as an access token), `sub`, `sid`, `jti`, `iat`, `nbf`, `exp`, `typ=refresh` | 7 days, capped by the session's absolute lifetime (30 days) | `HttpOnly`, `SameSite=Strict`, `Path=/api/v1/auth` cookie (`Secure` outside development) |
+
+- Every login creates an `AuthSession`. Access tokens are bound to it through `sid`; the control plane
+  rejects tokens of revoked or expired sessions on every request.
+- **Rotation:** `POST /api/v1/auth/refresh` locks the presented token's row, marks it used, and issues a
+  new token in the same session. A token that was already used is accepted within a 10-second leeway (for
+  concurrent tabs); outside the leeway the session is revoked (`refresh_token_reuse`) and an audit event is
+  recorded.
+- **Revocation:** logout (`POST /api/v1/auth/logout`), session revocation
+  (`DELETE /api/v1/users/me/sessions/{id}`), and password change (revokes all other sessions).
+- **Signing keys:** `kid` is the RFC 7638 thumbprint. `GET /.well-known/jwks.json` publishes the current key
+  and any configured previous public keys so other services can validate tokens during rotation. In
+  `development`, a key pair is generated automatically into a persistent volume; in `production`, a key file
+  must be provided (startup fails otherwise).
+
+### 2.3 CSRF and CORS
+
+- Only `application/json` request bodies are accepted (form submissions are rejected with `415`).
+- Cookie-authenticated endpoints (`refresh`, `logout`) additionally require the `Origin` header, when
+  present, to match `NEXUS_ALLOWED_ORIGINS` or the request host.
+- CORS is disabled unless `NEXUS_CORS_ALLOWED_ORIGINS` lists explicit origins; the dashboard is served
+  same-origin through the edge and needs no CORS.
+
+### 2.4 API keys
+
+- Format `nxs_<12-character prefix>_<43-character secret>` (256-bit secret, base64url).
+- Stored as `HMAC-SHA-256(server key, secret)`; the full key is returned exactly once at creation.
+- Bound to one organization, an owner, an explicit list of scopes, an optional workspace, and an optional
+  expiry (maximum 365 days, default 90).
+- Effective permissions = key scopes ∩ owner's current effective permissions. Removing the owner from the
+  organization or revoking their roles immediately restricts the key.
+- API keys cannot manage API keys, change memberships, or change role assignments (these scopes are not
+  grantable to keys), which prevents a leaked key from escalating or persisting access.
+- Account and lifecycle operations require an interactive session and reject API keys: creating
+  organizations, changing the password or profile, and listing or revoking sessions. `GET /api/v1/users/me`
+  remains available to keys as a "who am I" check.
+- `last_used_at` is updated at most once per minute per key to avoid write amplification.
+- Successful refresh-token rotations are not audited individually (they occur every few minutes per active
+  user); logins, logouts, failed logins, refresh-token reuse, session revocations, and password changes are.
+
+## 3. Authorization
+
+### 3.1 Model
+
+- **Permissions** are `resource:action` codes with a scope level (platform, organization, workspace).
+- **Roles** are permission sets. System roles are defined in code and synchronized after migrations.
+- **Role assignments** bind a user to a role at the platform, one organization, or one workspace.
+- **Baseline:** every active organization member can read the organization profile and the role catalog
+  (`organization:read`, `role:read`), even with only workspace-scoped roles.
+- **Evaluation:** organization-level actions consider organization-scoped assignments; workspace-level
+  actions consider organization-scoped assignments plus assignments on that workspace.
+
+### 3.2 Phase 1 permission catalog and system roles
+
+| Permission | Scope | Platform Admin | Org Admin | Developer | AI Engineer | Operator | Security Reviewer | Auditor | Viewer |
+|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `platform:read` | platform | ✓ | | | | | | | |
+| `platform:manage` | platform | ✓ | | | | | | | |
+| `organization:read` | organization | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `organization:update` | organization | | ✓ | | | | | | |
+| `member:read` | organization | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `member:manage` | organization | | ✓ | | | | | | |
+| `role:read` | organization | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `workspace:create` | organization | | ✓ | | | | | | |
+| `workspace:read` | workspace | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `workspace:update` | workspace | | ✓ | | | | | | |
+| `api_key:read` | organization | | ✓ | | | | ✓ | ✓ | |
+| `api_key:create` | organization | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `api_key:manage` | organization | | ✓ | | | | | | |
+| `audit:read` | organization | | ✓ | | | | ✓ | ✓ | |
+
+Later phases extend the catalog (for example `agent:execute`, `knowledge:write`, `tool:execute_write`,
+`approval:approve`, `model:configure`) and update this table.
+
+### 3.3 Rules
+
+- Non-members of the owning organization receive `404` for its resources; members without permission
+  receive `403`.
+- **No escalation:** granting a role requires holding all of its permissions at the target scope; API key
+  scopes must be a subset of the creator's permissions.
+- **Last administrator:** the final organization-scoped Organization Administrator cannot be removed or
+  demoted; concurrent changes serialize on the organization row.
+- **Platform administrators** receive no implicit tenant permissions.
+- Members may leave an organization themselves unless they are its last administrator.
+
+## 4. Tenant isolation
+
+See [ADR-0008](../adr/0008-tenant-isolation.md). In Phase 1 every query on tenant data is filtered by the
+organization resolved from the URL or the resource, and cross-tenant API tests cover organizations,
+workspaces, members, role assignments, API keys, and audit events.
+
+## 5. Audit trail
+
+| Field | Description |
+|---|---|
+| `occurred_at`, `id` | UTC time and UUIDv7 |
+| `organization_id`, `workspace_id` | Tenant context (null for platform-level events such as failed logins for unknown emails) |
+| `actor_type`, `actor_id`, `actor_label` | `user`, `api_key`, `system`, or `anonymous`; label is the email snapshot or key prefix |
+| `action` | Dotted verb, for example `auth.login.succeeded`, `organization.created`, `role_assignment.created`, `api_key.revoked` |
+| `resource_type`, `resource_id` | Target of the action |
+| `outcome` | `success`, `failure`, or `denied` |
+| `correlation_id`, `execution_id`, `approval_id` | Correlation (execution and approval references from P4/P5) |
+| `ip_address`, `user_agent` | Client metadata (client IP derived through trusted proxies only) |
+| `metadata` | Sanitized JSON: keys such as `password`, `token`, `secret`, `authorization`, `api_key`, `cookie` are redacted recursively |
+| `integrity_hash` | HMAC-SHA-256 over the canonical event content with a key derived from the server secret |
+
+**Immutability:** there are no update or delete endpoints; the model and queryset refuse updates and
+deletes; a PostgreSQL trigger rejects `UPDATE` and `DELETE` unless the transaction sets
+`nexus.audit_purge = 'on'`, which only the retention purge command does.
+`python manage.py verify_audit_integrity` recomputes hashes to detect modified rows.
+
+**Limitations (documented honestly):**
+
+- A database superuser can bypass the trigger and, with access to the server secret, recompute hashes.
+  Tamper-evidence against privileged insiders requires exporting events to write-once storage (for example
+  S3 Object Lock) — planned for P11.
+- Per-row hashes detect modification, not deletion of entire rows by a superuser; hash chaining or external
+  anchoring is planned for P11.
+- Failed logins for unknown emails are recorded without an organization.
+- User deletion workflows that reconcile personal data in audit events with retention obligations are
+  planned (P11). NexusAI makes no regulatory compliance claims.

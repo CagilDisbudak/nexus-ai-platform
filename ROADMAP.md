@@ -1,0 +1,259 @@
+# NexusAI Roadmap
+
+Each phase delivers a working vertical slice. A phase is **Done** only when every acceptance criterion has
+been verified by executed tests or documented manual verification, the documentation reflects the
+implementation, and [TASKS.md](TASKS.md) and [CHANGELOG.md](CHANGELOG.md) are updated.
+
+| Phase | Theme | Status |
+|---|---|---|
+| 0 | Architecture and planning | Done |
+| 1 | Foundation: control plane, identity, tenancy, RBAC, audit, dashboard shell, CI | Done |
+| 2 | LLM gateway | Not started |
+| 3 | Knowledge engine (classic RAG) | Not started |
+| 4 | Agent engine | Not started |
+| 5 | MCP and approvals | Not started |
+| 6 | Code intelligence and Agentic SDLC | Not started |
+| 7 | Advanced RAG and evaluation | Not started |
+| 8 | Enterprise distributed workflows | Not started |
+| 9 | Observability | Not started |
+| 10 | AWS integration | Not started |
+| 11 | Production hardening and release | Not started |
+
+---
+
+## Phase 0 — Architecture and planning
+
+**Scope:** inspect repository and environment; requirements; architecture; roadmap; task checklist;
+`AGENTS.md`/`CLAUDE.md`; initial ADRs; data model; API conventions; event contracts; technology
+responsibility matrix; acceptance criteria for every phase.
+
+**Acceptance criteria**
+1. `REQUIREMENTS.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `TASKS.md`, `AGENTS.md`, `CLAUDE.md` exist and are consistent.
+2. ADRs cover the decisions needed for Phase 1 (control plane framework, data ownership, tenant isolation,
+   authentication tokens, RBAC, service boundaries, optional technologies, dependency versions).
+3. Data model, API conventions, and event envelope are documented.
+4. Every technology in the brief has a documented responsibility or is explicitly deferred.
+
+**Verification:** document review (completed 2026-12-05).
+
+---
+
+## Phase 1 — Foundation
+
+**Scope:** monorepo tooling (uv workspace, pnpm), Docker Compose core environment (edge, dashboard,
+control-plane, PostgreSQL, Redis), Django control plane with configuration validation, structured logging,
+correlation IDs, problem-details errors, health endpoints; authentication (register, login, refresh
+rotation with reuse detection, logout, sessions, password change, JWKS); API keys; organizations,
+memberships, workspaces; scoped RBAC; append-only audit log; dashboard shell (authentication, onboarding,
+organization and workspace switching, members, workspaces, roles, API keys, audit log, sessions); CI
+pipeline.
+
+**Acceptance criteria**
+1. `make up` (or the documented `docker compose` commands) starts the core environment on a clean machine,
+   and `http://localhost:8300` serves the dashboard.
+2. A user can register, log in, survive an access-token expiry through refresh-token rotation, and log out
+   (session revoked server-side).
+3. The user can create an organization, which provisions a default workspace and makes the creator an
+   Organization Administrator, and can open that workspace in the dashboard.
+4. A second user cannot see or access the first user's organization or workspace (`404`), verified by
+   automated cross-tenant tests at the API level.
+5. Members without a permission receive `403`; role assignment cannot escalate privileges; the last
+   Organization Administrator cannot be removed.
+6. Every state-changing operation and every authentication outcome produces an audit event; audit events
+   cannot be updated or deleted through the application or ORM, and a database trigger rejects UPDATE/DELETE.
+7. API keys authenticate requests within their organization and scopes, and stop working when revoked or
+   expired.
+8. Backend tests run against real PostgreSQL and pass; coverage of identity, tenancy, IAM, and audit modules
+   ≥ 80%. Frontend lint, type check, unit tests, and build pass. A Playwright test covers register → create
+   organization → open workspace against the running stack.
+9. Ruff, mypy, ESLint, Prettier, and Bandit pass. CI workflows exist for lint, type check, tests, image
+   builds, and dependency/container scanning (local execution of the same commands is reported; GitHub
+   execution is reported separately).
+10. README quick start, API conventions, OpenAPI schema, and security documentation match the implementation.
+
+**Verification (2026-12-05, development machine):**
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | Met | `make up` from empty NexusAI volumes: exit 0 in ~21 s, 19 migrations applied, all services healthy; dashboard served at `:8300` |
+| 2 | Met | `test_auth.py` (rotation, reuse detection, logout revocation); dashboard client tests (single-flight refresh on 401); Playwright sign-out + reload stays signed out |
+| 3 | Met | `test_tenancy.py`; Playwright `onboarding.spec.ts` through the Compose edge |
+| 4 | Met | `test_isolation.py`: 17 cross-tenant requests per principal type return 404; state unchanged |
+| 5 | Met | `test_rbac.py` incl. concurrent last-administrator removal (exactly one succeeds) |
+| 6 | Met | `test_audit.py`; live check: the trigger rejected `UPDATE`/`DELETE` even for the PostgreSQL superuser |
+| 7 | Met | `test_api_keys.py` (scopes, revocation, expiry, owner role changes, workspace binding) |
+| 8 | Met | 114 backend tests on PostgreSQL 18 (94% coverage), 30 Vitest tests, Playwright E2E 1/1 |
+| 9 | Met (local) | `make check` exit 0; Bandit and Trivy (lockfiles, Dockerfiles, three images) clean at HIGH/CRITICAL; workflows validated with actionlint — **not yet executed on GitHub** |
+| 10 | Met | README, API conventions, OpenAPI export (`make openapi-check` clean), security docs updated |
+
+---
+
+## Phase 2 — LLM gateway
+
+**Scope:** `llm-gateway` service on LiteLLM; provider and model configuration with encrypted credentials;
+LM Studio and Ollama support (host access from Docker); streaming; structured output; tool calling;
+capability detection; retries with backoff and jitter; circuit breakers; routing policies with
+data-classification enforcement; budgets with reservations; token and cost tracking; deterministic labeled
+test provider; model playground in the dashboard.
+
+**Acceptance criteria**
+1. A user configures a local LM Studio model through the dashboard, sends a real request, sees the response
+   stream, and inspects recorded token usage and estimated cost (labeled as an estimate for local models).
+2. A request that would exceed a budget is rejected before reaching the provider; concurrent reservations
+   cannot overspend (tested with real PostgreSQL locks).
+3. A workspace classified `restricted` cannot be routed to an unauthorized provider, including on fallback.
+4. Fault injection demonstrates retry, backoff, circuit opening, half-open recovery, and approved fallback
+   (DEMO-005 core).
+5. The deterministic provider is visibly labeled in API responses and the UI.
+
+---
+
+## Phase 3 — Knowledge engine
+
+**Scope:** `knowledge-engine` and Celery `knowledge-worker` on RabbitMQ; object storage; upload with
+validation and size/type limits; extraction (PDF, Markdown, text, HTML, DOCX, CSV); chunking strategies
+(fixed, recursive, token, Markdown heading); local embeddings; Qdrant with mandatory tenant filters;
+classic RAG with citations; document versioning, hashing, deduplication, retries, progress; knowledge base UI.
+
+**Acceptance criteria**
+1. A user uploads a document, watches ingestion progress, and asks a question that returns an answer with
+   valid citations (document, version, chunk, passage).
+2. Questions without supporting evidence produce an explicit insufficient-evidence response.
+3. Cross-tenant retrieval is impossible: tests prove that queries cannot return another organization's
+   chunks or embeddings (DEMO-007 knowledge portion).
+4. Re-uploading identical content is deduplicated; a changed document creates a new version; failed
+   ingestion can be retried.
+
+---
+
+## Phase 4 — Agent engine
+
+**Scope:** agent registry with versions; `agent-engine` with LangGraph; Supervisor and Research agents;
+tool calling with permission checks; checkpoints in PostgreSQL; lifecycle state machine; budgets; skills
+framework (packages, validation, assignment, tracking); short- and long-term memory; idempotent execution
+submission; SSE execution timeline; execution detail UI.
+
+**Acceptance criteria**
+1. A multi-agent workflow (Supervisor → Research with RAG) executes a documented task, streaming its
+   timeline to the dashboard in real time.
+2. Killing the worker mid-execution and resuming continues from the last checkpoint without repeating
+   completed side-effecting steps.
+3. Invalid state transitions are rejected; iteration limits, deadlines, cancellation, and budgets terminate
+   executions with structured errors.
+4. Duplicate submissions with the same `Idempotency-Key` return the original execution; a different payload
+   returns `409`.
+5. A skill cannot expand an agent's tool permissions.
+
+---
+
+## Phase 5 — MCP and approvals
+
+**Scope:** `mcp-hub` (client/host) with stdio and Streamable HTTP; local demo MCP server; tool discovery
+and JSON Schema validation; tool risk categories and policy engine; approval center (request, approve,
+reject, request changes, expire, cancel) bound to argument hashes; separation of duties; service accounts;
+encrypted integration credentials; GitHub integration (optional credentials); invitation links.
+
+**Acceptance criteria**
+1. An agent invokes an authorized read-only tool successfully.
+2. An external write tool is blocked until an authorized approver approves the exact action; modified
+   arguments require a new approval; replaying an approval fails (DEMO-004).
+3. Malicious tool descriptions or responses cannot trigger unauthorized tool calls (prompt-injection tests).
+4. Every invocation and decision is audited.
+
+---
+
+## Phase 6 — Code intelligence and Agentic SDLC
+
+**Scope:** repository connection and indexing; Tree-sitter analysis for Python, JavaScript, TypeScript,
+Java; code graph and visualization; semantic code search; sandbox runner with documented isolation; Code
+Intelligence, Architect, Developer, QA, Security, Reviewer, Documentation agents; diff viewer; test and
+security result views; PR preparation and approval-gated PR creation; sample Django banking API.
+
+**Acceptance criteria**
+1. The primary Agentic SDLC demonstration (DEMO-001) runs end to end on the sample repository: real code
+   changes in an isolated sandbox, real test and Bandit output, a reviewable diff, an approval gate, and a
+   final report with cost, latency, tool calls, and audit events.
+2. Sandboxes run non-root with resource limits, no network by default, no host credentials, and no host
+   Docker socket; isolation limits are documented.
+3. Without approval, no push or PR occurs; with approval, exactly one PR is created even under retries.
+
+---
+
+## Phase 7 — Advanced RAG and evaluation
+
+**Scope:** reranking, multi-query, RAG-Fusion, hybrid (Elasticsearch + Qdrant), Self-RAG-inspired,
+corrective, GraphRAG (Neo4j); code-aware and parent-child chunking; RAG Playground; evaluation datasets,
+deterministic and model-based metrics, exports, reproducible scripts.
+
+**Acceptance criteria**
+1. A user compares at least four strategies on a reproducible dataset and sees per-strategy chunks,
+   answers, citations, latency, tokens, cost, and metrics.
+2. Deterministic metrics are verified by unit tests on hand-computed examples; model-based metrics are
+   labeled.
+3. Exports (CSV/JSON) reproduce the displayed results.
+
+---
+
+## Phase 8 — Enterprise distributed workflows
+
+**Scope:** visual workflow builder (React Flow) with constrained expression language; transactional outbox
+and Kafka domain events; idempotent consumers; dead-letter queues with authorized replay; Flowable via
+Spring Boot with BPMN templates and bpmn-js; saga with compensation; optimistic locking for workflow
+definitions; feature flags.
+
+**Acceptance criteria**
+1. A long-running business workflow survives restarts of the workflow bridge, agent engine, and workers
+   without duplicating an approved external operation (DEMO-003, DEMO-006).
+2. Outbox events are published at least once and consumed exactly once in effect (processed-event records).
+3. Saga failures trigger the documented compensations; non-reversible effects are reported honestly.
+
+---
+
+## Phase 9 — Observability
+
+**Scope:** Langfuse (default) and optional LangSmith; OpenTelemetry instrumentation; Prometheus metrics;
+Grafana dashboards; LLM analytics; agent traces; SLI/SLO reporting; telemetry redaction.
+
+**Acceptance criteria**
+1. One agent execution is correlated across logs, tool invocations, model usage, and distributed traces by a
+   shared identifier.
+2. Dashboards show measured data only; SLO targets are labeled as targets.
+3. Redaction tests prove that secrets and configured sensitive fields never reach telemetry backends.
+
+---
+
+## Phase 10 — AWS integration
+
+**Scope:** Bedrock models and embeddings; optional Bedrock Agents adapter; AgentCore Runtime, Gateway,
+Identity, Memory, Observability integrations; Terraform templates (never auto-applied); least-privilege IAM.
+
+**Acceptance criteria**
+1. Configuration and adapters are covered by automated tests that do not require AWS credentials.
+2. Every cloud integration is documented with setup, cost, cleanup, and an explicit **tested** or
+   **untested** verification status.
+
+---
+
+## Phase 11 — Production hardening and release
+
+**Scope:** Kubernetes manifests and Helm charts; network policies; HPA; deployment strategies (rolling,
+blue-green example); load tests (Locust) with documented methodology; failure simulations; security
+hardening (including PostgreSQL row-level security evaluation, OIDC); real screenshots; license inventory;
+release preparation.
+
+**Acceptance criteria**
+1. Helm charts lint and install on a local cluster; probes, limits, and policies are verified.
+2. Load test results are measured and documented with hardware and configuration; no invented numbers.
+3. The project completion criteria in brief §37 are all satisfied or explicitly reported as not satisfied.
+
+---
+
+## Environment assumptions recorded in Phase 0
+
+- Development machine: Apple M-series (arm64), 12 cores, 32 GB RAM, macOS 27.
+- Docker Desktop 29.10 with a VM memory limit of ~7.7 GB, shared with other running projects (~5.4 GB in
+  use at the time of inspection). The core profile fits; the enterprise profile requires raising the Docker
+  Desktop memory limit or stopping other stacks.
+- No local JDK: Flowable and Spring Boot are built and run in containers.
+- LM Studio is installed with local models (Qwen family, Nomic embedding model); its server is off by
+  default and is used from Phase 2.
