@@ -83,7 +83,7 @@ pipeline.
 | 6 | Met | `test_audit.py`; live check: the trigger rejected `UPDATE`/`DELETE` even for the PostgreSQL superuser |
 | 7 | Met | `test_api_keys.py` (scopes, revocation, expiry, owner role changes, workspace binding) |
 | 8 | Met | 114 backend tests on PostgreSQL 18 (94% coverage), 30 Vitest tests, Playwright E2E 1/1 |
-| 9 | Met (local) | `make check` exit 0; Bandit and Trivy (lockfiles, Dockerfiles, three images) clean at HIGH/CRITICAL; workflows validated with actionlint — **not yet executed on GitHub** |
+| 9 | Met | `make check` exit 0; Bandit and Trivy (lockfiles, Dockerfiles, three images) clean at HIGH/CRITICAL; first GitHub Actions run on `main` (2026-12-05): every CI and Security job passed, including Compose + Playwright end-to-end |
 | 10 | Met | README, API conventions, OpenAPI export (`make openapi-check` clean), security docs updated |
 
 ---

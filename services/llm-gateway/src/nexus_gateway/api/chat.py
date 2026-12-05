@@ -37,6 +37,8 @@ def completion_body(completion: Completion) -> dict[str, Any]:
         },
         "nexus": {
             "request_id": str(completion.request_id),
+            "reasoning_tokens": result.usage.reasoning_tokens,
+            "warnings": result.warnings,
             "model_alias": model.alias,
             "provider_model": model.provider_model,
             "provider_kind": model.provider.kind,
@@ -84,6 +86,7 @@ async def chat_completions(
             tools=body.tools,
             tool_choice=body.tool_choice,
             response_format=body.response_format,
+            reasoning_effort=body.reasoning_effort,
         ),
         spec=RoutingSpec(
             model=body.model,
