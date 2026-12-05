@@ -14,6 +14,15 @@ export function useOrganizationDetail(organizationId: string | undefined) {
   });
 }
 
+/** Workspace detail including the caller's workspace-level permissions (shared cache with Overview). */
+export function useWorkspaceDetail(workspaceId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.workspace(workspaceId ?? ""),
+    queryFn: () => api.workspace(workspaceId ?? ""),
+    enabled: Boolean(workspaceId),
+  });
+}
+
 export function useWorkspaces(organizationId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.workspaces(organizationId ?? ""),

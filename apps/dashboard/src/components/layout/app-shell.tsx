@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useOrg } from "@/features/organizations/org-context";
+import { useWorkspaceDetail } from "@/features/organizations/queries";
 import { useUiStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
@@ -22,7 +23,8 @@ function SidebarContent({
   onNavigate?: () => void;
 }) {
   const org = useOrg();
-  const sections = buildNavigation(org);
+  const workspaceDetail = useWorkspaceDetail(org.currentWorkspace?.id);
+  const sections = buildNavigation(org, new Set(workspaceDetail.data?.my_permissions ?? []));
   return (
     <div className="flex h-full flex-col gap-3 p-3">
       <div className={cn("flex h-9 items-center px-1.5", collapsed && "justify-center px-0")}>

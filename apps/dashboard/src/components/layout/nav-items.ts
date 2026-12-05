@@ -1,10 +1,13 @@
 import {
+  BarChart3Icon,
   Building2Icon,
   BoxesIcon,
+  CpuIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
   LockKeyholeIcon,
   type LucideIcon,
+  MessageSquareTextIcon,
   ScrollTextIcon,
   ShieldCheckIcon,
   UsersIcon,
@@ -23,10 +26,37 @@ export interface NavSection {
   items: NavItem[];
 }
 
-/** Only modules that are implemented appear here (Phase 1). */
-export function buildNavigation(org: OrgContextValue): NavSection[] {
-  const overview = org.currentWorkspace ? org.workspacePath(org.currentWorkspace) : org.orgPath();
-  return [
+/**
+ * Only implemented modules appear, and only when the caller holds the permission they need (the backend
+ * still enforces every request). `workspacePermissions` are the caller's permissions in the current
+ * workspace, which can exceed organization-wide ones for workspace-scoped roles.
+ */
+export function buildNavigation(
+  org: OrgContextValue,
+  workspacePermissions: ReadonlySet<string> = new Set(),
+): NavSection[] {
+  const workspace = org.currentWorkspace;
+  const overview = workspace ? org.workspacePath(workspace) : org.orgPath();
+  const intelligence: NavItem[] = [];
+  if (org.can("model:read"))
+    intelligence.push({
+      label: "Model providers",
+      icon: CpuIcon,
+      to: org.orgPath("model-providers"),
+    });
+  if (workspace && (workspacePermissions.has("model:invoke") || org.can("model:invoke")))
+    intelligence.push({
+      label: "Playground",
+      icon: MessageSquareTextIcon,
+      to: org.orgPath(`w/${workspace.slug}/playground`),
+    });
+  const monitoring: NavItem[] = [
+    { label: "Audit log", icon: ScrollTextIcon, to: org.orgPath("audit") },
+  ];
+  if (org.can("usage:read"))
+    monitoring.push({ label: "LLM usage", icon: BarChart3Icon, to: org.orgPath("llm-usage") });
+
+  const sections: NavSection[] = [
     {
       title: "Workspace",
       items: [
@@ -35,10 +65,11 @@ export function buildNavigation(org: OrgContextValue): NavSection[] {
         { label: "Team members", icon: UsersIcon, to: org.orgPath("members") },
       ],
     },
-    {
-      title: "Monitoring",
-      items: [{ label: "Audit log", icon: ScrollTextIcon, to: org.orgPath("audit") }],
-    },
+  ];
+  if (intelligence.length > 0)
+    sections.push({ title: "Artificial Intelligence", items: intelligence });
+  sections.push(
+    { title: "Monitoring", items: monitoring },
     {
       title: "Settings",
       items: [
@@ -48,5 +79,6 @@ export function buildNavigation(org: OrgContextValue): NavSection[] {
         { label: "Security", icon: LockKeyholeIcon, to: org.orgPath("settings/security") },
       ],
     },
-  ];
+  );
+  return sections;
 }

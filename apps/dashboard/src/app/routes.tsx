@@ -41,6 +41,25 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: "w/:workspaceSlug/playground",
+                lazy: async () => ({
+                  Component: (await import("@/features/playground/playground-page")).PlaygroundPage,
+                }),
+              },
+              {
+                path: "model-providers",
+                lazy: async () => ({
+                  Component: (await import("@/features/models/model-providers-page"))
+                    .ModelProvidersPage,
+                }),
+              },
+              {
+                path: "llm-usage",
+                lazy: async () => ({
+                  Component: (await import("@/features/llm-usage/llm-usage-page")).LlmUsagePage,
+                }),
+              },
+              {
                 path: "workspaces",
                 lazy: async () => ({
                   Component: (await import("@/features/workspaces/workspaces-page")).WorkspacesPage,
