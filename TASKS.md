@@ -2,15 +2,16 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 2 — LLM gateway (branch `feat/phase-2-llm-gateway`, pushed; `main` = Phase 0/1 `d4c71e2`)
+**Current phase:** Phase 2 — LLM gateway: **Done** (2026-12-06); branch `feat/phase-2-llm-gateway`, PR #2 to `main`
+(merge awaits the user's confirmation). Next: Phase 3 (knowledge engine).
 **Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private). First GitHub Actions run on `main`: all jobs green (2026-12-05).
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-06
 
 ## Next steps
 
-1. Integrate the Phase 2 dashboard (fork), rebuild images, run both Playwright specs through the edge.
-2. README/CHANGELOG/ROADMAP updates, open and merge the Phase 2 pull request after CI passes.
-3. Then Phase 3 (knowledge engine).
+1. With the user's confirmation: mark PR #2 ready and merge it to `main` once CI is green.
+2. User decision on `Security / Dependency review` (see Known issues).
+3. Phase 3 (knowledge engine): read ROADMAP Phase 3, write the ADRs (Qdrant, ingestion), then implement.
 
 ---
 
@@ -105,9 +106,9 @@ Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started
 
 ---
 
-## Phase 2 — LLM gateway (In progress)
+## Phase 2 — LLM gateway (Done, 2026-12-06)
 
-Design decisions (ADRs 0014–0017 to be written with the implementation):
+Design decisions (recorded in ADRs 0014–0017):
 - `services/llm-gateway` (FastAPI, SQLAlchemy 2.1 async + Alembic, psycopg 3) owns database `nexus_gateway`.
 - Authorization: the gateway forwards the caller's bearer token/API key to the control plane's
   service-authenticated `POST /internal/v1/authorize` (single source of truth for sessions, keys,
@@ -156,8 +157,27 @@ Design decisions (ADRs 0014–0017 to be written with the implementation):
 - [x] Real LM Studio inference (Qwen 3.6 35B-A3B on host port 1235): JSON and streaming responses, real token usage,
       operational-estimate cost, reasoning control (2026-12-06; latency dominated by host memory pressure — 12 GB swap)
 - [x] ADRs 0014–0017; architecture, API conventions, identity and access, data model updated
-- [~] Dashboard: model providers, playground (streaming), usage and budgets (fork in progress)
-- [ ] Dashboard E2E against the edge; README, CHANGELOG, ROADMAP verification table; merge PR to `main`
+- [x] Backend tests re-run after reasoning control (2026-12-06): control plane 126 passed (94%), gateway 70 passed (83%)
+- [x] Dependabot's uv updates failed (no `.python-version`, so Python 3.15.2 was resolved); fixed with `.python-version`
+      (`3.13`). Its npm TypeScript 7 attempt failed because the exact `prettier 3.10.2` pin is younger than
+      Dependabot's 3-day minimum release age (resolves itself).
+- [x] Dashboard: model providers and models, streaming Playground (routing, fallbacks, reasoning control,
+      simulated labels), LLM usage and budgets, overview AI gateway card; 55 Vitest tests
+- [x] Gateway API fixes found while building the dashboard: PATCH `null` clears clearable fields and is rejected
+      elsewhere (was silently ignored); usage listing `?days=`; daily buckets in UTC (connection time zone + query);
+      catalog reports `approved`; provider names trimmed with blank names rejected. Budgets counting operational
+      estimates is intended and now documented (ADR-0017). Gateway: 72 tests, 83% coverage
+- [x] Playwright through the edge: `onboarding` and `llm-gateway` specs pass; opt-in `lm-studio` spec passed against
+      LM Studio (Qwen 3.6 35B-A3B, host port 1235): first request after loading 30.5 s to first token, warm
+      requests ~0.5 s
+- [x] README (status, local-model guide, screenshots including a real LM Studio answer), CHANGELOG, ROADMAP
+      verification table (all five criteria met), API conventions (PATCH semantics, usage filters, catalog)
+- [x] Draft PR #2 (`feat/phase-2-llm-gateway` → `main`): the first run caught two Bandit findings in the gateway
+      (B104: the CLI now binds 127.0.0.1 by default and the image passes `--host 0.0.0.0`; B311: outbox jitter marked
+      `nosec`). CI on `fab0163`: all 8 jobs green, including gateway tests, gateway image scan, and Compose + Playwright
+      E2E (2026-12-06). Local `make security` equivalent: Bandit clean; Trivy clean for lockfiles, Dockerfiles, and the
+      llm-gateway image
+- [ ] Merge PR #2 to `main` (needs the user's confirmation)
 
 Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active periodic provider health checks
 (passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
@@ -171,12 +191,23 @@ evaluation (P11), audit export to write-once storage (P11).
 
 ## Known issues and notes
 
+- `Security / Dependency review` fails with HTTP 403 on every pull request: the dependency review API needs a
+  public repository or GitHub Advanced Security, and the repository is private. Restricting the job to public
+  repositories was proposed but needs the user's approval (it disables a security check); alternatives are
+  making the repository public or enabling GitHub Advanced Security.
+
 - Security fix during Phase 1 self-review: API keys could remove their owner from an organization through the
   self-removal path; now blocked (regression test in `test_api_keys.py`).
 - Local Trivy runs flag the development JWT key in `apps/control-plane/.nexus/keys/` (gitignored, generated
   by tests); exclude that directory locally. CI checkouts do not contain it.
 
 - Docker Desktop memory (~7.7 GB VM, ~5.4 GB used by other stacks) is sufficient for the core profile only.
+- LM Studio on this machine serves on port 1235 (not the default 1234); its 35B models need ~20 GB and push the host
+  into swap while loaded. Unload models and stop the server after verification (`lms unload --all`,
+  `lms server stop`).
+- `docker compose build llm-gateway` builds nothing: the gateway image is built by the `llm-gateway-migrate`
+  service (`docker compose build llm-gateway-migrate`, or `make up`).
+- React Router logs "No HydrateFallback element provided" when a lazy route is opened directly (Phase 1 behavior).
 - Every Playwright run registers a new `e2e-<timestamp>@example.com` user and organization in the local
   database (and the screenshot spec creates synthetic "Acme Robotics" data). `docker compose down -v` resets it.
 - The registration throttle is 5/hour per IP by default; `.env.example` sets 60/hour for local development
