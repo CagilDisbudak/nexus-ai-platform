@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOrg } from "@/features/organizations/org-context";
+import { GatewayCard } from "@/features/overview/gateway-card";
 import { api, queryKeys } from "@/lib/api/endpoints";
 import { cn, formatDate, formatRelative } from "@/lib/utils";
 
@@ -154,6 +155,16 @@ export function OverviewPage() {
           }
         />
       </div>
+
+      {(can("model:read") || can("usage:read")) && (
+        <GatewayCard
+          playgroundPath={
+            detail.data?.my_permissions.includes("model:invoke")
+              ? orgPath(`w/${workspace.slug}/playground`)
+              : null
+          }
+        />
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
