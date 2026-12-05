@@ -8,7 +8,7 @@ implementation, and [TASKS.md](TASKS.md) and [CHANGELOG.md](CHANGELOG.md) are up
 |---|---|---|
 | 0 | Architecture and planning | Done |
 | 1 | Foundation: control plane, identity, tenancy, RBAC, audit, dashboard shell, CI | Done |
-| 2 | LLM gateway | Not started |
+| 2 | LLM gateway | Done |
 | 3 | Knowledge engine (classic RAG) | Not started |
 | 4 | Agent engine | Not started |
 | 5 | MCP and approvals | Not started |
@@ -105,6 +105,22 @@ test provider; model playground in the dashboard.
 4. Fault injection demonstrates retry, backoff, circuit opening, half-open recovery, and approved fallback
    (DEMO-005 core).
 5. The deterministic provider is visibly labeled in API responses and the UI.
+
+**Verification (2026-12-06, development machine):**
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | Met | `e2e/lm-studio.spec.ts` (opt-in) through the edge against LM Studio on the host (Qwen 3.6 35B-A3B): provider added in the dashboard, model discovered and added with an operational estimate, answer streamed in the Playground (27 in / 35 out tokens, time to first token 30.5 s), cost $0.0000264 labeled "Operational estimate" in the Playground and in LLM usage |
+| 2 | Met | `test_chat.py::test_budget_is_enforced_before_the_provider_is_called` (402 `budget_exceeded`, provider call count 0, `llm.request.denied` audited); `test_budgets.py::test_concurrent_reservations_never_overspend` (20 concurrent reservations of 0.10 USD against 1.00 USD on PostgreSQL 18: exactly 10 succeed) |
+| 3 | Met | `test_chat.py::test_data_classification_is_enforced` (restricted workspace: explicit cloud model → 403 `data_classification_violation`; automatic routing picks the local model despite lower priority; catalog hides the cloud model); `test_units.py::TestRouting` (an unauthorized model is dropped even when named as a fallback) |
+| 4 | Met | `test_chat.py::test_fallback_circuit_opening_and_half_open_recovery` (outage → fallback → circuit opens → half-open trial after reset → closed), `test_no_fallback_for_client_errors_and_503_when_all_circuits_open`, `test_units.py` breaker and full-jitter backoff tests |
+| 5 | Met | API: `simulated: true` in JSON responses and in the `nexus.route` stream event (`test_smoke.py`, `test_units.py`). UI: `e2e/llm-gateway.spec.ts` asserts the "Simulated — no AI inference" label and `[Simulated]` text in the Playground; providers and models carry a Simulated badge |
+
+Quality gates on 2026-12-06: control plane 126 tests (94% coverage) and gateway 72 tests (83%) on PostgreSQL 18;
+55 Vitest tests; Playwright `onboarding` and `llm-gateway` specs through the edge; Ruff, mypy, ESLint, Prettier,
+Bandit, and Trivy (lockfiles, Dockerfiles, gateway image) clean; GitHub Actions CI green on pull request #2.
+Not verified: OpenAI, Anthropic, Gemini, Bedrock, and Ollama against live services. Deferred: response caching,
+active periodic health checks, and circuit state shared across gateway replicas (see TASKS.md).
 
 ---
 
