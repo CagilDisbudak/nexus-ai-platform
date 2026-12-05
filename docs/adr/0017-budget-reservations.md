@@ -25,6 +25,9 @@ request is only known after the provider responds, and requests can fail or be a
   `NEXUS_GATEWAY_RESERVATION_TTL_SECONDS` (default 15 minutes) left by crashed processes.
 - **Free requests** (zero estimated cost, for example local models without configured estimates) reserve
   nothing.
+- **Operational estimates count.** When an administrator prices a local model with an operational estimate,
+  that estimate is reserved and spent like a provider price, so budgets can also cap self-hosted capacity.
+  Usage reports still keep provider charges (`cost_usd`) and estimates (`estimated_cost_usd`) apart.
 - Correctness relies on PostgreSQL row locks and constraints (`spent_usd >= 0`, `reserved_usd >= 0`), never on
   Redis.
 
