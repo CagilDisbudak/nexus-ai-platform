@@ -176,8 +176,8 @@ async def update_model(
 ) -> ModelOut:
     model = await _get_model(session, organization_id, model_id)
     changes: dict[str, Any] = {}
-    for field, value in body.model_dump(exclude_unset=True).items():
-        if value is not None and getattr(model, field) != value:
+    for field, value in body.changes().items():  # null clears rpm_limit / default_reasoning_effort
+        if getattr(model, field) != value:
             changes[field] = {"from": getattr(model, field), "to": value}
             setattr(model, field, value)
     if changes:
@@ -246,6 +246,7 @@ async def invocable_models(
             input_cost_per_million=m.input_cost_per_million,
             output_cost_per_million=m.output_cost_per_million,
             default_reasoning_effort=m.default_reasoning_effort,  # type: ignore[arg-type]
+            approved=m.approved,
         )
         for m in rows.scalars().unique()
         if m.provider.enabled

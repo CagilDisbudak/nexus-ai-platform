@@ -32,7 +32,9 @@ def create_engine(url: str) -> AsyncEngine:
         pool_size=10,
         max_overflow=10,
         pool_pre_ping=True,
-        connect_args={"application_name": "nexus-llm-gateway"},
+        # UTC sessions keep date arithmetic (such as daily usage buckets) independent of the server's
+        # default time zone.
+        connect_args={"application_name": "nexus-llm-gateway", "options": "-c timezone=UTC"},
     )
 
 

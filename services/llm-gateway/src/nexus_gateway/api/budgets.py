@@ -132,7 +132,7 @@ async def update_budget(
 ) -> BudgetOut:
     budget = await _get_budget(session, organization_id, budget_id)
     changes: dict[str, Any] = {}
-    for field, value in body.model_dump(exclude_unset=True, exclude_none=True).items():
+    for field, value in body.changes().items():
         if getattr(budget, field) != value:
             changes[field] = {"from": getattr(budget, field), "to": value}
             setattr(budget, field, value)
@@ -186,6 +186,12 @@ async def list_usage(
     user_id: uuid.UUID | None = None,
     model_alias: str | None = Query(default=None, max_length=64),
     status: str | None = Query(default=None, pattern="^(success|error)$"),
+    days: int | None = Query(
+        default=None,
+        ge=1,
+        le=365,
+        description="Only records from the last N days (as in the summary).",
+    ),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> UsagePage:
@@ -195,13 +201,17 @@ async def list_usage(
         "model_alias": model_alias,
         "status": status,
     }
+    since = datetime.now(UTC) - timedelta(days=days) if days is not None else None
+
+    def scoped(query: Select[Any]) -> Select[Any]:
+        query = _filtered(query, organization_id, **filters)
+        return query if since is None else query.where(UsageRecord.created_at >= since)
+
     count = (
-        await session.execute(
-            _filtered(select(func.count()).select_from(UsageRecord), organization_id, **filters)
-        )
+        await session.execute(scoped(select(func.count()).select_from(UsageRecord)))
     ).scalar_one()
     rows = await session.execute(
-        _filtered(select(UsageRecord), organization_id, **filters)
+        scoped(select(UsageRecord))
         .order_by(UsageRecord.created_at.desc(), UsageRecord.id.desc())
         .limit(limit)
         .offset(offset)
@@ -270,7 +280,8 @@ async def usage_summary(
         .group_by(model_key)
         .order_by(func.count().desc())
     )
-    day = func.date_trunc("day", UsageRecord.created_at)
+    # UTC calendar days, whatever the time zone of the database session.
+    day = func.date_trunc("day", func.timezone("UTC", UsageRecord.created_at))
     by_day = await session.execute(
         _filtered(select(day.label("key"), *_bucket_columns()), organization_id, **base)
         .where(UsageRecord.created_at >= since)

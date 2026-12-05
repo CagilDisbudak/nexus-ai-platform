@@ -139,7 +139,7 @@ async def create_provider(
     provider = Provider(
         id=uuid7(),
         organization_id=organization_id,
-        name=body.name.strip(),
+        name=body.name,
         kind=body.kind,
         base_url=base_url,
         is_local=defaults.is_local if body.is_local is None else body.is_local,
@@ -204,18 +204,19 @@ async def update_provider(
 ) -> ProviderOut:
     provider = await get_provider(session, organization_id, provider_id)
     changes: dict[str, Any] = {}
-    fields = body.model_dump(exclude_unset=True, exclude={"api_key", "clear_api_key"})
+    fields = body.changes(exclude={"api_key", "clear_api_key"})
     if "base_url" in fields:
+        # null restores the kind's default endpoint (or none for cloud kinds that do not need one).
         fields["base_url"] = await _validate_base_url(state, provider.kind, fields["base_url"])
     if "settings" in fields:
         try:
-            validate_provider_settings(provider.kind, fields["settings"] or {})
+            validate_provider_settings(provider.kind, fields["settings"])
         except ValueError as exc:
             raise ProblemError(400, "validation_error", str(exc)) from exc
     for field, value in fields.items():
-        if value is not None and getattr(provider, field) != value:
+        if getattr(provider, field) != value:
             changes[field] = {"from": getattr(provider, field), "to": value}
-            setattr(provider, field, value.strip() if field == "name" else value)
+            setattr(provider, field, value)
     if body.clear_api_key and provider.credential_ciphertext is not None:
         provider.credential_ciphertext = provider.credential_hint = None
         changes["credential"] = "cleared"
