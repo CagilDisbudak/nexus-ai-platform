@@ -2,16 +2,15 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 1 complete (2026-12-05) — next: Phase 2, LLM gateway
+**Current phase:** Phase 2 — LLM gateway (branch `feat/phase-2-llm-gateway`; Phase 0/1 committed as `d4c71e2` on `main`)
 **Last updated:** 2026-12-05
 
 ## Next steps
 
-1. Publish the repository (user decision) so the GitHub Actions workflows run; fix anything that only
-   surfaces on GitHub runners.
-2. Start Phase 2 (LLM gateway): re-verify LiteLLM/FastAPI versions, write the P2 ADRs (gateway API,
-   provider credential encryption, budget reservation design), then build the `llm-gateway` service with
-   LM Studio as the first real provider and a labeled deterministic test provider.
+1. Phase 2 sections A–B: control-plane permissions and internal authorization/audit APIs, then the
+   `llm-gateway` service skeleton (config, database, migrations, authorization client).
+2. Providers, routing, resilience, budgets, usage, chat completions (non-streaming and SSE).
+3. Compose and edge integration, dashboard (providers, playground, usage), E2E, real LM Studio verification.
 
 ---
 
@@ -105,6 +104,54 @@ Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started
 - [x] Verify Phase 1 acceptance criteria (ROADMAP.md) and record results — all 10 met (GitHub Actions not yet executed on GitHub)
 
 ---
+
+## Phase 2 — LLM gateway (In progress)
+
+Design decisions (ADRs 0014–0017 to be written with the implementation):
+- `services/llm-gateway` (FastAPI, SQLAlchemy 2.1 async + Alembic, psycopg 3) owns database `nexus_gateway`.
+- Authorization: the gateway forwards the caller's bearer token/API key to the control plane's
+  service-authenticated `POST /internal/v1/authorize` (single source of truth for sessions, keys,
+  permissions, workspace data classification); decisions cached ≤30 s (documented revocation delay).
+- Audit: gateway writes audit events to a transactional outbox in its own database; a relay delivers them to
+  the control plane's idempotent `POST /internal/v1/audit-events` (deduplicated by event ID).
+- LiteLLM SDK only (never the LiteLLM Proxy); `LITELLM_LOCAL_MODEL_COST_MAP=True` to prevent network fetches
+  at import. Compromised LiteLLM releases 1.82.7/1.82.8 are absent from PyPI; pin 1.112.2.
+- Providers: openai, anthropic, gemini, bedrock (config only; verified in P10), ollama, lm_studio,
+  openai_compatible, deterministic (in-process, labeled `simulated`, fault injection for DEMO-005).
+- Each provider declares `is_local` and `max_data_classification`; candidates above the workspace's
+  classification are excluded before routing and fallback (LLM-006).
+- Routing: explicit model alias (+ fallbacks) or strategy (priority, lowest_latency, lowest_cost,
+  highest_quality) with `local_only` / `approved_only` constraints.
+- Resilience: retries with exponential backoff + full jitter for retryable errors, per-provider circuit
+  breaker (in-process), per-model RPM limiter, no fallback after the first streamed token.
+- Budgets: organization/user budgets per period; reservation with `SELECT … FOR UPDATE` before the provider
+  call, settlement with actual usage, release on failure, sweeper for stale reservations.
+- Credentials: AES-256-GCM with a key from `NEXUS_GATEWAY_ENCRYPTION_KEY`, AAD bound to organization and
+  provider IDs, never returned by the API.
+
+### A. Control plane (done)
+- [x] Permissions `model:read`, `model:configure`, `model:invoke`, `usage:read` + role mapping
+- [x] Service-token authentication for `/internal/v1/*`; `POST /internal/v1/authorize`; `POST /internal/v1/audit-events`
+- [x] Tests (token types, revoked sessions, non-members, wrong service token, audit dedup) — 126 control-plane tests pass
+- [x] Workspace access rule: any workspace-level permission grants addressability (fixes API keys with only `model:invoke`)
+- [x] Shared `packages/nexus-common` (uuid7, logging, redaction); control plane re-exports for migration compatibility
+
+### B–D. Gateway implementation (code complete, mypy strict clean; tests in progress)
+- [x] `services/llm-gateway/src/nexus_gateway`: config, context, middleware, errors, db, models, Alembic migration `0001`,
+      CLI (`nexus-llm-gateway migrate|serve|makemigration`)
+- [x] security: AES-256-GCM credentials (`security/crypto.py`), SSRF checks (`security/outbound.py`),
+      control-plane authorizer with TTL cache (`security/authz.py`); audit outbox + relay (`audit.py`)
+- [x] providers: types, deterministic (fault injection), LiteLLM adapter, registry, discovery/capability detection
+- [x] resilience (circuit breaker, retry policy, RPM limiter, latency EWMA), routing (classification enforcement),
+      budgets (reserve/settle/release/sweep), service (complete + SSE stream), API routers, app factory
+- [ ] Tests: crypto, deterministic, resilience, routing, budgets (incl. concurrency), API (providers/models/budgets/
+      usage/chat/stream/fallback/circuit), LiteLLM over real HTTP, outbox relay
+
+### E. Integration and verification
+- [ ] Compose (gateway, migrate job, provisioning, host access to LM Studio/Ollama), edge routing, CI jobs
+- [ ] Dashboard: model providers, playground (streaming), usage and budgets
+- [ ] Tests: unit, real-PostgreSQL integration (budget concurrency), LiteLLM over real HTTP (fake provider), E2E
+- [ ] Real LM Studio request through the stack (acceptance criterion 1); ADRs, docs, CHANGELOG
 
 ## Later phases
 

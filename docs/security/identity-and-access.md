@@ -84,6 +84,9 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
   (`organization:read`, `role:read`), even with only workspace-scoped roles.
 - **Evaluation:** organization-level actions consider organization-scoped assignments; workspace-level
   actions consider organization-scoped assignments plus assignments on that workspace.
+- **Workspace access:** a principal can address a workspace if it holds at least one workspace-level
+  permission in it (for example an API key bound to the workspace with only `model:invoke`); otherwise the
+  workspace is reported as not found. Listing workspaces requires `workspace:read`.
 
 ### 3.2 Phase 1 permission catalog and system roles
 

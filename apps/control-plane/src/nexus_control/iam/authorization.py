@@ -129,6 +129,14 @@ def resolve_permissions(
     return permissions
 
 
+def has_workspace_level_permission(permissions: frozenset[str]) -> bool:
+    return any(
+        PERMISSIONS_BY_CODE[code].scope_level is ScopeLevel.WORKSPACE
+        for code in permissions
+        if code in PERMISSIONS_BY_CODE
+    )
+
+
 def resolve_organization_access(request: Any, organization_id: uuid.UUID) -> AccessContext:
     organization = Organization.objects.filter(
         pk=organization_id, status=Organization.Status.ACTIVE
@@ -150,8 +158,8 @@ def resolve_workspace_access(request: Any, workspace_id: uuid.UUID) -> AccessCon
     if workspace is None:
         raise NotFound()
     permissions = resolve_permissions(request, workspace.organization_id, workspace.pk)
-    # Members without access to this workspace cannot learn that it exists.
-    if permissions is None or "workspace:read" not in permissions:
+    # Principals without any workspace-level permission here cannot learn that the workspace exists.
+    if permissions is None or not has_workspace_level_permission(permissions):
         raise NotFound()
     return AccessContext(
         organization=workspace.organization, workspace=workspace, permissions=permissions
