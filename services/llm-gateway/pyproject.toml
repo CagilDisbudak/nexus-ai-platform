@@ -1,0 +1,52 @@
+[project]
+name = "nexus-llm-gateway"
+version = "0.1.0"
+description = "NexusAI LLM gateway: provider abstraction, routing, resilience, budgets, and usage tracking."
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+dependencies = [
+  "alembic==1.20.1",
+  "cryptography==51.0.1",
+  "fastapi==0.165.2",
+  "httptools==0.9.0",
+  "httpx==0.29.0",
+  "litellm==1.112.2",
+  "nexus-common",
+  "psycopg[binary]==3.3.9",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.4",
+  "sqlalchemy[asyncio]==2.1.10",
+  "structlog==26.1.0",
+  "uvicorn==0.55.0",
+  "uvloop==0.23.0",
+]
+
+[project.scripts]
+nexus-llm-gateway = "nexus_gateway.cli:main"
+
+[tool.uv.sources]
+nexus-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "nexus_gateway"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+nexus_postgres = "auto"
+nexus_postgres_url_env = "NEXUS_GATEWAY_DATABASE_URL"
+filterwarnings = [
+  # Emitted by LiteLLM's own pydantic models; unrelated to gateway code.
+  "ignore::UserWarning:pydantic._internal._generate_schema",
+  "ignore::pydantic.warnings.PydanticDeprecatedSince211",
+]
+nexus_env = [
+  "NEXUS_GATEWAY_ENVIRONMENT=test",
+  "NEXUS_GATEWAY_LOG_FORMAT=console",
+  "NEXUS_GATEWAY_LOG_LEVEL=WARNING",
+  "LITELLM_LOCAL_MODEL_COST_MAP=True",
+]

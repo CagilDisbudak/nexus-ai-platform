@@ -6,11 +6,6 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="$ROOT/.env"
 
-if [ -f "$TARGET" ] && [ "${1:-}" != "--force" ]; then
-  echo ".env already exists; keeping it (use --force to regenerate secrets, which resets local data access)."
-  exit 0
-fi
-
 generate() {
   if command -v openssl >/dev/null 2>&1; then
     openssl rand -hex 32
@@ -18,6 +13,23 @@ generate() {
     python3 -c 'import secrets; print(secrets.token_hex(32))'
   fi
 }
+
+if [ -f "$TARGET" ] && [ "${1:-}" != "--force" ]; then
+  # Keep existing values; append settings introduced since the file was created.
+  added=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|\#*) continue ;; esac
+    key="${line%%=*}"
+    if ! grep -q "^${key}=" "$TARGET"; then
+      value="${line#*=}"
+      [ "$value" = "change-me" ] && value="$(generate)"
+      printf '%s=%s\n' "$key" "$value" >>"$TARGET"
+      added=$((added + 1))
+    fi
+  done <"$ROOT/.env.example"
+  echo ".env exists; kept current values and added ${added} new setting(s)."
+  exit 0
+fi
 
 umask 077
 tmp="$(mktemp "$ROOT/.env.XXXXXX")"
