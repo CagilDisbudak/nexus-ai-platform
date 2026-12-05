@@ -1,0 +1,143 @@
+# NexusAI — Docker Compose environment.
+#
+#   make env   # create .env with generated secrets (once)
+#   make up    # build and start the core profile → http://localhost:8300
+#
+# Services without a `profiles` key form the core profile. Optional profiles (enterprise, observability,
+# cloud) are added in the phases that introduce their services (ADR-0012).
+
+name: nexus
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+
+x-control-plane-env: &control-plane-env
+  NEXUS_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
+  NEXUS_SECRET_KEY: ${NEXUS_SECRET_KEY:?Run `make env` to create .env}
+  NEXUS_DATABASE_URL: postgresql://nexus_control:${NEXUS_CONTROL_DB_PASSWORD:?missing}@postgres:5432/nexus_control
+  NEXUS_REDIS_URL: redis://:${NEXUS_REDIS_PASSWORD:?missing}@redis:6379/0
+  NEXUS_ALLOWED_HOSTS: localhost,127.0.0.1,control-plane
+  NEXUS_ALLOWED_ORIGINS: ${NEXUS_ALLOWED_ORIGINS:-}
+  NEXUS_TRUSTED_PROXY_COUNT: "1"
+  NEXUS_REGISTRATION_MODE: ${NEXUS_REGISTRATION_MODE:-open}
+  NEXUS_THROTTLE_REGISTER: ${NEXUS_THROTTLE_REGISTER:-5/hour}
+  NEXUS_LOG_LEVEL: ${NEXUS_LOG_LEVEL:-INFO}
+  NEXUS_LOG_FORMAT: json
+  # Development signing keys persist in the control-plane-keys volume (production mounts a key file).
+  NEXUS_JWT_KEY_DIR: /var/lib/nexus/keys
+  GUNICORN_FORWARDED_ALLOW_IPS: "*"
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: nexus_admin
+      POSTGRES_PASSWORD: ${NEXUS_POSTGRES_ADMIN_PASSWORD:?Run `make env` to create .env}
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:${NEXUS_POSTGRES_PORT:-55432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus_admin -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+    restart: unless-stopped
+
+  db-provision:
+    image: postgres:18.7-alpine
+    command: ["sh", "/opt/nexus/provision.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: nexus_admin
+      PGPASSWORD: ${NEXUS_POSTGRES_ADMIN_PASSWORD:?missing}
+      NEXUS_CONTROL_DB_PASSWORD: ${NEXUS_CONTROL_DB_PASSWORD:?missing}
+    volumes:
+      - ./infrastructure/docker/postgres/provision.sh:/opt/nexus/provision.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  redis:
+    image: redis:8.12.1-alpine
+    command:
+      - sh
+      - -c
+      - exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly no --save "" --maxmemory 96mb --maxmemory-policy volatile-lru
+    environment:
+      REDIS_PASSWORD: ${NEXUS_REDIS_PASSWORD:?missing}
+      REDISCLI_AUTH: ${NEXUS_REDIS_PASSWORD:?missing}
+    ports:
+      - "127.0.0.1:${NEXUS_REDIS_PORT:-56379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 128m
+    restart: unless-stopped
+
+  control-plane-migrate:
+    image: nexus/control-plane:local
+    build:
+      context: .
+      dockerfile: apps/control-plane/Dockerfile
+    command: ["sh", "-c", "nexus-control-plane migrate --noinput && nexus-control-plane ensure_signing_key"]
+    environment: *control-plane-env
+    volumes:
+      - control-plane-keys:/var/lib/nexus/keys
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    <<: *hardening
+    mem_limit: 512m
+    restart: "no"
+
+  control-plane:
+    image: nexus/control-plane:local
+    environment: *control-plane-env
+    volumes:
+      - control-plane-keys:/var/lib/nexus/keys
+    ports:
+      - "127.0.0.1:${NEXUS_API_PORT:-8301}:8000"
+    depends_on:
+      control-plane-migrate:
+        condition: service_completed_successfully
+    <<: *hardening
+    mem_limit: 512m
+    restart: unless-stopped
+
+  dashboard:
+    image: nexus/dashboard:local
+    build:
+      context: apps/dashboard
+    <<: *hardening
+    mem_limit: 64m
+    restart: unless-stopped
+
+  edge:
+    image: nexus/edge:local
+    build:
+      context: infrastructure/docker/edge
+    ports:
+      - "${NEXUS_HTTP_BIND:-127.0.0.1}:${NEXUS_HTTP_PORT:-8300}:8080"
+    depends_on:
+      control-plane:
+        condition: service_healthy
+      dashboard:
+        condition: service_healthy
+    <<: *hardening
+    mem_limit: 64m
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  control-plane-keys:

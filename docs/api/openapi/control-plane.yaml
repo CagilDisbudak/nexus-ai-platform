@@ -1,0 +1,1787 @@
+openapi: 3.0.3
+info:
+  title: NexusAI Control Plane API
+  version: 0.1.0
+  description: Identity, tenancy, access control, and audit APIs of the NexusAI platform.
+    Errors use RFC 9457 problem details (application/problem+json).
+paths:
+  /api/v1/auth/login:
+    post:
+      operationId: auth_login
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /api/v1/auth/logout:
+    post:
+      operationId: auth_logout
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+      security:
+      - {}
+      responses:
+        '204':
+          description: Session revoked (idempotent).
+  /api/v1/auth/refresh:
+    post:
+      operationId: auth_refresh
+      description: Rotates the refresh token. Browsers send it in the `nexus_refresh`
+        cookie; programmatic clients send it in the body and receive the rotated token
+        in the body.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /api/v1/auth/register:
+    post:
+      operationId: auth_register
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /api/v1/organizations:
+    get:
+      operationId: organizations_list
+      tags:
+      - organizations
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Organization'
+          description: ''
+    post:
+      operationId: organizations_create
+      description: Creates an organization with a default workspace; the caller becomes
+        Organization Administrator.
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationCreateRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationDetail'
+          description: ''
+  /api/v1/organizations/{organization_id}:
+    get:
+      operationId: organizations_retrieve
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationDetail'
+          description: ''
+    patch:
+      operationId: organizations_update
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - organizations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedOrganizationUpdateRequest'
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationDetail'
+          description: ''
+  /api/v1/organizations/{organization_id}/api-keys:
+    get:
+      operationId: api_keys_list
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: owner
+        schema:
+          type: string
+          enum:
+          - all
+          - me
+        description: Defaults to 'all' when permitted.
+      tags:
+      - api-keys
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/APIKey'
+          description: ''
+    post:
+      operationId: api_keys_create
+      description: Creates a personal API key whose scopes must be a subset of the
+        caller's permissions.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api-keys
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/APIKeyCreateRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIKeyCreated'
+          description: ''
+  /api/v1/organizations/{organization_id}/api-keys/{key_id}:
+    delete:
+      operationId: api_keys_revoke
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: key_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - api-keys
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '204':
+          description: API key revoked (idempotent).
+  /api/v1/organizations/{organization_id}/audit-events:
+    get:
+      operationId: audit_events_list
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: query
+        name: action
+        schema:
+          type: string
+        description: Exact action or prefix ending in '.*'.
+      - in: query
+        name: actor_id
+        schema:
+          type: string
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      - in: query
+        name: limit
+        schema:
+          type: integer
+      - in: query
+        name: occurred_after
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: occurred_before
+        schema:
+          type: string
+          format: date-time
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: outcome
+        schema:
+          type: string
+          enum:
+          - denied
+          - failure
+          - success
+      - in: query
+        name: resource_id
+        schema:
+          type: string
+      - in: query
+        name: resource_type
+        schema:
+          type: string
+      - in: query
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+      tags:
+      - audit
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEvent'
+          description: ''
+  /api/v1/organizations/{organization_id}/members:
+    get:
+      operationId: members_list
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Filter by email or name.
+      tags:
+      - members
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Member'
+          description: ''
+    post:
+      operationId: members_add
+      description: Adds a registered user to the organization with one or more role
+        assignments.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - members
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddMemberRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+          description: ''
+  /api/v1/organizations/{organization_id}/members/{membership_id}:
+    get:
+      operationId: members_retrieve
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: membership_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - members
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+          description: ''
+    delete:
+      operationId: members_remove
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: membership_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - members
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '204':
+          description: Member removed.
+  /api/v1/organizations/{organization_id}/role-assignments:
+    get:
+      operationId: role_assignments_list
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: user_id
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+      tags:
+      - members
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RoleAssignment'
+          description: ''
+    post:
+      operationId: role_assignments_create
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - members
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleAssignmentCreateRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleAssignment'
+          description: ''
+  /api/v1/organizations/{organization_id}/role-assignments/{assignment_id}:
+    delete:
+      operationId: role_assignments_delete
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: assignment_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - members
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '204':
+          description: Role assignment removed.
+  /api/v1/organizations/{organization_id}/workspaces:
+    get:
+      operationId: workspaces_list
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workspaces
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Workspace'
+          description: ''
+    post:
+      operationId: workspaces_create
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workspaces
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkspaceCreateRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: ''
+  /api/v1/permissions:
+    get:
+      operationId: permissions_list
+      tags:
+      - roles
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Permission'
+          description: ''
+  /api/v1/platform/organizations:
+    get:
+      operationId: platform_organizations_list
+      description: Organization metadata across the installation (platform administrators
+        only).
+      tags:
+      - platform
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlatformOrganization'
+          description: ''
+  /api/v1/roles:
+    get:
+      operationId: roles_list
+      description: System roles available for assignment.
+      tags:
+      - roles
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Role'
+          description: ''
+  /api/v1/system/health:
+    get:
+      operationId: system_health
+      description: Health of the control plane and its dependencies, for the dashboard.
+      tags:
+      - system
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemHealth'
+          description: ''
+  /api/v1/users/me:
+    get:
+      operationId: users_me_retrieve
+      tags:
+      - users
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+    patch:
+      operationId: users_me_update
+      tags:
+      - users
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedUpdateUserRequest'
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+  /api/v1/users/me/password:
+    post:
+      operationId: users_me_change_password
+      tags:
+      - users
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangePasswordResponse'
+          description: ''
+  /api/v1/users/me/sessions:
+    get:
+      operationId: users_me_sessions_list
+      tags:
+      - users
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Session'
+          description: ''
+  /api/v1/users/me/sessions/{session_id}:
+    delete:
+      operationId: users_me_sessions_revoke
+      parameters:
+      - in: path
+        name: session_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - users
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '204':
+          description: Session revoked.
+  /api/v1/workspaces/{workspace_id}:
+    get:
+      operationId: workspaces_retrieve
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workspaces
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceDetail'
+          description: ''
+    patch:
+      operationId: workspaces_update
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workspaces
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedWorkspaceUpdateRequest'
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceDetail'
+          description: ''
+components:
+  schemas:
+    APIKey:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        prefix:
+          type: string
+          readOnly: true
+        scopes:
+          type: array
+          items:
+            type: string
+            maxLength: 64
+          readOnly: true
+        workspace_id:
+          type: string
+          format: uuid
+          nullable: true
+        owner:
+          $ref: '#/components/schemas/UserSummary'
+        status:
+          $ref: '#/components/schemas/APIKeyStatusEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        last_used_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        revoked_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - created_at
+      - expires_at
+      - id
+      - last_used_at
+      - name
+      - owner
+      - prefix
+      - revoked_at
+      - scopes
+      - status
+      - workspace_id
+    APIKeyCreateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        scopes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+          maxItems: 50
+        workspace_id:
+          type: string
+          format: uuid
+          nullable: true
+        expires_in_days:
+          type: integer
+          minimum: 1
+      required:
+      - name
+      - scopes
+    APIKeyCreated:
+      type: object
+      properties:
+        api_key:
+          $ref: '#/components/schemas/APIKey'
+        token:
+          type: string
+          description: The full API key. It is shown only once and cannot be retrieved
+            later.
+      required:
+      - api_key
+      - token
+    APIKeyStatusEnum:
+      enum:
+      - active
+      - expired
+      - revoked
+      type: string
+      description: |-
+        * `active` - active
+        * `expired` - expired
+        * `revoked` - revoked
+    AddMemberRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+          maxLength: 254
+        role_assignments:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleGrantRequest'
+      required:
+      - email
+      - role_assignments
+    AuditEvent:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        occurred_at:
+          type: string
+          format: date-time
+          readOnly: true
+        action:
+          type: string
+          readOnly: true
+        outcome:
+          allOf:
+          - $ref: '#/components/schemas/OutcomeEnum'
+          readOnly: true
+        actor:
+          type: object
+          additionalProperties:
+            type: string
+          readOnly: true
+        resource:
+          type: object
+          additionalProperties:
+            type: string
+          readOnly: true
+        workspace_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        correlation_id:
+          type: string
+          readOnly: true
+        execution_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        approval_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        ip_address:
+          type: string
+          readOnly: true
+          nullable: true
+        user_agent:
+          type: string
+          readOnly: true
+        metadata:
+          readOnly: true
+      required:
+      - action
+      - actor
+      - approval_id
+      - correlation_id
+      - execution_id
+      - id
+      - ip_address
+      - metadata
+      - occurred_at
+      - outcome
+      - resource
+      - user_agent
+      - workspace_id
+    ChangePasswordRequest:
+      type: object
+      properties:
+        current_password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+        new_password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+      required:
+      - current_password
+      - new_password
+    ChangePasswordResponse:
+      type: object
+      properties:
+        revoked_sessions:
+          type: integer
+      required:
+      - revoked_sessions
+    DataClassificationEnum:
+      enum:
+      - public
+      - internal
+      - confidential
+      - restricted
+      type: string
+      description: |-
+        * `public` - Public
+        * `internal` - Internal
+        * `confidential` - Confidential
+        * `restricted` - Restricted
+    LifecycleStatusEnum:
+      enum:
+      - active
+      - suspended
+      type: string
+      description: |-
+        * `active` - Active
+        * `suspended` - Suspended
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+          maxLength: 254
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+        refresh_token_transport:
+          allOf:
+          - $ref: '#/components/schemas/RefreshTokenTransportEnum'
+          default: cookie
+      required:
+      - email
+      - password
+    LogoutRequest:
+      type: object
+      properties:
+        refresh_token:
+          type: string
+          minLength: 1
+          maxLength: 4096
+    Member:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        user:
+          $ref: '#/components/schemas/UserSummary'
+        status:
+          allOf:
+          - $ref: '#/components/schemas/LifecycleStatusEnum'
+          readOnly: true
+        joined_at:
+          type: string
+          format: date-time
+        role_assignments:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+      required:
+      - id
+      - joined_at
+      - role_assignments
+      - status
+      - user
+    Organization:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        slug:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/LifecycleStatusEnum'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        my_roles:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - my_roles
+      - name
+      - slug
+      - status
+      - updated_at
+    OrganizationCreateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        slug:
+          type: string
+          minLength: 1
+          pattern: ^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$
+          maxLength: 50
+      required:
+      - name
+    OrganizationDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        slug:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/LifecycleStatusEnum'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        my_roles:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        my_permissions:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        member_count:
+          type: integer
+          readOnly: true
+        workspace_count:
+          type: integer
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - member_count
+      - my_permissions
+      - my_roles
+      - name
+      - slug
+      - status
+      - updated_at
+      - workspace_count
+    OutcomeEnum:
+      enum:
+      - success
+      - failure
+      - denied
+      type: string
+      description: |-
+        * `success` - Success
+        * `failure` - Failure
+        * `denied` - Denied
+    PatchedOrganizationUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+    PatchedUpdateUserRequest:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 150
+    PatchedWorkspaceUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        slug:
+          type: string
+          minLength: 1
+          pattern: ^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$
+          maxLength: 50
+        description:
+          type: string
+          maxLength: 2000
+        data_classification:
+          $ref: '#/components/schemas/DataClassificationEnum'
+    Permission:
+      type: object
+      properties:
+        code:
+          type: string
+          readOnly: true
+        scope_level:
+          allOf:
+          - $ref: '#/components/schemas/PermissionScopeLevelEnum'
+          readOnly: true
+        category:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        grantable_to_api_keys:
+          type: boolean
+          readOnly: true
+      required:
+      - category
+      - code
+      - description
+      - grantable_to_api_keys
+      - scope_level
+    PermissionScopeLevelEnum:
+      enum:
+      - platform
+      - organization
+      - workspace
+      type: string
+      description: |-
+        * `platform` - platform
+        * `organization` - organization
+        * `workspace` - workspace
+    PlatformOrganization:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        slug:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/LifecycleStatusEnum'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        member_count:
+          type: integer
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - member_count
+      - name
+      - slug
+      - status
+    RefreshRequest:
+      type: object
+      properties:
+        refresh_token:
+          type: string
+          minLength: 1
+          maxLength: 4096
+    RefreshTokenTransportEnum:
+      enum:
+      - cookie
+      - body
+      type: string
+      description: |-
+        * `cookie` - cookie
+        * `body` - body
+    RegisterRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+          maxLength: 254
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          maxLength: 256
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        refresh_token_transport:
+          allOf:
+          - $ref: '#/components/schemas/RefreshTokenTransportEnum'
+          default: cookie
+      required:
+      - display_name
+      - email
+      - password
+    Role:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        key:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        scope_level:
+          allOf:
+          - $ref: '#/components/schemas/RoleScopeLevelEnum'
+          readOnly: true
+        is_system:
+          type: boolean
+          readOnly: true
+        permissions:
+          type: array
+          items:
+            type: string
+          readOnly: true
+      required:
+      - description
+      - id
+      - is_system
+      - key
+      - name
+      - permissions
+      - scope_level
+    RoleAssignment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        role:
+          type: string
+        role_name:
+          type: string
+        scope_type:
+          allOf:
+          - $ref: '#/components/schemas/ScopeTypeEnum'
+          readOnly: true
+        user:
+          $ref: '#/components/schemas/UserSummary'
+        workspace:
+          allOf:
+          - $ref: '#/components/schemas/WorkspaceSummary'
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - role
+      - role_name
+      - scope_type
+      - user
+      - workspace
+    RoleAssignmentCreateRequest:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          minLength: 1
+          maxLength: 64
+        workspace_id:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - role
+      - user_id
+    RoleGrantRequest:
+      type: object
+      properties:
+        role:
+          type: string
+          minLength: 1
+          maxLength: 64
+        workspace_id:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - role
+    RoleScopeLevelEnum:
+      enum:
+      - platform
+      - organization
+      type: string
+      description: |-
+        * `platform` - platform
+        * `organization` - organization
+    ScopeTypeEnum:
+      enum:
+      - platform
+      - organization
+      - workspace
+      type: string
+      description: |-
+        * `platform` - Platform
+        * `organization` - Organization
+        * `workspace` - Workspace
+    Session:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        last_refreshed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+        ip_address:
+          type: string
+          readOnly: true
+          nullable: true
+        user_agent:
+          type: string
+          readOnly: true
+        is_current:
+          type: boolean
+          readOnly: true
+      required:
+      - created_at
+      - expires_at
+      - id
+      - ip_address
+      - is_current
+      - last_refreshed_at
+      - user_agent
+    SystemHealth:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/SystemHealthStatusEnum'
+        version:
+          type: string
+        checked_at:
+          type: string
+          format: date-time
+        components:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: {}
+      required:
+      - checked_at
+      - components
+      - status
+      - version
+    SystemHealthStatusEnum:
+      enum:
+      - up
+      - degraded
+      - down
+      type: string
+      description: |-
+        * `up` - up
+        * `degraded` - degraded
+        * `down` - down
+    TokenResponse:
+      type: object
+      properties:
+        token_type:
+          type: string
+          default: Bearer
+        access_token:
+          type: string
+        expires_in:
+          type: integer
+          description: Access token lifetime in seconds.
+        access_token_expires_at:
+          type: string
+          format: date-time
+        refresh_token:
+          type: string
+          description: Only present when refresh_token_transport is 'body'.
+        refresh_token_expires_at:
+          type: string
+          format: date-time
+        user:
+          $ref: '#/components/schemas/User'
+      required:
+      - access_token
+      - access_token_expires_at
+      - expires_in
+      - refresh_token_expires_at
+      - user
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        display_name:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        is_platform_admin:
+          type: boolean
+          readOnly: true
+      required:
+      - created_at
+      - display_name
+      - email
+      - id
+      - is_platform_admin
+    UserSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        display_name:
+          type: string
+          readOnly: true
+      required:
+      - display_name
+      - email
+      - id
+    Workspace:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        organization_id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        slug:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        data_classification:
+          allOf:
+          - $ref: '#/components/schemas/DataClassificationEnum'
+          readOnly: true
+        is_default:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - data_classification
+      - description
+      - id
+      - is_default
+      - name
+      - organization_id
+      - slug
+      - updated_at
+    WorkspaceCreateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        slug:
+          type: string
+          minLength: 1
+          pattern: ^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$
+          maxLength: 50
+        description:
+          type: string
+          default: ''
+          maxLength: 2000
+        data_classification:
+          allOf:
+          - $ref: '#/components/schemas/DataClassificationEnum'
+          default: internal
+      required:
+      - name
+    WorkspaceDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        organization_id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        slug:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        data_classification:
+          allOf:
+          - $ref: '#/components/schemas/DataClassificationEnum'
+          readOnly: true
+        is_default:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        my_permissions:
+          type: array
+          items:
+            type: string
+          readOnly: true
+      required:
+      - created_at
+      - data_classification
+      - description
+      - id
+      - is_default
+      - my_permissions
+      - name
+      - organization_id
+      - slug
+      - updated_at
+    WorkspaceSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        slug:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - name
+      - slug
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: RS256 access token from /api/v1/auth/login or /api/v1/auth/refresh.
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: 'Personal API key (nxs_…); also accepted as `Authorization: Bearer
+        nxs_…`.'

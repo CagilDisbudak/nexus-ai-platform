@@ -1,0 +1,67 @@
+# Architecture Decision Records
+
+ADRs record significant decisions, the alternatives considered, and their consequences. Each ADR contains
+**Context, Decision, Alternatives, Consequences, Trade-offs,** and **Current implementation status**.
+ADRs are immutable once accepted; a changed decision is recorded in a new ADR that supersedes the old one.
+
+## Index
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-django-control-plane.md) | Django and DRF for the control plane | Accepted |
+| [0002](0002-fastapi-ai-execution-plane.md) | FastAPI for the AI execution, knowledge, and integration services | Accepted |
+| [0003](0003-langgraph-agent-orchestration.md) | LangGraph for agent orchestration | Accepted |
+| [0004](0004-flowable-business-processes.md) | Flowable for business processes and its contract with LangGraph | Accepted |
+| [0005](0005-litellm-model-abstraction.md) | LiteLLM inside a NexusAI-owned LLM gateway | Accepted |
+| [0006](0006-kafka-and-rabbitmq-responsibilities.md) | Separate responsibilities for Kafka and RabbitMQ | Accepted |
+| [0007](0007-postgresql-source-of-truth.md) | PostgreSQL as the transactional source of truth, one database per owning service | Accepted |
+| [0008](0008-tenant-isolation.md) | Tenant isolation enforcement | Accepted |
+| [0009](0009-authentication-tokens-and-sessions.md) | Authentication tokens, sessions, and revocation | Accepted |
+| [0010](0010-scoped-rbac-model.md) | Scoped role-based access control | Accepted |
+| [0011](0011-deployment-units-and-service-boundaries.md) | Deployment units and evolving service boundaries | Accepted |
+| [0012](0012-optional-technologies-and-compose-profiles.md) | Optional technologies and Compose profiles | Accepted |
+| [0013](0013-dependency-version-policy.md) | Dependency version policy | Accepted |
+
+## Coverage of the brief's required ADR topics (brief §32)
+
+| # | Topic | ADR |
+|---|---|---|
+| 1 | Why Django for the control plane | 0001 |
+| 2 | Why FastAPI for AI execution | 0002 |
+| 3 | Why LangGraph for agent orchestration | 0003 |
+| 4 | Why Flowable for business processes | 0004 |
+| 5 | Why LiteLLM for model abstraction | 0005 |
+| 6 | Why Kafka and RabbitMQ have different responsibilities | 0006 |
+| 7 | Why PostgreSQL is the source of truth | 0007 |
+| 8 | Why Qdrant for vector retrieval | Planned (P3) |
+| 9 | Why Elasticsearch for lexical retrieval | Planned (P7) |
+| 10 | Why Neo4j for relationship exploration | Planned (P6) |
+| 11 | Why Langfuse is the default observability platform | Planned (P9) |
+| 12 | Why LangSmith is optional | Planned (P9) |
+| 13 | How local runtime and AgentCore differ | Planned (P10) |
+| 14 | How MCP differs from direct tool calling | Planned (P5) |
+| 15 | How tenant isolation is enforced | 0008 (+ 0010) |
+| 16 | How agent execution is sandboxed | Planned (P6) |
+| 17 | How human approval is bound to specific actions | Planned (P5) |
+| 18 | How idempotency protects side effects | Planned (P4) |
+| 19 | How the transactional outbox provides reliable publication | Planned (P8) |
+| 20 | Where strong and eventual consistency are used | Planned (P8); summary in ARCHITECTURE.md §10 |
+| 21 | How the application handles network partitions | Planned (P8); summary in ARCHITECTURE.md §10 |
+| 22 | How service boundaries evolve with usage | 0011 |
+| 23 | Why certain technologies are optional | 0012 |
+
+## Template
+
+```markdown
+# ADR-NNNN: Title
+
+- Status: Proposed | Accepted | Superseded by ADR-XXXX
+- Date: YYYY-MM-DD
+
+## Context
+## Decision
+## Alternatives
+## Consequences
+## Trade-offs
+## Current implementation status
+```

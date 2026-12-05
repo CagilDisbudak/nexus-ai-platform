@@ -1,0 +1,351 @@
+# NexusAI Architecture
+
+| | |
+|---|---|
+| Status | Living document — baseline v1 (Phase 0). Sections marked **Planned** describe intended design that is not implemented yet. |
+| Decisions | Individual decisions are recorded as ADRs in [docs/adr](docs/adr/README.md). |
+| Detail docs | [Data model](docs/architecture/data-model.md) · [Event contracts](docs/architecture/event-contracts.md) · [API conventions](docs/api/conventions.md) · [Identity and access](docs/security/identity-and-access.md) |
+
+## 1. Principles
+
+1. **Vertical slices before breadth.** Each phase ships a working, tested path through UI, API, and data.
+2. **Logical planes are not deployment units.** The brief defines seven logical planes. They start in a
+   small number of deployable services with strict module boundaries and split along existing seams only
+   when scaling, isolation, or team ownership justifies it ([ADR-0011](docs/adr/0011-deployment-units-and-service-boundaries.md)).
+3. **PostgreSQL is the transactional source of truth.** Vector indexes, lexical indexes, graphs, caches,
+   and event streams are derived and rebuildable ([ADR-0007](docs/adr/0007-postgresql-source-of-truth.md)).
+4. **Security is enforced by deterministic code, outside any model.** Authentication, authorization,
+   tenant scoping, tool policy, approvals, and budgets never depend on model behavior.
+5. **One responsibility per technology.** Every dependency has a documented role (§8). Optional
+   technologies are enabled by Compose profiles, never required by the default installation
+   ([ADR-0012](docs/adr/0012-optional-technologies-and-compose-profiles.md)).
+6. **Honest verification.** The documentation reports what was executed and measured; targets, plans, and
+   untested templates are labeled as such.
+
+## 2. System context
+
+```mermaid
+flowchart LR
+    user["People<br/>(developers, AI engineers,<br/>operators, reviewers)"]
+    client["API clients<br/>(API keys, SDK)"]
+    subgraph nexus["NexusAI (self-hosted)"]
+        edge["Edge (NGINX)"]
+        dash["Dashboard (React SPA)"]
+        cp["Control plane (Django)"]
+        ai["AI execution plane (FastAPI + LangGraph)"]
+        kn["Knowledge plane (FastAPI + Celery)"]
+        integ["Integration plane (MCP hub)"]
+        bpm["Business workflow plane (Spring Boot + Flowable)"]
+        data[("PostgreSQL · Redis · Qdrant ·<br/>Elasticsearch · Neo4j · Object storage")]
+        bus[["Kafka (domain events) ·<br/>RabbitMQ (jobs)"]]
+    end
+    llm["LLM providers<br/>(LM Studio, Ollama, OpenAI, Anthropic,<br/>Gemini, Bedrock)"]
+    ext["External systems<br/>(GitHub, Jira, Figma, Kubernetes,<br/>REST APIs, MCP servers)"]
+    aws["Optional AWS<br/>(Bedrock, AgentCore)"]
+    obs["Observability<br/>(Langfuse, OTel, Prometheus, Grafana)"]
+
+    user --> edge --> dash
+    client --> edge
+    edge --> cp & ai & kn
+    ai --> integ --> ext
+    ai --> llm
+    kn --> llm
+    ai & kn & cp & bpm --> data
+    cp & ai & kn & bpm <--> bus
+    ai -. optional .-> aws
+    nexus -. telemetry .-> obs
+```
+
+## 3. Logical planes
+
+| Plane | Responsibilities | Core technology | Phase |
+|---|---|---|---|
+| Control plane | Authentication, authorization, organizations, workspaces, roles, API keys, audit records, agent and workflow definitions, approvals, feature flags, settings | Django, DRF, PostgreSQL, Redis | P1 → P8 |
+| AI execution plane | LLM gateway, agent execution, LangGraph state and checkpoints, tool calling, context management, streaming, budgets and runtime limits | FastAPI, LangGraph, LangChain, LiteLLM, PostgreSQL, Redis | P2, P4, P6 |
+| Knowledge plane | Ingestion, extraction, chunking, embeddings, vector/lexical/hybrid/graph retrieval, citations, repository indexing, document versions, evaluations | FastAPI, Celery, RabbitMQ, Qdrant, Elasticsearch, Neo4j, object storage | P3, P6, P7 |
+| Business workflow plane | BPMN processes, human tasks, timers, escalation, compensation, long-running workflows | Flowable, Spring Boot, PostgreSQL | P8 |
+| Integration plane | MCP server registry, tool discovery, tool policy and approvals hand-off, credentials, webhooks, integration health | Python, official MCP SDK, FastAPI | P5 |
+| Event and background processing | Durable domain events (Kafka) and background jobs (Celery on RabbitMQ), outbox relay, dead-letter handling | Kafka, RabbitMQ, Celery | P3, P8 |
+| Observability plane | Logs, traces, metrics, agent traces, token usage, cost, evaluations, SLOs | OpenTelemetry, Prometheus, Grafana, Langfuse, optional LangSmith | P1 (logs), P9 |
+
+## 4. Deployment units
+
+Deployment units are the processes that actually run. The table lists the current unit set and the
+planned additions; a unit is created only in the phase that gives it real behavior.
+
+| Unit | Kind | Technology | Owns data (database) | Profile | Phase | Status |
+|---|---|---|---|---|---|---|
+| `edge` | Reverse proxy | NGINX 1.31 mainline (unprivileged, patched at build) | — | core | P1 | Implemented |
+| `dashboard` | Static SPA | React, Vite, NGINX | — | core | P1 | Implemented |
+| `control-plane` | API service | Django, DRF, Gunicorn | `nexus_control` | core | P1 | Implemented |
+| `postgres` | Database server | PostgreSQL 18 | hosts one database per owning service | core | P1 | Implemented |
+| `redis` | Cache / coordination | Redis 8 | ephemeral only | core | P1 | Implemented |
+| `llm-gateway` | API service | FastAPI, LiteLLM | `nexus_gateway` (providers, models, budgets, usage) | core | P2 | Planned |
+| `knowledge-engine` + `knowledge-worker` | API + Celery worker | FastAPI, Celery | `nexus_knowledge` + Qdrant collections + object storage | core | P3 | Planned |
+| `rabbitmq` | Job broker | RabbitMQ | queue state | core | P3 | Planned |
+| `qdrant` | Vector store | Qdrant | derived vectors | core | P3 | Planned |
+| `agent-engine` | API + workers | FastAPI, LangGraph | `nexus_agents` (executions, checkpoints, tool invocations, memory) | core | P4 | Planned |
+| `mcp-hub` + `mcp-demo-server` | Integration service + MCP server | MCP SDK, FastAPI | `nexus_integrations` (servers, tools, credentials) | core | P5 | Planned |
+| `sandbox-runner` | Isolated execution | Ephemeral containers with an isolation boundary (decided in P6) | artifacts in object storage | core | P6 | Planned |
+| `kafka` | Event log | Apache Kafka (KRaft) | derived event stream | enterprise | P8 | Planned |
+| `elasticsearch` | Lexical index | Elasticsearch | derived index | enterprise | P7 | Planned |
+| `neo4j` | Graph store | Neo4j | derived graph projection | enterprise | P6/P7 | Planned |
+| `workflow-bridge` | BPM service | Spring Boot, Flowable | `flowable` | enterprise | P8 | Planned |
+| `otel-collector`, `prometheus`, `grafana`, `langfuse` | Observability | — | telemetry stores | observability | P9 | Planned |
+
+Ownership rule: a database is written by exactly one deployment unit. Other units obtain data through that
+unit's API or through published events ([ADR-0007](docs/adr/0007-postgresql-source-of-truth.md),
+DATA-002). All databases may share one PostgreSQL server in local environments; each has its own login role
+with privileges limited to its own database.
+
+## 5. Key flows
+
+### 5.1 Authentication (implemented in P1)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser (dashboard)
+    participant E as Edge
+    participant C as Control plane
+    participant DB as PostgreSQL
+    B->>E: POST /api/v1/auth/login {email, password}
+    E->>C: proxy (X-Forwarded-For, X-Request-ID)
+    C->>DB: verify Argon2id hash, create AuthSession + RefreshToken (jti)
+    C-->>B: 200 {access_token (RS256, 10 min)} + Set-Cookie: refresh (HttpOnly, SameSite=Strict, Path=/api/v1/auth)
+    B->>E: GET /api/v1/organizations (Authorization: Bearer access)
+    E->>C: proxy
+    C->>DB: one query: session (not revoked) + user (active)
+    C-->>B: 200 organizations the user belongs to
+    B->>E: POST /api/v1/auth/refresh (cookie)
+    C->>DB: lock RefreshToken row; rotate (mark used, issue child); reuse outside leeway ⇒ revoke session
+    C-->>B: 200 {new access_token} + rotated cookie
+```
+
+Other services (P2+) validate access tokens locally against the control plane's JWKS document
+(`/.well-known/jwks.json`) and ask the control plane's internal authorization API for permission decisions
+on a workspace, caching decisions for a short, documented TTL. Details:
+[ADR-0009](docs/adr/0009-authentication-tokens-and-sessions.md) and
+[identity-and-access.md](docs/security/identity-and-access.md).
+
+### 5.2 Authorized request inside a tenant (implemented in P1)
+
+1. The authentication class verifies the token (or API key) and loads the principal.
+2. The view resolves the target organization or workspace from the URL or the resource itself.
+3. The authorization service computes effective permissions for `(principal, organization, workspace)`
+   from scoped role assignments (cached per request); API key scopes are intersected with the owner's
+   current permissions.
+4. Non-members receive `404`; members without the permission receive `403`.
+5. Querysets are always filtered by the resolved organization (and workspace). State changes and their audit
+   events commit in the same transaction.
+
+### 5.3 Agent execution (Planned, P4)
+
+The agent engine owns executions and checkpoints. A request to execute an agent carries an
+`Idempotency-Key`; the engine obtains an authorization decision and the immutable agent version from the
+control plane, reserves budget through the LLM gateway, persists the execution, and runs the LangGraph graph
+in a worker. Tool calls go through the MCP hub, which applies tool policy and creates approval requests for
+sensitive actions. Execution events stream to the dashboard over SSE and are published as domain events via
+the transactional outbox. The detailed contract will be recorded in a P4 ADR.
+
+## 6. Identity, tenancy, and authorization
+
+- **Tenancy hierarchy:** Organization → Workspace → workspace resources. Every tenant-owned row carries
+  `organization_id`, and workspace resources also carry `workspace_id`.
+- **Principals:** users (P1), API keys acting for their owner (P1), service accounts (P5), and the system.
+- **Roles and permissions:** permissions are `resource:action` codes with a scope level (platform,
+  organization, or workspace). System roles map to permission sets defined in code and synchronized to the
+  database after migrations. Role assignments are scoped to the platform, an organization, or one workspace
+  ([ADR-0010](docs/adr/0010-scoped-rbac-model.md)).
+- **Isolation enforcement:** in the application layer for every query in P1, with automated cross-tenant
+  tests. Datastores introduced later (Qdrant, Elasticsearch, Neo4j, object storage, Redis keys, Celery task
+  payloads) must carry and enforce the tenant identifiers ([ADR-0008](docs/adr/0008-tenant-isolation.md)).
+  PostgreSQL row-level security is evaluated as additional defense in depth in P11.
+- **Platform administrators** manage the installation; they do not implicitly receive access to tenant data.
+
+## 7. Data ownership and storage
+
+| Data | Source of truth | Derived copies | Consistency |
+|---|---|---|---|
+| Users, sessions, organizations, memberships, workspaces, roles, API keys, audit events | `nexus_control` (PostgreSQL) | Redis throttle counters (ephemeral) | Strong (ACID) |
+| Agent and workflow definitions, approvals, feature flags (P4–P8) | `nexus_control` | — | Strong |
+| Model providers, budgets, token usage (P2) | `nexus_gateway` | aggregated read models | Strong for budgets (pessimistic locks); eventual for analytics |
+| Documents, versions, chunks, ingestion jobs (P3) | `nexus_knowledge` + object storage | Qdrant vectors, Elasticsearch index, Neo4j graph | Eventual for indexes (rebuildable) |
+| Executions, checkpoints, tool invocations, memory (P4) | `nexus_agents` | event stream, Langfuse traces | Strong for state transitions; eventual for telemetry |
+| BPMN process state (P8) | `flowable` | — | Strong (Flowable transactions) |
+
+Full schema and ER diagrams: [docs/architecture/data-model.md](docs/architecture/data-model.md).
+
+## 8. Technology responsibility matrix
+
+| Technology | Responsibility | Explicitly not used for | Profile | Phase | ADR |
+|---|---|---|---|---|---|
+| Django + DRF | Control plane APIs, identity, tenancy, RBAC, audit, definitions, approvals | Long-running AI execution, streaming inference | core | P1 | 0001 |
+| FastAPI | Async AI execution, LLM gateway, knowledge and MCP APIs, SSE streams | Tenant administration | core | P2 | 0002 |
+| LangGraph | Agent orchestration graphs, checkpoints, interrupts, parallel branches | BPMN business processes | core | P4 | 0003 |
+| LangChain | Model, tool, and retriever abstractions used inside LangGraph nodes | Orchestration control flow | core | P3/P4 | 0003 |
+| LiteLLM | Provider translation for the LLM gateway | Tenant policy decisions (owned by NexusAI) | core | P2 | 0005 |
+| Flowable + Spring Boot | BPMN lifecycle, human tasks, timers, escalation, compensation | Agent reasoning loops | enterprise | P8 | 0004 |
+| MCP SDK | Standardized tool, resource, and prompt integration | Bypassing tool policy | core | P5 | planned |
+| PostgreSQL | Transactional source of truth for every service | Vector similarity search, event streaming | core | P1 | 0007 |
+| Redis | Caching, rate-limit counters, ephemeral coordination, SSE fan-out | Source of truth, job broker, sole idempotency guard | core | P1 | 0007 |
+| RabbitMQ + Celery | Background jobs: ingestion, embeddings, indexing, scheduled evaluations, reports | Durable domain event log | core | P3 | 0006 |
+| Kafka | Durable, replayable domain events between components | Task queues, request/response | enterprise | P8 | 0006 |
+| Qdrant | Vector retrieval | Source of truth | core | P3 | planned |
+| Elasticsearch | Lexical (BM25) retrieval for hybrid search | Source of truth, logs | enterprise | P7 | planned |
+| Neo4j | Relationship exploration for knowledge and code graphs | Source of truth | enterprise | P6/P7 | planned |
+| Sentence Transformers | Local embeddings and reranking | — | core | P3 | planned |
+| Tree-sitter | Language-aware code parsing | — | core | P6 | planned |
+| Pydantic | Schemas and validated configuration in Python services | — | core | P1 | — |
+| structlog | Structured JSON logging with context variables | — | core | P1 | — |
+| PyJWT + cryptography | RS256 JWT issuance and validation, JWKS | — | core | P1 | 0009 |
+| Argon2 (argon2-cffi) | Password hashing (Argon2id) | — | core | P1 | 0009 |
+| React, TypeScript, Vite | Dashboard SPA | — | core | P1 | — |
+| Tailwind CSS + shadcn/ui (Radix) | Design system and accessible primitives | — | core | P1 | — |
+| TanStack Query | Server state, caching, retries in the dashboard | Client-only UI state | core | P1 | — |
+| Zustand | Client state (session token in memory, UI preferences) | Server data caching | core | P1 | — |
+| React Router | Client-side routing | — | core | P1 | — |
+| React Flow, Monaco, Recharts, bpmn-js | Workflow canvas, code inspection, charts, BPMN rendering | — | core/enterprise | P4–P8 | — |
+| NGINX | Edge routing (path-based) and static file serving | Application logic | core | P1 | 0011 |
+| OpenTelemetry, Prometheus, Grafana | Traces, metrics, dashboards | Business data | observability | P9 | planned |
+| Langfuse (default) / LangSmith (optional) | LLM traces, evaluations, prompt analytics | Source of truth for executions | observability | P9 | planned |
+| Object storage (MinIO / S3) | Documents, artifacts, sandbox outputs | Metadata (PostgreSQL) | core | P3 | planned |
+| AWS Bedrock / AgentCore | Optional managed models and agent runtime | Default local execution | cloud | P10 | planned |
+| Testcontainers | Real PostgreSQL (and later Kafka, etc.) in integration tests | — | test | P1 | — |
+| Playwright, Vitest, Pytest, Hypothesis | End-to-end, component, backend, and property-based tests | — | test | P1 | — |
+| Ruff, Mypy, ESLint, Prettier, Bandit, Trivy, pre-commit | Code quality and security scanning | — | CI | P1 | — |
+| Docker Compose, Kubernetes, Helm, Terraform | Local environments, cluster deployment, optional AWS infrastructure | Automatic cloud deployment | — | P1/P11 | 0012 |
+
+## 9. Communication patterns
+
+| Pattern | Used for | Guarantees |
+|---|---|---|
+| Synchronous REST (JSON, `/api/v1`) | Client ↔ services, service ↔ service queries and commands | Request/response; idempotency keys on side-effecting commands (P4+) |
+| JWT bearer + JWKS | User identity across services | Local signature validation; session revocation enforced by the issuer and short access-token TTL |
+| Internal authorization API (P2+) | Permission decisions for non-control-plane services | Short-TTL decision cache; documented revocation delay |
+| SSE | Execution and ingestion progress streams (P3/P4) | Resumable with `Last-Event-ID` from persisted events |
+| Celery on RabbitMQ (P3) | Background jobs with retries | At-least-once; idempotent tasks; dead-letter queue |
+| Transactional outbox → Kafka (P8) | Domain events | At-least-once; consumer deduplication via processed-event records; per-key ordering |
+| MCP (stdio, Streamable HTTP) (P5) | Tool, resource, prompt integration | Policy check and audit on every invocation |
+
+Event envelope and catalog: [docs/architecture/event-contracts.md](docs/architecture/event-contracts.md).
+
+## 10. Consistency model
+
+- **ACID required:** identity, sessions and token rotation, role assignments, API keys, audit events
+  (committed with the state change they describe), budget reservations, approval state transitions,
+  idempotency records, outbox records, workflow definition versions.
+- **Eventual consistency acceptable:** search indexes (Qdrant, Elasticsearch), graph projections (Neo4j),
+  analytics and dashboards, Langfuse traces, cache entries. These are rebuildable from the source of truth.
+- **Network partitions:** a service that cannot reach its source of truth fails closed for writes and
+  authorization decisions (consistency over availability). Read-only derived views may serve stale data with
+  freshness indicators. Details per resource are recorded in the P8 consistency ADR.
+
+## 11. Security architecture (defense in depth)
+
+| Layer | Controls (P1 unless noted) |
+|---|---|
+| Edge | Single entry point, request size limits, security headers and CSP for the SPA, no direct exposure of databases (bound to `127.0.0.1` locally) |
+| Authentication | Argon2id, RS256 JWTs with algorithm allowlist, issuer/audience/type checks, session-bound access tokens, rotating refresh tokens with reuse detection, hashed API keys, throttled auth endpoints |
+| Authorization | Server-side RBAC with scoped assignments, privilege-escalation checks, last-administrator protection, `404` for foreign tenants |
+| Data | Tenant-scoped querysets, per-service database roles, no shared writes, secrets from environment/secret files only |
+| Browser | Access token in memory only; refresh token in an `HttpOnly`, `SameSite=Strict`, path-scoped cookie; Origin validation and JSON-only parsing for cookie-authenticated endpoints; strict CORS allowlist |
+| Audit | Append-only audit events (API, ORM guard, PostgreSQL trigger), keyed integrity hashes, sanitized metadata |
+| AI-specific (P4/P5) | Instructions separated from untrusted content, tool policy outside the model, approval binding to argument hashes, sandboxing, egress restrictions |
+
+Threat model and security documentation: [docs/security](docs/security/identity-and-access.md),
+[SECURITY.md](SECURITY.md).
+
+## 12. Observability
+
+- **P1:** structured JSON logs (structlog) with `correlation_id`, principal, organization and request
+  metadata; `X-Request-ID` propagated and returned; liveness and readiness endpoints.
+- **P9:** OpenTelemetry traces across services, Prometheus metrics, Grafana dashboards, Langfuse traces for
+  LLM and agent activity, SLI/SLO reporting with targets labeled separately from measurements.
+
+## 13. Deployment profiles and ports
+
+| Profile | Services | Status |
+|---|---|---|
+| core (default) | edge, dashboard, control-plane, postgres, redis (+ services from P2–P6 as they ship) | P1 implemented |
+| enterprise | kafka, elasticsearch, neo4j, workflow-bridge (Flowable), extra workers | Planned (P6–P8) |
+| observability | otel-collector, prometheus, grafana, langfuse | Planned (P9) |
+| cloud | AWS configuration for Bedrock/AgentCore (no automatic provisioning) | Planned (P10) |
+
+Host ports are configurable in `.env`. Defaults avoid common development ports; infrastructure ports bind to
+`127.0.0.1` only.
+
+| Port (host) | Service | Notes |
+|---|---|---|
+| 8300 | edge | Dashboard and API entry point: <http://localhost:8300> |
+| 8301 | control-plane | Direct API access for development (`127.0.0.1`) |
+| 8305 | Vite dev server | `pnpm dev` in `apps/dashboard`, proxies `/api` to 8301 |
+| 55432 | postgres | `127.0.0.1` only |
+| 56379 | redis | `127.0.0.1` only |
+| 8302–8304, 563xx | reserved | LLM gateway, knowledge engine, agent engine, MCP hub, Qdrant (later phases) |
+
+**Resource note:** the enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) needs roughly 6–8 GB of
+memory available to Docker in addition to the core profile. See [ROADMAP.md](ROADMAP.md) for the hardware
+assumptions recorded during Phase 0.
+
+## 14. Repository layout
+
+The monorepo follows the brief's suggested structure, adjusted so that directories exist only when they
+contain working code ([ADR-0011](docs/adr/0011-deployment-units-and-service-boundaries.md)).
+
+```text
+nexus-ai-platform/
+├── apps/
+│   ├── control-plane/        # Django control plane (P1)
+│   └── dashboard/            # React SPA (P1)
+├── packages/
+│   └── nexus-testing/        # Shared pytest plugins (Testcontainers PostgreSQL) (P1)
+├── infrastructure/
+│   └── docker/               # Edge image and NGINX config, PostgreSQL provisioning (P1)
+├── docs/
+│   ├── adr/                  # Architecture decision records
+│   ├── architecture/         # Data model, event contracts
+│   ├── api/                  # API conventions, generated OpenAPI
+│   └── security/             # Identity and access, threat model
+├── scripts/                  # Developer scripts (environment bootstrap)
+├── .github/workflows/        # CI pipelines
+├── compose.yaml
+├── pyproject.toml / uv.lock  # uv workspace (Python services and packages)
+└── REQUIREMENTS.md, ARCHITECTURE.md, ROADMAP.md, TASKS.md, AGENTS.md, CLAUDE.md, ...
+```
+
+Planned directories (`services/`, `agents/`, `skills/`, `rag/`, `mcp-servers/`, `workflows/`,
+`integrations/`, `examples/`, `benchmarks/`, `evaluations/`, `infrastructure/{kubernetes,helm,terraform,monitoring}`)
+are created in the phase that fills them.
+
+## 15. Technology baseline (verified December 2026)
+
+Versions were checked against PyPI, npm, and Docker Hub during Phase 0 (container tags re-verified at the end
+of Phase 1) and are pinned in `uv.lock`, `pnpm-lock.yaml`, and Dockerfiles. Images apply operating-system
+security updates at build time and are scanned with Trivy in CI. Rationale: [ADR-0013](docs/adr/0013-dependency-version-policy.md).
+
+| Area | Choice | Notes |
+|---|---|---|
+| Python | 3.13 (images: `python:3.13.18-slim-trixie`) | Supported by every planned Python dependency |
+| Django | 5.2.20 LTS | Django 6.1 is newer, but DRF-adjacent libraries (drf-spectacular, django-cors-headers, pytest-django) only declare support up to 6.0; 5.2 LTS has security support until April 2028 |
+| DRF / drf-spectacular | 3.18.3 / 0.30.0 | OpenAPI generation |
+| Auth | PyJWT 2.15.1, cryptography 51.0.1, argon2-cffi 25.1.0 | RS256 + Argon2id |
+| Config / logging | pydantic-settings 2.16.4, structlog 26.1.0 | |
+| Server | Gunicorn 27.0.1 (gthread) | |
+| Type checking | mypy 1.19.x with django-stubs 5.2.9 | django-stubs 5.2.x restricts mypy to `<1.20` |
+| Node / pnpm | Node 26 LTS (build image `node:26.14.0-alpine`) / pnpm 10.34 | |
+| Frontend | React 19.3, TypeScript 6.0.3, Vite 8.4, Tailwind 4.3, React Router 8.5, TanStack Query 5.108, Zustand 5.1 | TypeScript 7 (native) is excluded because typescript-eslint supports `<6.1` |
+| Frontend testing | Vitest 5.1, Testing Library 16, Playwright 1.65 | |
+| Data | PostgreSQL 18.7, Redis 8.12.1 | PostgreSQL 19.0 is available but newly released |
+| Edge and dashboard | NGINX 1.31.7 mainline (`nginxinc/nginx-unprivileged`) | Non-root; the 1.30.6 stable image ships NGINX CVEs fixed in 1.30.7, which has no image yet ([ADR-0013](docs/adr/0013-dependency-version-policy.md)) |
+| Later phases (re-verify at phase start) | LangGraph 1.2.x, LangChain 1.5.x, LiteLLM 1.112.x, MCP SDK 2.3.x, FastAPI 0.165.x, Celery 5.7.x, Qdrant 1.20.x | |
+
+## 16. Constraints and open decisions
+
+| Topic | Status |
+|---|---|
+| Sandbox isolation technology (rootless Docker-in-Docker, gVisor, Kata, Firecracker, Kubernetes Jobs) | Decide in P6 with a documented production isolation boundary |
+| Code graph storage for the core profile (PostgreSQL adjacency vs. Neo4j only) | Decide in P6; Neo4j stays a derived projection |
+| Domain event transport in the core profile (Kafka is enterprise-only) | Decide in P8: outbox relay to Kafka when enabled, otherwise to Celery-dispatched handlers with the same envelope and idempotency rules |
+| PostgreSQL row-level security as tenant-isolation defense in depth | Evaluate in P11 |
+| Developer machine used for Phase 0/1 | Apple M-series (arm64), 32 GB RAM; Docker Desktop VM limited to ~7.7 GB and shared with other running projects |

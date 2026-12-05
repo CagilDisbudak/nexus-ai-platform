@@ -1,0 +1,24 @@
+# Build contexts use the repository root; keep them small and free of secrets.
+.git
+.github
+.env
+.env.*
+!.env.example
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.mypy_cache
+**/.ruff_cache
+**/.pytest_cache
+**/.hypothesis
+**/node_modules
+**/dist
+**/coverage
+**/test-results
+**/playwright-report
+**/htmlcov
+docs
+development.txt
+rules.txt
+*.md
+!apps/**/README.md
