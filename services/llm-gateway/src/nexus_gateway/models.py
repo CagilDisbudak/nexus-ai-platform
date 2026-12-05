@@ -92,6 +92,9 @@ class ModelDeployment(TimestampMixin, Base):
         CheckConstraint(
             "input_cost_per_million >= 0 AND output_cost_per_million >= 0", name="non_negative_cost"
         ),
+        CheckConstraint(
+            "default_reasoning_effort IN ('none', 'low', 'medium', 'high')", name="reasoning_effort"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
@@ -117,6 +120,7 @@ class ModelDeployment(TimestampMixin, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     rpm_limit: Mapped[int | None] = mapped_column(Integer)
     max_retries: Mapped[int] = mapped_column(Integer, default=2)
+    default_reasoning_effort: Mapped[str | None] = mapped_column(String(8))
 
     provider: Mapped[Provider] = relationship(back_populates="models", lazy="joined")
 

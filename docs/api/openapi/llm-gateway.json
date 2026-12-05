@@ -214,6 +214,24 @@
             ],
             "title": "Model"
           },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Overrides the model's default; reasoning content is never returned, only its token count.",
+            "title": "Reasoning Effort"
+          },
           "response_format": {
             "anyOf": [
               {
@@ -583,6 +601,23 @@
             "title": "Cost Basis",
             "type": "string"
           },
+          "default_reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Reasoning Effort"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"
@@ -652,7 +687,8 @@
           "max_output_tokens",
           "cost_basis",
           "input_cost_per_million",
-          "output_cost_per_million"
+          "output_cost_per_million",
+          "default_reasoning_effort"
         ],
         "title": "InvocableModelOut",
         "type": "object"
@@ -698,6 +734,23 @@
               }
             ],
             "title": "Cost Basis"
+          },
+          "default_reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Reasoning Effort"
           },
           "display_name": {
             "anyOf": [
@@ -885,6 +938,23 @@
             "title": "Created At",
             "type": "string"
           },
+          "default_reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Reasoning Effort"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"
@@ -987,6 +1057,7 @@
           "enabled",
           "rpm_limit",
           "max_retries",
+          "default_reasoning_effort",
           "simulated",
           "created_at",
           "updated_at"
@@ -1036,6 +1107,23 @@
               }
             ],
             "title": "Cost Basis"
+          },
+          "default_reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Reasoning Effort"
           },
           "display_name": {
             "anyOf": [

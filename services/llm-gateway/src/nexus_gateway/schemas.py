@@ -21,6 +21,7 @@ ProviderKind = Literal[
 ]
 Classification = Literal["public", "internal", "confidential", "restricted"]
 CostBasis = Literal["provider_price", "operational_estimate", "none"]
+ReasoningEffort = Literal["none", "low", "medium", "high"]
 Alias = Annotated[str, Field(pattern=r"^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$")]
 Money = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=8)]
 
@@ -178,6 +179,7 @@ class ModelCreate(Strict):
     enabled: bool = True
     rpm_limit: int | None = Field(default=None, ge=1, le=100_000)
     max_retries: int = Field(default=2, ge=0, le=5)
+    default_reasoning_effort: ReasoningEffort | None = None
 
 
 class ModelUpdate(Strict):
@@ -198,6 +200,7 @@ class ModelUpdate(Strict):
     enabled: bool | None = None
     rpm_limit: int | None = Field(default=None, ge=1, le=100_000)
     max_retries: int | None = Field(default=None, ge=0, le=5)
+    default_reasoning_effort: ReasoningEffort | None = None
 
 
 class ProviderSummary(BaseModel):
@@ -230,6 +233,7 @@ class ModelOut(BaseModel):
     enabled: bool
     rpm_limit: int | None
     max_retries: int
+    default_reasoning_effort: ReasoningEffort | None
     simulated: bool
     created_at: datetime
     updated_at: datetime
@@ -250,6 +254,7 @@ class InvocableModelOut(BaseModel):
     cost_basis: CostBasis
     input_cost_per_million: Decimal
     output_cost_per_million: Decimal
+    default_reasoning_effort: ReasoningEffort | None
 
 
 class BudgetCreate(Strict):
@@ -367,6 +372,10 @@ class ChatCompletionRequest(BaseModel):
     tools: list[dict[str, Any]] | None = Field(default=None, max_length=64)
     tool_choice: str | dict[str, Any] | None = None
     response_format: dict[str, Any] | None = None
+    reasoning_effort: ReasoningEffort | None = Field(
+        default=None,
+        description="Overrides the model's default; reasoning content is never returned, only its token count.",
+    )
     metadata: dict[str, str] = Field(default_factory=dict, max_length=16)
 
     @field_validator("response_format")

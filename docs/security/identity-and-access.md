@@ -88,7 +88,7 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
   permission in it (for example an API key bound to the workspace with only `model:invoke`); otherwise the
   workspace is reported as not found. Listing workspaces requires `workspace:read`.
 
-### 3.2 Phase 1 permission catalog and system roles
+### 3.2 Permission catalog and system roles (Phases 1–2)
 
 | Permission | Scope | Platform Admin | Org Admin | Developer | AI Engineer | Operator | Security Reviewer | Auditor | Viewer |
 |---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -106,9 +106,13 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
 | `api_key:create` | organization | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | `api_key:manage` | organization | | ✓ | | | | | | |
 | `audit:read` | organization | | ✓ | | | | ✓ | ✓ | |
+| `model:read` | organization | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `model:configure` | organization | | ✓ | | ✓ | | | | |
+| `model:invoke` | workspace | | ✓ | ✓ | ✓ | | | | |
+| `usage:read` | organization | | ✓ | | ✓ | ✓ | ✓ | ✓ | |
 
 Later phases extend the catalog (for example `agent:execute`, `knowledge:write`, `tool:execute_write`,
-`approval:approve`, `model:configure`) and update this table.
+`approval:approve`) and update this table. `model:configure` is never grantable to API keys.
 
 ### 3.3 Rules
 
@@ -120,6 +124,22 @@ Later phases extend the catalog (for example `agent:execute`, `knowledge:write`,
   demoted; concurrent changes serialize on the organization row.
 - **Platform administrators** receive no implicit tenant permissions.
 - Members may leave an organization themselves unless they are its last administrator.
+
+## 3a. Services other than the control plane (Phase 2+)
+
+- Services forward the caller's credential to `POST /internal/v1/authorize` and enforce the returned
+  permissions; revocations reach them within the decision cache TTL (default 30 seconds, configurable,
+  `0` disables caching). See [ADR-0014](../adr/0014-service-to-service-authorization-and-audit.md).
+- Internal endpoints require a per-service token (`NEXUS_INTERNAL_SERVICE_TOKENS`), are absent from the public
+  OpenAPI documents, and are not routed by the edge.
+- Model provider credentials are encrypted with AES-256-GCM bound to organization and provider
+  ([ADR-0016](../adr/0016-provider-credential-encryption.md)) and are never returned.
+- Provider URLs are checked against SSRF rules: link-local, metadata, unspecified, multicast, and reserved
+  addresses are always blocked; loopback is blocked unless explicitly enabled; private networks are allowed by
+  default for self-hosted models (operators can disable them). DNS rebinding between the check and the
+  provider call is a documented limitation.
+- Data-classification enforcement: a workspace's data only reaches providers whose
+  `max_data_classification` is at least the workspace's classification, including on retries and fallback.
 
 ## 4. Tenant isolation
 
