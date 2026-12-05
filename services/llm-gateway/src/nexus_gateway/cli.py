@@ -28,7 +28,11 @@ def main(argv: list[str] | None = None) -> None:
     export = commands.add_parser("openapi", help="Write the OpenAPI document to a file.")
     export.add_argument("--output", required=True)
     serve = commands.add_parser("serve", help="Run the HTTP server.")
-    serve.add_argument("--host", default="0.0.0.0")  # noqa: S104 - container entry point
+    serve.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Address to bind (default: loopback only). The container image passes 0.0.0.0.",
+    )
     serve.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
 

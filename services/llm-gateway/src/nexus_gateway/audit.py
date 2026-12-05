@@ -115,7 +115,9 @@ class OutboxRelay:
             except httpx.HTTPError as exc:
                 for row in rows:
                     row.attempts += 1
-                    delay = min(_MAX_BACKOFF_SECONDS, 2**row.attempts) * random.uniform(0.5, 1.0)  # noqa: S311
+                    # Jitter spreads redelivery attempts; it has no security purpose.
+                    jitter = random.uniform(0.5, 1.0)  # noqa: S311  # nosec B311
+                    delay = min(_MAX_BACKOFF_SECONDS, 2**row.attempts) * jitter
                     row.next_attempt_at = now + timedelta(seconds=delay)
                     row.last_error = f"{type(exc).__name__}: {exc}"[:500]
                 logger.warning("outbox_delivery_failed", events=len(rows), error=type(exc).__name__)
