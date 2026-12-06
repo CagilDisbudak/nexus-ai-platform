@@ -27,6 +27,7 @@ from nexus_agents.schemas import (
     SkillValidateRequest,
     SkillValidation,
     SkillVersionCreate,
+    SkillVersionDetail,
     SkillVersionOut,
 )
 from nexus_agents.skills import (
@@ -341,6 +342,7 @@ def _version_out(skill: Skill, version: SkillVersion) -> SkillVersionOut:
         input_schema=version.input_schema,
         output_schema=version.output_schema,
         instructions=version.instructions,
+        skill_md=version.skill_md,
         files=sorted(version.files),
         warnings=version.warnings,
         content_hash=version.content_hash,
@@ -490,17 +492,12 @@ async def skill_catalog(
 ) -> list[CatalogSkill]:
     """Bundled example skills (discovery) with the version installed in this workspace, if any."""
     await authorize(request, READ, workspace_id=workspace_id)
-    installed: dict[str, str] = dict(
-        (
-            await session.execute(
-                select(Skill.name, SkillVersion.version)
-                .join(SkillVersion, SkillVersion.id == Skill.latest_version_id)
-                .where(Skill.workspace_id == workspace_id)
-            )
-        )
-        .tuples()
-        .all()
+    rows = await session.execute(
+        select(Skill.name, SkillVersion.version)
+        .join(SkillVersion, SkillVersion.id == Skill.latest_version_id)
+        .where(Skill.workspace_id == workspace_id)
     )
+    installed: dict[str, str] = dict(rows.all())
     entries = load_catalog(get_state(request).rt.settings.skills_catalog_dir)
     return [
         CatalogSkill(
@@ -587,6 +584,20 @@ async def list_skill_versions(
     )
     rows.sort(key=lambda v: version_key(v.version), reverse=True)
     return [_version_out(skill, v) for v in rows]
+
+
+@skills_router.get("/{skill_id}/versions/{version_id}", response_model=SkillVersionDetail)
+async def get_skill_version(
+    request: Request, session: Session, skill_id: uuid.UUID, version_id: uuid.UUID
+) -> SkillVersionDetail:
+    """One version with its original SKILL.md and package files, e.g. to start the next version from it."""
+    skill, _ = await owned(request, session, Skill, skill_id, READ)
+    version = await session.get(SkillVersion, version_id)
+    if version is None or version.skill_id != skill.id:
+        raise ProblemError(404, "not_found", "Not found.")
+    return SkillVersionDetail(
+        **_version_out(skill, version).model_dump(), file_contents=dict(version.files)
+    )
 
 
 @skills_router.post("/{skill_id}/versions", response_model=SkillVersionOut, status_code=201)

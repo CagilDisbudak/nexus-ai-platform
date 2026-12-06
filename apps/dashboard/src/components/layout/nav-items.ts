@@ -1,14 +1,18 @@
 import {
   BarChart3Icon,
+  BotIcon,
+  BrainIcon,
   Building2Icon,
   BoxesIcon,
   CpuIcon,
   KeyRoundIcon,
   LibraryBigIcon,
   LayoutDashboardIcon,
+  ListTreeIcon,
   LockKeyholeIcon,
   type LucideIcon,
   MessageSquareTextIcon,
+  PuzzleIcon,
   ScrollTextIcon,
   ShieldCheckIcon,
   UsersIcon,
@@ -61,6 +65,22 @@ export function buildNavigation(
       label: "Knowledge",
       icon: LibraryBigIcon,
       to: org.orgPath(`w/${workspace.slug}/knowledge`),
+    });
+  if (workspace && (workspacePermissions.has("agent:read") || org.can("agent:read")))
+    intelligence.push(
+      { label: "Agents", icon: BotIcon, to: org.orgPath(`w/${workspace.slug}/agents`) },
+      {
+        label: "Executions",
+        icon: ListTreeIcon,
+        to: org.orgPath(`w/${workspace.slug}/executions`),
+      },
+      { label: "Skills", icon: PuzzleIcon, to: org.orgPath(`w/${workspace.slug}/skills`) },
+    );
+  if (workspace && (workspacePermissions.has("memory:read") || org.can("memory:read")))
+    intelligence.push({
+      label: "Memory",
+      icon: BrainIcon,
+      to: org.orgPath(`w/${workspace.slug}/memory`),
     });
   const monitoring: NavItem[] = [
     { label: "Audit log", icon: ScrollTextIcon, to: org.orgPath("audit") },

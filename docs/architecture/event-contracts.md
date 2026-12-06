@@ -63,7 +63,11 @@ Every event uses this envelope. Payload schemas are versioned per event type.
 | `repository.connected` / `repository.indexed` | control-plane / knowledge-engine | repository | provider, default branch, index stats | P6 |
 | `document.uploaded` | knowledge-engine | document | knowledge_base_id, version, content hash, media type | P3 (outbox) / P8 (Kafka) |
 | `document.indexed` / `document.indexing_failed` | knowledge-engine | document | version, chunk count, embedding model / error class | P3 / P8 |
-| `agent.execution.requested` / `started` / `completed` / `failed` | agent-engine | execution | agent version, status, duration, token and cost totals, error class | P4 / P8 |
+| `execution.submitted` / `completed` / `failed` / `cancelled` / `timed_out`, `execution.{cancel,pause,resume,retry}_requested` | agent-engine | execution | agent key and version, status, error code, token and cost totals | P4 (audit outbox) / P8 (Kafka) |
+| `agent.created` / `updated` / `version_created` / `archived` / `defaults_installed`, `skill.created` / `version_created` / `installed` | agent-engine | agent or skill | key or name, version | P4 (audit outbox) |
+| `agent.tool_invoked`, `authorization.denied` | agent-engine | tool invocation | tool, execution, outcome (no raw outputs) | P4 (audit outbox) |
+| `memory.created` / `approved` / `rejected` / `deleted` | agent-engine | memory | kind, scope, source execution | P4 (audit outbox) |
+| `delegation.issued` | control-plane | delegation | acting service, scopes, execution reference, expiry | P4 (audit) |
 | `workflow.started` / `completed` / `failed` | agent-engine or workflow-bridge | workflow execution | workflow version, status, duration | P8 |
 | `approval.requested` / `granted` / `rejected` | control-plane | approval | action hash, tool, risk level, decided_by | P5 / P8 |
 | `tool.execution.requested` / `completed` | mcp-hub | tool invocation | tool, risk category, outcome, duration (no raw outputs) | P5 / P8 |

@@ -384,8 +384,8 @@ async def run_execution(
                 )
             ).scalars()
         )
-    assert version is not None  # noqa: S101 - foreign keys guarantee both
-    assert agent is not None  # noqa: S101
+    if version is None or agent is None:  # foreign keys guarantee both
+        raise RuntimeError("Execution references a missing agent or version.")
     try:
         if execution.delegation_ciphertext is None:
             raise SecretBoxError("missing")

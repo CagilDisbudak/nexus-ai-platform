@@ -1,7 +1,7 @@
 """initial agent schema
 
 Revision ID: 0001
-Revises: 
+Revises:
 Create Date: 2026-12-06 15:28:03.201053
 """
 
@@ -189,11 +189,13 @@ def upgrade() -> None:
     sa.Column('execution_id', sa.UUID(), nullable=False),
     sa.Column('type', sa.String(length=48), nullable=False),
     sa.Column('payload', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+    sa.Column('tx_id', sa.BigInteger(), server_default=sa.text('(pg_current_xact_id()::text)::bigint'), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.ForeignKeyConstraint(['execution_id'], ['executions.id'], name=op.f('fk_execution_events_execution_id_executions'), ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_execution_events'))
     )
     op.create_index('ix_execution_events_root_id', 'execution_events', ['root_execution_id', 'id'], unique=False)
+    op.create_index('ix_execution_events_root_tx', 'execution_events', ['root_execution_id', 'tx_id', 'id'], unique=False)
     op.create_table('idempotency_records',
     sa.Column('id', sa.UUID(), nullable=False),
     sa.Column('organization_id', sa.UUID(), nullable=False),
@@ -236,6 +238,7 @@ def downgrade() -> None:
     op.drop_constraint(op.f('fk_skills_latest_version_id_skill_versions'), 'skills', type_='foreignkey')
     op.drop_table('tool_invocations')
     op.drop_table('idempotency_records')
+    op.drop_index('ix_execution_events_root_tx', table_name='execution_events')
     op.drop_index('ix_execution_events_root_id', table_name='execution_events')
     op.drop_table('execution_events')
     op.drop_index('ix_artifacts_execution', table_name='artifacts')

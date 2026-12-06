@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated, Literal
@@ -11,7 +12,7 @@ from typing import Annotated, Literal
 import anyio
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import BigInteger, Text, cast, func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_agents import lifecycle
@@ -47,8 +48,8 @@ _KEEPALIVE_SECONDS = 15.0
 async def summary(session: AsyncSession, execution: Execution) -> ExecutionSummary:
     agent = await session.get(Agent, execution.agent_id)
     version = await session.get(AgentVersion, execution.agent_version_id)
-    assert agent is not None  # noqa: S101 - foreign keys
-    assert version is not None  # noqa: S101
+    if agent is None or version is None:  # foreign keys
+        raise RuntimeError("Execution references a missing agent or version.")
     return ExecutionSummary(
         id=execution.id,
         agent_id=agent.id,
@@ -205,18 +206,72 @@ async def list_events(
     return [EventOut.model_validate(e) for e in rows.scalars()]
 
 
-@router.get("/{execution_id}/stream", response_class=StreamingResponse)
+_CURSOR = re.compile(r"^(\d{1,20})-(\d{1,20})$")
+Cursor = tuple[int, int]
+
+
+def parse_cursor(value: str | None) -> Cursor:
+    """SSE event IDs are opaque `<transaction>-<event>` cursors; anything else starts from the beginning."""
+    match = _CURSOR.match(value or "")
+    return (int(match[1]), int(match[2])) if match else (0, 0)
+
+
+def format_cursor(event: ExecutionEvent) -> str:
+    return f"{event.tx_id}-{event.id}"
+
+
+async def committed_events(
+    session: AsyncSession, root_id: uuid.UUID, cursor: Cursor, *, settled_only: bool = True
+) -> list[ExecutionEvent]:
+    """Events after `cursor` in an order that never skips an event committed late.
+
+    Parallel sub-agents insert events in concurrent transactions, which commit in a different order than they
+    draw IDs, so "ID greater than the last one sent" would lose events. Instead only transactions older than
+    every transaction still in progress (`pg_snapshot_xmin`) are read, ordered by `(tx_id, id)`: an event that
+    becomes visible later belongs to a newer transaction and therefore sorts after the cursor.
+    `settled_only=False` drains whatever is visible (used once the execution tree is finished).
+    """
+    query = select(ExecutionEvent).where(
+        ExecutionEvent.root_execution_id == root_id,
+        tuple_(ExecutionEvent.tx_id, ExecutionEvent.id)
+        > tuple_(literal(cursor[0]), literal(cursor[1])),
+    )
+    if settled_only:
+        horizon = cast(cast(func.pg_snapshot_xmin(func.pg_current_snapshot()), Text), BigInteger)
+        query = query.where(ExecutionEvent.tx_id < horizon)
+    rows = await session.execute(query.order_by(ExecutionEvent.tx_id, ExecutionEvent.id).limit(200))
+    return list(rows.scalars())
+
+
+def _finished(root: Execution | None) -> bool:
+    return root is None or lifecycle.is_terminal(root.status) or root.status == "PAUSED"
+
+
+@router.get(
+    "/{execution_id}/stream",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "`text/event-stream` of timeline events (`id`, `event`, `data` as JSON), keep-alive "
+            "comments, and a final `end` event with the tree's status.",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        }
+    },
+)
 async def stream_events(
     request: Request,
     session: Session,
     execution_id: uuid.UUID,
-    after: int = Query(default=0, ge=0),
+    after: Annotated[
+        str | None, Query(max_length=48, description="An SSE event ID to resume after.")
+    ] = None,
     last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
 ) -> StreamingResponse:
-    """Server-Sent Events: `id` is the event ID, so clients resume with `Last-Event-ID` or `?after=`."""
+    """Server-Sent Events for the execution tree. Event IDs are opaque cursors: resume with `Last-Event-ID`
+    (or `?after=`). The stream ends with an `end` event when the tree is finished or paused."""
     execution, _ = await owned(request, session, Execution, execution_id, READ)
     root_id = execution.root_execution_id
-    cursor = int(last_event_id) if last_event_id and last_event_id.isdigit() else after
+    cursor = parse_cursor(last_event_id or after)
     sessions = get_state(request).rt.sessions
 
     async def events() -> AsyncIterator[str]:
@@ -226,40 +281,27 @@ async def stream_events(
             if await request.is_disconnected():
                 return
             async with sessions() as s:
-                rows = list(
-                    (
-                        await s.execute(
-                            select(ExecutionEvent)
-                            .where(
-                                ExecutionEvent.root_execution_id == root_id,
-                                ExecutionEvent.id > cursor,
-                            )
-                            .order_by(ExecutionEvent.id)
-                            .limit(200)
-                        )
-                    ).scalars()
-                )
+                # Read the status first: once it is final, every event written before it is visible.
                 root = await s.get(Execution, root_id)
+                finished = _finished(root)
+                rows = await committed_events(s, root_id, cursor, settled_only=not finished)
             for event in rows:
-                cursor = event.id
+                cursor = (event.tx_id, event.id)
                 payload = {
                     "execution_id": str(event.execution_id),
                     "created_at": event.created_at.isoformat(),
                     **event.payload,
                 }
-                yield f"id: {event.id}\nevent: {event.type}\ndata: {json.dumps(payload, default=str)}\n\n"
+                yield (
+                    f"id: {format_cursor(event)}\nevent: {event.type}\n"
+                    f"data: {json.dumps(payload, default=str)}\n\n"
+                )
             if rows:
                 idle = 0.0
                 continue
-            if (
-                root is None
-                or (lifecycle.is_terminal(root.status) and root.status != "FAILED")
-                or root.status == "PAUSED"
-            ):
-                yield f"event: end\ndata: {json.dumps({'status': root.status if root else None})}\n\n"
-                return
-            if root.status == "FAILED":
-                yield f"event: end\ndata: {json.dumps({'status': 'FAILED'})}\n\n"
+            if finished:
+                status = root.status if root else None
+                yield f"event: end\ndata: {json.dumps({'status': status})}\n\n"
                 return
             idle += _POLL_SECONDS
             if idle >= _KEEPALIVE_SECONDS:

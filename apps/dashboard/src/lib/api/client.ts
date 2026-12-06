@@ -12,6 +12,8 @@ export interface RequestOptions {
   auth?: boolean;
   /** Accept header (default application/json); streaming endpoints use text/event-stream. */
   accept?: string;
+  /** Extra request headers, e.g. `Idempotency-Key` or `Last-Event-ID`. */
+  headers?: Record<string, string>;
 }
 
 /** Accepts API paths and absolute pagination URLs returned by the API (same origin). */
@@ -29,6 +31,7 @@ async function send(
   token: string | null,
 ): Promise<Response> {
   const headers: Record<string, string> = {
+    ...options.headers,
     Accept: options.accept ?? "application/json",
     "X-Request-ID": newRequestId(),
   };

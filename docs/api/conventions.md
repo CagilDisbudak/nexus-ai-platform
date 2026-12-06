@@ -92,11 +92,13 @@ Errors use `Content-Type: application/problem+json`:
 
 ## Idempotency (Phase 4+)
 
-Side-effecting commands listed in DIST-001 accept `Idempotency-Key` (1–255 characters). The server stores
-the key with a fingerprint of the method, path, principal, and canonical body:
-same key and fingerprint → the original response is replayed; same key with a different fingerprint →
-`409 idempotency_conflict`; concurrent duplicates wait for or observe the first request's result. Records
-are enforced by database unique constraints and expire after a documented retention period.
+Side-effecting commands listed in DIST-001 accept `Idempotency-Key` (1–255 characters). The server stores the
+key per organization and principal (user or API key) with a SHA-256 fingerprint of the canonical request body:
+same key and fingerprint → the original resource is returned with `200` and `Idempotent-Replay: true`; same
+key with a different fingerprint → `409 idempotency_conflict`; concurrent duplicates race on a database unique
+constraint and the loser returns the winner's resource. Implemented for execution submission
+(`POST /api/v1/agents/executions`); records live as long as the execution they point to (retention policies:
+Phase 11).
 
 ## Request limits and rate limits
 
@@ -105,11 +107,15 @@ are enforced by database unique constraints and expire after a documented retent
   refresh 30/min per IP, authenticated API traffic 600/min per principal. Exceeding a limit returns `429` with
   `Retry-After`.
 
-## Streaming (Phase 3+)
+## Streaming (Phase 2+)
 
-- Server-to-client streams use SSE (`text/event-stream`) with `id:` fields from persisted events so clients
-  resume with `Last-Event-ID`. Because `EventSource` cannot send headers, streams authenticate with a
-  short-lived, single-purpose stream token obtained from an authenticated endpoint.
+- Server-to-client streams use SSE (`text/event-stream`). The dashboard reads them with `fetch` and a stream
+  reader, so the normal `Authorization` header is sent and access tokens never appear in URLs (`EventSource`
+  cannot send headers, so it is not used).
+- Streams of persisted events (the execution timeline) carry an `id:` per event. IDs are **opaque cursors**:
+  clients send the last one back as `Last-Event-ID` (or `?after=`) to resume and must not parse or compare
+  them. Keep-alive comments (`: keep-alive`) arrive every 15 seconds of silence; an `end` event closes the
+  stream.
 - WebSocket is used only where bidirectional communication is required.
 
 ## Phase 1 endpoint catalog (control plane)
@@ -195,6 +201,50 @@ Gateway-specific problem codes: `402 budget_exceeded`, `403 data_classification_
 
 If the provider fails after the first event, an `event: error` with a problem `code` precedes
 `nexus.usage`; fallback is only possible before the first event.
+
+## Phase 4 endpoint catalog (agent engine)
+
+The edge routes `/api/v1/agents` (and everything below it) to the agent engine, without response buffering.
+Every resource belongs to one workspace; a caller outside it receives `404`, a member without the permission
+`403`. Errors are RFC 9457 problem details with status `400` for validation errors (the generated OpenAPI
+document still lists FastAPI's default `422`, see TASKS.md known issues).
+
+| Method | Path | Permission |
+|---|---|---|
+| GET, POST | `/api/v1/agents?workspace_id=…` | `agent:read`, `agent:configure` |
+| POST | `/api/v1/agents/defaults?workspace_id=…` (Supervisor and Research, idempotent) | `agent:configure` |
+| GET, PATCH, DELETE | `/api/v1/agents/{agent_id}` (DELETE archives) | `agent:read`, `agent:configure` |
+| GET, POST | `/api/v1/agents/{agent_id}/versions` | `agent:read`, `agent:configure` |
+| POST | `/api/v1/agents/skills/validate` | any authenticated caller |
+| GET, POST | `/api/v1/agents/skills?workspace_id=…` | `agent:read`, `agent:configure` |
+| GET | `/api/v1/agents/skills/catalog?workspace_id=…` | `agent:read` |
+| POST | `/api/v1/agents/skills/catalog/{name}/install?workspace_id=…` | `agent:configure` |
+| GET | `/api/v1/agents/skills/{skill_id}` | `agent:read` |
+| GET, POST | `/api/v1/agents/skills/{skill_id}/versions` | `agent:read`, `agent:configure` |
+| GET | `/api/v1/agents/skills/{skill_id}/versions/{version_id}` (with `skill_md` and file contents) | `agent:read` |
+| GET, POST | `/api/v1/agents/executions` (POST: `Idempotency-Key`) | `agent:read`, `agent:execute` + `model:invoke` |
+| GET | `/api/v1/agents/executions/{id}` (children, tool invocations, artifacts, skills) | `agent:read` |
+| GET | `/api/v1/agents/executions/{id}/events` (`after`, `limit`) | `agent:read` |
+| GET | `/api/v1/agents/executions/{id}/stream` (SSE) | `agent:read` |
+| POST | `/api/v1/agents/executions/{id}/cancel`, `/pause`, `/resume`, `/retry` (root executions only) | `agent:execute` |
+| GET, POST | `/api/v1/agents/memory?workspace_id=…` (`status`, `kind`, `q`, `include_expired`) | `memory:read`, `memory:manage` |
+| POST | `/api/v1/agents/memory/{memory_id}/review` (`approve` or `reject`) | `memory:manage` |
+| DELETE | `/api/v1/agents/memory/{memory_id}` | `memory:manage` |
+| GET | `/api/v1/agents/memory/export?workspace_id=…` (JSON attachment) | `memory:read` |
+
+- **Agent configuration** (`config`): `system_prompt`, optional `model` alias, `temperature`,
+  `max_output_tokens`, `reasoning_effort`, `max_iterations` (≤ 50), `timeout_seconds` (≤ 3600), `tools`,
+  `sub_agents` (require `delegate_to_agent`), `skills` (skill version IDs), `knowledge_base_ids`, `memory`
+  (`recall_at_start`, `max_recalled`), `output_schema` (JSON Schema), `token_budget`, `cost_budget_usd`, and
+  `retry.max_model_retries`. Responses include `effective_tools` with tools that skills requested but the agent
+  does not grant.
+- **Execution errors** (`error_code`): `iteration_limit`, `deadline_exceeded`, `budget_exceeded` (the
+  execution tree's token or cost budget, or a gateway budget; the message says which), `cancelled`,
+  `output_schema_violation`, `no_eligible_model`, `permission_denied`, `delegation_expired`,
+  `delegation_revoked`, `delegation_unavailable`, `internal_error`, or another gateway problem code.
+- **Controls:** `pause` applies to queued or running executions and takes effect between steps; `resume` and
+  `retry` are allowed only for the original requester and continue from the last checkpoint with a fresh
+  delegation; invalid transitions return `409 invalid_transition`.
 
 ## Phase 3 endpoint catalog (knowledge engine)
 
