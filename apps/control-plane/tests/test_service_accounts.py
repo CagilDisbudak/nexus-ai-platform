@@ -10,6 +10,7 @@ import pytest
 from rest_framework.test import APIClient
 
 from nexus_control.approvals.hashing import action_hash
+from nexus_control.approvals.models import DecisionActorType
 from nexus_control.audit.models import AuditEvent
 from nexus_control.iam.models import APIKey, Permission, Role, RoleAssignment, ServiceAccount
 from nexus_control.tenancy.models import Organization, OrganizationMembership, Workspace
@@ -503,7 +504,7 @@ class TestDelegationAndApprovals:
         assert response.status_code == 201, response.content
         approval = response.json()
         assert approval["requested_by"] == {
-            "type": "service_account",
+            "type": DecisionActorType.SERVICE_ACCOUNT.value,
             "id": account["id"],
             "label": "ci-bot",
         }
