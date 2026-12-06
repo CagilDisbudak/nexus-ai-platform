@@ -2,19 +2,17 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 3 — Knowledge engine: **in progress** (branch `feat/phase-3-knowledge-engine`; Phase 2 merged to
-`main` as `1852d98` on 2026-12-06).
+**Current phase:** Phase 3 — Knowledge engine: **Done** (2026-12-06; branch `feat/phase-3-knowledge-engine`, PR #5 — merge
+awaits the user's confirmation). Next: Phase 4 (agent engine).
 **Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private).
 **Last updated:** 2026-12-06
 
 ## Next steps
 
-1. Verify Phase 3 end to end: Compose stack with the knowledge services, Playwright `onboarding`, `llm-gateway`, and
-   `knowledge` specs through the edge (locally, or in GitHub Actions on the Phase 3 pull request), then a generative
-   answer with citations from LM Studio.
-2. Regenerate README screenshots (`12-knowledge-base`, `13-knowledge-answer`), finish README/CHANGELOG/ROADMAP.
-3. Open the Phase 3 pull request; merge only with the user's confirmation.
-4. User decisions pending: `Security / Dependency review` on a private repository; Docker memory (see Known issues).
+1. With the user's confirmation: mark PR #5 ready and merge it to `main`.
+2. Phase 4 (agent engine): read ROADMAP Phase 4, verify LangGraph versions, write the ADRs, then implement.
+3. Pending user decisions: `Security / Dependency review` on a private repository; Dependabot PRs #1, #3, #4 (#3 and #4
+   move to Django 6.1, outside the 5.2 LTS policy in ADR-0013).
 
 ---
 
@@ -186,7 +184,7 @@ Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active p
 (passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
 of OpenAI/Anthropic/Gemini/Bedrock (no credentials), context summarization and memory selection (Phase 4).
 
-## Phase 3 — Knowledge engine (In progress)
+## Phase 3 — Knowledge engine (Done, 2026-12-06)
 
 Design decisions: ADR-0018 (service, ingestion pipeline, Celery/RabbitMQ, SeaweedFS object storage), ADR-0019
 (Qdrant, mandatory tenant filters), ADR-0020 (local embeddings: sentence-transformers models on ONNX Runtime, MiniLM
@@ -220,11 +218,12 @@ default, measured threshold 0.35), ADR-0021 (grounded answers, citation validati
       pre-commit, Dependabot
 - [x] Dashboard (fork): Knowledge page, create/edit, detail with uploads and progress, document sheet (versions, retry,
       chunks), Ask panel with citations; 68 Vitest tests; Playwright `knowledge.spec.ts`; screenshot spec extended
-- [ ] Compose end-to-end: Playwright specs through the edge; API smoke test (first attempt reached ingestion, then the
-      Docker VM ran out of memory — see Known issues)
-- [ ] Generative answer with citations from a real model (LM Studio)
+- [x] Compose end-to-end: API smoke test through the edge (ingestion 1.0 s, cited answer, insufficient evidence, dedup,
+      audit); Playwright `onboarding`, `llm-gateway`, `knowledge` pass locally and in CI (PR #5, all 9 jobs green)
+- [x] Generative answers from LM Studio (Qwen 3.6 35B-A3B): cited answer; model-declared insufficient evidence
+- [x] Worker healthcheck (`celery inspect ping`): `docker compose up --wait` rejects services without one
 - [x] ADRs 0018–0021, ARCHITECTURE, API conventions, data model, identity and access updated
-- [ ] README, CHANGELOG, ROADMAP verification table
+- [x] README (status, features, screenshots 12–13, diagram, ports), CHANGELOG, ROADMAP verification (all four criteria met)
 
 ## Later phases
 
@@ -234,11 +233,10 @@ evaluation (P11), audit export to write-once storage (P11).
 
 ## Known issues and notes
 
-- Docker memory (2026-12-06): after the host restarted, the `agentops` and `finflow` stacks run together and use
-  about 6.5 GB of the 7.9 GB Docker VM. Adding the NexusAI core stack (about 1.5–2 GB with the knowledge services)
-  overloaded the VM (host load average above 150, Docker unresponsive, SeaweedFS heartbeats timing out), so the
-  NexusAI stack was stopped. Local end-to-end runs need more Docker memory or the other stacks stopped — the user's
-  decision; other projects' containers are never touched.
+- Docker memory (2026-12-06): `agentops` + `finflow` (about 6.5 GB) plus the NexusAI core stack overloaded the 7.9 GB
+  Docker VM (host load average above 150). At the user's request the VM was raised to 12 GB, and build cache (28 GB),
+  dangling images, and anonymous dangling volumes were pruned; other projects' images, containers, and named volumes
+  were left alone.
 - SeaweedFS server mode takes `-master.telemetry=false` (plain `-telemetry=false` makes it print usage and exit).
 
 - `Security / Dependency review` fails with HTTP 403 on every pull request: the dependency review API needs a
