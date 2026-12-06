@@ -39,6 +39,9 @@ async def test_discovery_and_annotations() -> None:
         "update_status",
         "notify_customer",
         "delete_ticket",
+        "create_pull_request",
+        "list_pull_requests",
+        "get_pull_request",
     }
     assert tools["search_tickets"].annotations.read_only_hint is True
     assert tools["notify_customer"].annotations.open_world_hint is True
@@ -133,3 +136,30 @@ async def test_streamable_http_with_workspace_header() -> None:
             )
             assert rebinding.status_code in {400, 421}
             assert json.dumps(listed_b)  # serializable
+
+
+async def test_demo_code_hosting_is_idempotent_per_branch() -> None:
+    patch = "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-a\n+b\n"
+    args = {
+        "repository": "banking-api",
+        "branch": "nexus/daily-limit",
+        "title": "Add limit update",
+        "patch": patch,
+    }
+    async with Client(build_server(Store())) as client:
+        first = payload(await client.call_tool("create_pull_request", args))
+        again = payload(await client.call_tool("create_pull_request", {**args, "title": "Retry"}))
+        listed = payload(
+            await client.call_tool("list_pull_requests", {"repository": "banking-api"})
+        )
+        detail = payload(await client.call_tool("get_pull_request", {"number": 1}))
+        bad = await client.call_tool(
+            "create_pull_request", {**args, "branch": "other", "patch": "not a diff"}
+        )
+    assert first["created"] is True
+    assert again["created"] is False
+    assert again["pull_request"]["number"] == first["pull_request"]["number"] == 1
+    assert [p["number"] for p in listed["pull_requests"]] == [1]
+    assert detail["pull_request"]["files_changed"] == ["app.py"]
+    assert detail["pull_request"]["patch"] == patch
+    assert bad.is_error

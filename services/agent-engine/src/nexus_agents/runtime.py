@@ -13,7 +13,14 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nexus_agents import lifecycle
-from nexus_agents.clients import ControlPlaneClient, GatewayClient, HubClient, KnowledgeClient
+from nexus_agents.clients import (
+    CodeClient,
+    ControlPlaneClient,
+    GatewayClient,
+    HubClient,
+    KnowledgeClient,
+    SandboxClient,
+)
 from nexus_agents.config import Settings
 from nexus_agents.models import Execution, ExecutionEvent, OutboxEvent
 from nexus_agents.secrets_box import SecretBox
@@ -33,6 +40,8 @@ class Runtime:
     gateway: GatewayClient
     knowledge: KnowledgeClient
     hub: HubClient
+    code: CodeClient
+    sandboxes: SandboxClient
     box: SecretBox
     checkpointer: Any = None  # AsyncPostgresSaver; only workers need it
 

@@ -2,19 +2,21 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 5 — MCP integration hub and approvals: **in progress** (branch `feat/phase-5-mcp-approvals`).
-Phase 4 merged to `main` as `8ccc6b7` (PR #6, CI green except the known dependency-review 403). The user asked to
-complete Phases 4–11 one after another.
+**Current phase:** Phase 6 — Code intelligence and the Agentic SDLC demonstration: **starting** (branch
+`feat/phase-6-code-intelligence` from `main`). Phase 5 merged to `main` as `dbe30a7` (PR #7, CI green except the known
+dependency-review 403). The user asked to complete Phases 4–11 one after another.
 **Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private).
 **Last updated:** 2026-12-06
 
 ## Next steps
 
-1. Phase 5 in this order: control plane (permissions, approvals, service accounts, invitations) → `services/mcp-demo-server`
-   → `services/mcp-hub` → agent engine integration → Compose/CI → dashboard → ADRs 0026–0029 and docs → verification.
+1. Phase 6 (code intelligence and the Agentic SDLC demonstration): read ROADMAP Phase 6, REQUIREMENTS SDLC-*/CODE-*/
+   DEMO-001, ARCHITECTURE §16 (open decisions: sandbox isolation technology, code graph storage). Write ADRs for the
+   sandbox boundary and repository indexing before code. Reuse: approvals (ADR-0028) for pushes and pull requests, the
+   MCP hub's GitHub integration (optional credentials), agent engine tools and timelines.
 2. Pending user decision: `Security / Dependency review` — the auto-mode classifier blocks editing the workflow; the user
    can edit `.github/workflows/security.yml` (add `&& !github.event.repository.private` to the job condition), allow it,
-   or make the repository public. Dependabot PRs #1/#3/#4 were closed (2026-12-06); Django major/minor updates ignored.
+   or make the repository public.
 
 ---
 
@@ -186,7 +188,108 @@ Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active p
 (passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
 of OpenAI/Anthropic/Gemini/Bedrock (no credentials), context summarization and memory selection (Phase 4).
 
-## Phase 5 — MCP integration hub and approvals (In progress)
+## Phase 6 — Code intelligence and Agentic SDLC (In progress)
+
+Decisions (to be recorded in ADRs 0030–0032):
+- **ADR-0030 Sandbox runner:** new service `services/sandbox-runner` (package `nexus_sandbox`, DB `nexus_sandbox`) is
+  the only component that creates sandboxes. It talks to the Docker Engine through a restricted socket proxy
+  (`docker-proxy`, tecnativa/docker-socket-proxy, internal network only); sandboxes never see the proxy. Each sandbox is
+  a container from `nexus/sandbox-python:local` (Python 3.13 + the sample repo's pinned dependencies + git + bandit):
+  uid 10001, read-only root FS, tmpfs `/workspace` (256 MiB) and `/tmp`, `network_mode=none`, `cap_drop=ALL`,
+  `no-new-privileges`, pids/memory/CPU limits, no host mounts, minimal env, labels `nexus.sandbox=…`, TTL (default 30 min)
+  with a reaper that only touches its own labeled containers. Commands are allowlisted (`tests`, `security_scan`,
+  `diff`, `commit`), each with a timeout. Dependencies only from the image (no network installs). Production multi-tenant
+  use needs an additional boundary (gVisor/Kata/Firecracker or a dedicated sandbox cluster) — documented, not claimed.
+- **ADR-0031 Code intelligence:** inside the knowledge engine (`nexus_knowledge.code`), Celery-indexed. Sources: Git URL
+  (https only, SSRF-checked, shallow clone, no hooks), uploaded archive, or the bundled sample (`examples/banking-api`).
+  Tree-sitter 0.27 for Python/JavaScript/TypeScript/Java; entities File, Module, Class, Function, Endpoint,
+  DatabaseModel, Test, Dependency; edges IMPORTS, CONTAINS, CALLS, EXTENDS, IMPLEMENTS, EXPOSES, REFERENCES, TESTS,
+  DEPENDS_ON, each with provenance `static` (from syntax) or `inferred` (heuristic), stored in PostgreSQL (source of
+  truth); semantic code search with fastembed + Qdrant (tenant-filtered); Neo4j projection deferred to Phase 7
+  (enterprise profile).
+- **ADR-0032 Agentic SDLC:** agent engine orchestrates stages with an `sdlc` supervisor and agents Code Intelligence,
+  Architect, Developer, QA, Security, Reviewer, Documentation. Built-in tools call the knowledge engine and sandbox
+  runner with the delegation token. Two human approvals through the existing approval center: the plan
+  (`request_approval` stage `plan`) and the change (PR creation through an MCP tool whose arguments contain the exact
+  patch, so the approval binds the code). PR target: demo code hosting tools on `mcp-demo-server`
+  (`create_pull_request`, external write, idempotent per branch; GitHub MCP is optional). A factual execution report
+  (`GET /executions/{id}/report`: duration, tokens, cost, tool calls, approvals, test/scan results, audit actions) is
+  computed from records, not written by a model.
+
+Permissions (done): `repository:read` (all workspace roles), `repository:manage` and `sandbox:execute` (org admin,
+developer, AI engineer); the control plane's `approval_services` default now includes `agent-engine`.
+
+Contracts:
+- Knowledge engine (`/api/v1/knowledge/repositories…`, edge already routes `/api/v1/knowledge/`):
+  `POST /repositories` (JSON `{workspace_id, name, source: {type: "git", url, ref?} | {type: "sample", name:
+  "banking-api"}}` or multipart archive upload) → 202 with the repository and its version (`pending → processing →
+  ready | failed`); `GET /repositories?workspace_id=`, `GET|DELETE /repositories/{id}`, `POST /repositories/{id}/sync`,
+  `GET /repositories/{id}/tree`, `GET /repositories/{id}/files?path=` (text ≤ 1 MiB + symbols), `GET
+  /repositories/{id}/symbols?kind=&q=`, `GET /repositories/{id}/graph?level=file|symbol&focus=&depth=`, `GET
+  /repositories/{id}/impact?path=|symbol_id=`, `POST /repositories/{id}/search` `{query, top_k}`, `GET
+  /repositories/{id}/summary`, `GET /repositories/{id}/archive?version_id=` (tar.gz of the snapshot, for the sandbox
+  runner, `repository:read`).
+- Sandbox runner (`/api/v1/sandboxes…`, new edge route): `POST /sandboxes` `{workspace_id, repository_id, version_id?,
+  execution_id?, ttl_seconds?}` (idempotent per execution; fetches the archive with the caller's credential; `git init`
+  + base commit inside) — `sandbox:execute`; `GET /sandboxes?workspace_id=&execution_id=`, `GET /sandboxes/{id}`,
+  `GET /sandboxes/{id}/tree`, `GET /sandboxes/{id}/files?path=`, `GET /sandboxes/{id}/diff`, `GET /sandboxes/{id}/runs`
+  — `repository:read`; `PUT /sandboxes/{id}/files` `{path, content}`, `POST /sandboxes/{id}/patch` `{patch}`, `POST
+  /sandboxes/{id}/runs` `{command: tests|security_scan|diff|commit, message?}` → run record with exit code, duration,
+  truncated output, and parsed results (pytest JUnit → cases; Bandit JSON → findings), `DELETE /sandboxes/{id}` —
+  `sandbox:execute`.
+- Sample repository `examples/banking-api` (Django 5.2 LTS, DRF, pytest-django, SQLite, synthetic data): accounts,
+  transactions with a daily limit; DEMO-001 asks agents to add a secure "update daily transaction limit" endpoint.
+  `requirements.txt` pins Django==5.2.20, djangorestframework==3.18.3, pytest==9.2.0, pytest-django==4.14.0,
+  bandit==1.9.4 (the sandbox image installs exactly these).
+
+Work split: knowledge engine code intelligence (subagent), sandbox runner + image + proxy (subagent), sample repository
+(subagent), agent engine SDLC + demo code hosting + integration + Compose/CI (main thread), dashboard (subagent, after
+the APIs).
+
+Progress (2026-12-06):
+- [x] Foundations: Tree-sitter deps and `services/sandbox-runner` member locked; every Dockerfile copies the new
+      manifest; permissions `repository:read|manage`, `sandbox:execute`; `approval_services` includes `agent-engine`
+      (control plane 216 tests).
+- [x] Demo code hosting on `mcp-demo-server`: `create_pull_request` (external write, one PR per branch),
+      `list_pull_requests`, `get_pull_request` (demo 4 tests; hub tests updated to 10 demo tools).
+- [x] Agent engine: execution `context.repository_id` (migration 0003, inherited by children, checked at submit),
+      `CodeClient`/`SandboxClient`, 13 tools in `code_tools.py` (repo_summary, repo_tree, read_file, search_code,
+      code_impact, sandbox_read_file/write_file/apply_patch/run_tests/security_scan/diff/commit, request_approval
+      through the approval center with the same wait/resume path), SDLC agent set (`POST /defaults?set=sdlc`, the lead
+      gets `desk/create_pull_request` when enabled), `GET /executions/{id}/report`; `test_sdlc.py` proves the full
+      flow incl. a worker crash right after the PR (still exactly one PR) and a rejected PR (none); 55 tests (87%).
+- [x] Sample repository `examples/banking-api` (subagent): Django 5.2.20 + DRF, ownership via `X-Customer-Id`, daily
+      limit rule with row locks, audit model, `seed_demo`, requirement doc `docs/requirements/daily-limit-update.md`;
+      51 tests, Bandit clean; `examples/banking-api/ruff.toml` declares its first-party packages. Bandit note: use
+      `-x ./tests/*,*/tests/*` to exclude nested test folders.
+- [~] Sandbox runner and knowledge engine code intelligence (subagents): both stopped on an API rate limit and were
+      resumed with SendMessage; their partial code was scanned (labels/isolation as briefed, no unexpected hosts).
+- [x] Integration groundwork: Compose `sandbox-image` (build-only), `docker-proxy` (tecnativa/docker-socket-proxy:3.4,
+      CONTAINERS/EXEC/IMAGES/POST only, internal `sandbox-control` network), `sandbox-migrate`, `sandbox-runner` (8308);
+      `.env.example`, provisioning `nexus_sandbox`, control plane token, agent engine `NEXUS_AGENTS_SANDBOX_URL`, edge
+      `/api/v1/sandboxes`, Makefile, CI (tests with real Docker, images sandbox-runner and sandbox-python), Dependabot,
+      pre-commit; integrations e2e spec updated to 10 demo tools.
+- [x] ADR-0032 (Agentic SDLC). ADR-0030/0031 after the subagents report.
+- [x] Sandbox runner (subagent): 111 tests (93%) on real Docker incl. the real sample (51 passed, 0 Bandit findings);
+      exec-based helper (archive API cannot write to tmpfs under a read-only root); proxy pinned to v0.5.0 with
+      CONTAINERS/EXEC/POST/PING only; command timeout 540 s (proxy inactivity limit).
+- [x] Knowledge engine code intelligence (subagent): 134 tests + 2 opt-in (92%); summary edge counts are split by
+      provenance (`{static, inferred}`); worker memory 1536m and clone limit 200 MiB; edge route for 50 MiB uploads.
+- [x] Agent engine: full diff through `GET /sandboxes/{id}/diff` (run stdout is truncated), sandbox creation waits on
+      `409 sandbox_creating`; 56 tests.
+- [x] Dashboard (subagent): repositories (Monaco bundled locally, React Flow graph), SDLC workspace, run dialog with
+      repository; 169 Vitest tests; fixes found live: summary edge counts and stale repository list in the run dialog.
+      Playwright: 6 specs pass including `repositories`. README screenshots 21–23.
+- [x] ADRs 0030–0032; ARCHITECTURE, data model, API conventions, identity and access, event catalog, README,
+      CHANGELOG, ROADMAP verification.
+- [!] Live DEMO-001 with a real model: two attempts failed on memory (20 GB model + 12 GB Docker VM + Unity 7.7 GB >
+      32 GB; swap full, provider timeouts at 60 s, circuit opened). The user chose to defer it. Retry when memory allows
+      (close other apps, model at 16K context, provider `timeout_seconds` 300) with
+      `/private/.../scratchpad/demo001.py`-style setup: users lead + reviewer, LM Studio provider with tools, policy KB,
+      sample repository, demo PR tool enabled, `set=sdlc`.
+- [ ] PR, CI, merge, Phase 6 report.
+
+## Phase 5 — MCP integration hub and approvals (Done, 2026-12-06)
 
 Design (to be recorded in ADRs 0026–0029):
 
@@ -300,7 +403,8 @@ signed-in user with the same email; `invite_only` registration accepts a valid i
       resumed (attempt 2) → sent once → COMPLETED; README screenshots 18–20 (`capture(…, { live: true })` for pages
       with an open SSE stream).
 - [x] README, CHANGELOG, ROADMAP verification.
-- [ ] PR, CI, merge, Phase 5 report.
+- [x] PR #7: CI green except the known dependency-review 403 (a Trivy secret-scan false positive on the literal
+      service-account actor pair was fixed with a constant); merged as `dbe30a7`.
 
 ### Dashboard
 Integrations (servers, credential write-only, discovery, health, tools with risk/enable/approval policy), Approval center

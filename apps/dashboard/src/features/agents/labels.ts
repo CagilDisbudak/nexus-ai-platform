@@ -6,12 +6,21 @@ import type {
   ToolName,
 } from "@/lib/api/agents";
 
+export type ToolGroup = "general" | "code" | "sandbox";
+
 export interface ToolOption {
   value: ToolName;
   label: string;
   description: string;
   sideEffect: boolean;
+  group: ToolGroup;
 }
+
+export const TOOL_GROUP_LABELS: Record<ToolGroup, string> = {
+  general: "General",
+  code: "Code intelligence (needs a repository)",
+  sandbox: "Sandbox (needs a repository)",
+};
 
 /** The engine's built-in tools (services/agent-engine tool catalog). */
 export const TOOLS: ToolOption[] = [
@@ -20,30 +29,126 @@ export const TOOLS: ToolOption[] = [
     label: "Knowledge search",
     description: "Search the workspace's knowledge bases for cited passages.",
     sideEffect: false,
+    group: "general",
   },
   {
     value: "delegate_to_agent",
     label: "Delegate to agent",
     description: "Hand a sub-task to one of the configured sub-agents.",
     sideEffect: false,
+    group: "general",
   },
   {
     value: "recall_memory",
     label: "Recall memory",
     description: "Look up approved long-term memories.",
     sideEffect: false,
+    group: "general",
   },
   {
     value: "propose_memory",
     label: "Propose memory",
     description: "Suggest a memory; a person approves it before it is used.",
     sideEffect: true,
+    group: "general",
   },
   {
     value: "create_report",
     label: "Create report",
     description: "Save a Markdown report as an execution artifact.",
     sideEffect: true,
+    group: "general",
+  },
+  {
+    value: "request_approval",
+    label: "Request approval",
+    description: "Ask a person to approve a plan or change; the run waits for the decision.",
+    sideEffect: true,
+    group: "general",
+  },
+  {
+    value: "repo_summary",
+    label: "Repository summary",
+    description: "Languages, modules, endpoints, models, tests, and dependencies.",
+    sideEffect: false,
+    group: "code",
+  },
+  {
+    value: "repo_tree",
+    label: "Repository tree",
+    description: "List the files of the analyzed snapshot.",
+    sideEffect: false,
+    group: "code",
+  },
+  {
+    value: "read_file",
+    label: "Read file",
+    description: "Read a file of the analyzed snapshot with its symbols.",
+    sideEffect: false,
+    group: "code",
+  },
+  {
+    value: "search_code",
+    label: "Search code",
+    description: "Semantic code search over symbols and small files.",
+    sideEffect: false,
+    group: "code",
+  },
+  {
+    value: "code_impact",
+    label: "Code impact",
+    description: "Static and inferred dependents, affected tests and endpoints.",
+    sideEffect: false,
+    group: "code",
+  },
+  {
+    value: "sandbox_read_file",
+    label: "Sandbox: read file",
+    description: "Read a file from the execution's isolated sandbox.",
+    sideEffect: false,
+    group: "sandbox",
+  },
+  {
+    value: "sandbox_write_file",
+    label: "Sandbox: write file",
+    description: "Write a complete file in the sandbox.",
+    sideEffect: true,
+    group: "sandbox",
+  },
+  {
+    value: "sandbox_apply_patch",
+    label: "Sandbox: apply patch",
+    description: "Apply a unified diff in the sandbox.",
+    sideEffect: true,
+    group: "sandbox",
+  },
+  {
+    value: "sandbox_run_tests",
+    label: "Sandbox: run tests",
+    description: "Run the test suite (pytest) without network access.",
+    sideEffect: false,
+    group: "sandbox",
+  },
+  {
+    value: "sandbox_security_scan",
+    label: "Sandbox: security scan",
+    description: "Scan the code with Bandit.",
+    sideEffect: false,
+    group: "sandbox",
+  },
+  {
+    value: "sandbox_diff",
+    label: "Sandbox: diff",
+    description: "Show the changes against the analyzed snapshot.",
+    sideEffect: false,
+    group: "sandbox",
+  },
+  {
+    value: "sandbox_commit",
+    label: "Sandbox: commit",
+    description: "Commit the changes locally in the sandbox (never pushed).",
+    sideEffect: true,
+    group: "sandbox",
   },
 ];
 

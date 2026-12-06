@@ -13,7 +13,13 @@ from typing import Any
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nexus_knowledge.models import Document, DocumentVersion, KnowledgeBase, OutboxEvent
+from nexus_knowledge.models import (
+    Document,
+    DocumentVersion,
+    KnowledgeBase,
+    OutboxEvent,
+    Repository,
+)
 from nexus_knowledge.state import KnowledgeState
 from nexus_service.authz import AuthContext, extract_credential
 from nexus_service.errors import ProblemError, not_found, permission_denied
@@ -22,6 +28,8 @@ from nexus_service.outbox import enqueue_audit_event
 READ = "knowledge:read"
 MANAGE = "knowledge:manage"
 QUERY = "knowledge:query"
+READ_REPOSITORY = "repository:read"
+MANAGE_REPOSITORY = "repository:manage"
 
 
 def get_state(request: Request) -> KnowledgeState:
@@ -108,6 +116,21 @@ async def version_for(
         raise not_found("Version not found.")
     document, auth = await document_for(request, session, version.document_id, permission)
     return version, document, auth
+
+
+async def repository_for(
+    request: Request, session: AsyncSession, repository_id: uuid.UUID, permission: str
+) -> tuple[Repository, AuthContext]:
+    repository = await session.get(Repository, repository_id)
+    if repository is None or repository.deleted_at is not None:
+        raise not_found("Repository not found.")
+    auth = await authorize(
+        request,
+        permission,
+        workspace_id=repository.workspace_id,
+        organization_id=repository.organization_id,
+    )
+    return repository, auth
 
 
 def credential_headers(request: Request) -> dict[str, str]:

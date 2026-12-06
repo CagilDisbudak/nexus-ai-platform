@@ -28,7 +28,7 @@ async def test_registration_discovery_and_review(env: Env, tenant: Tenant) -> No
     assert server["server_info"]["name"] == "nexusai-service-desk"
     assert server["resources_count"] == 1
     assert server["prompts_count"] == 1
-    assert server["tools"] == {"total": 7, "enabled": 0, "pending_review": 7}
+    assert server["tools"] == {"total": 10, "enabled": 0, "pending_review": 10}
     tools = await tools_of(env, tenant)
     assert {name: t["suggested_risk"] for name, t in tools.items()} == {
         "search_tickets": "read_only",
@@ -38,6 +38,9 @@ async def test_registration_discovery_and_review(env: Env, tenant: Tenant) -> No
         "update_status": "internal_write",
         "notify_customer": "external_write",
         "delete_ticket": "destructive",
+        "create_pull_request": "external_write",
+        "list_pull_requests": "read_only",
+        "get_pull_request": "read_only",
     }
     assert all(not t["enabled"] and t["review_state"] == "new" for t in tools.values())
     assert tools["notify_customer"]["requires_approval"] is True

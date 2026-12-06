@@ -637,6 +637,82 @@ erDiagram
 - **Agent engine changes (migration 0002):** `tool_invocations.approval_id` and the `waiting_approval` status (partial
   index for the approval poller), `executions.approval_wait_started_at` (the wait is credited to the deadline).
 
+## Phase 6 schema (code intelligence in `nexus_knowledge`, sandboxes in `nexus_sandbox`, implemented)
+
+```mermaid
+erDiagram
+    code_repositories ||--o{ code_repository_versions : versions
+    code_repository_versions ||--o{ code_files : contains
+    code_files ||--o{ code_symbols : defines
+    code_repository_versions ||--o{ code_edges : relates
+    code_repository_versions ||--o{ code_dependencies : declares
+    sandboxes ||--o{ sandbox_runs : runs
+    sandboxes ||--o{ file_changes : records
+    code_repositories {
+        uuid id PK
+        string name "unique per workspace among active"
+        string source_type "git | archive | sample"
+        uuid latest_version_id "any status"
+        uuid current_version_id "newest ready"
+    }
+    code_repository_versions {
+        uuid id PK
+        int number
+        string status "pending | processing | ready | failed"
+        string snapshot_key "object storage"
+        string content_hash
+        uuid deduplicated_from_id
+        jsonb stats
+    }
+    code_files {
+        uuid id PK
+        string path
+        string language
+        text content "served by /files and search snippets"
+    }
+    code_symbols {
+        uuid id PK
+        string kind "module | class | function | method | endpoint | model | test"
+        string qualified_name
+        int start_line
+        int end_line
+    }
+    code_edges {
+        uuid id PK
+        string kind "IMPORTS | CONTAINS | CALLS | EXTENDS | IMPLEMENTS | EXPOSES | REFERENCES | TESTS | DEPENDS_ON"
+        string provenance "static | inferred"
+        float confidence
+    }
+    sandboxes {
+        uuid id PK
+        uuid repository_id
+        uuid version_id
+        uuid execution_id "one live sandbox per execution"
+        string status "creating | ready | failed | destroyed | expired"
+        string container_id
+        string base_commit
+        timestamptz expires_at
+    }
+    sandbox_runs {
+        uuid id PK
+        string command "tests | security_scan | diff | commit"
+        int exit_code
+        int duration_ms
+        jsonb results "parsed JUnit cases or Bandit findings"
+    }
+    file_changes {
+        uuid id PK
+        string path
+        int size
+        string sha256 "no contents"
+    }
+```
+
+- **Agent engine (migration 0003):** `executions.context` (JSONB, for example `repository_id`), inherited by
+  sub-agents.
+- **Retention:** repository versions stay until the repository is deleted (then vectors, objects, and rows are purged);
+  sandbox containers are ephemeral (TTL, reaper), their run and file-change records are kept.
+
 ## Planned entities by owner
 
 | Owner (database) | Entities | Phase |

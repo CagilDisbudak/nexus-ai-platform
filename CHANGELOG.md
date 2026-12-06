@@ -52,6 +52,29 @@ All notable changes to this project are documented here. The format follows
   scans, end-to-end tests, dependency review, and filesystem scanning (actions pinned to commit SHAs);
   Dependabot configuration; pre-commit hooks.
 
+### Added — Phase 6 (code intelligence and Agentic SDLC)
+- Code intelligence in the knowledge engine: repositories from the bundled sample, Git https URLs (SSRF-checked shallow
+  clones without hooks), or archives; deterministic snapshots; Tree-sitter analysis of Python, JavaScript,
+  TypeScript, and Java into files, symbols (modules, classes, functions, endpoints, models, tests), dependencies, and
+  edges marked `static` or `inferred`; graph, impact, semantic search, summary, and archive APIs (ADR-0031).
+- `services/sandbox-runner` (`nexus_sandbox`): ephemeral sandboxes from repository snapshots in hardened containers
+  (uid 10001, read-only root, tmpfs, no network, no capabilities, limits, no host mounts) started through a restricted
+  Docker proxy; allowlisted `tests`, `security_scan`, `diff`, and `commit` commands with parsed JUnit and Bandit
+  results; path-safe file writes and patches; a label-scoped reaper (ADR-0030).
+- Agentic SDLC: Code Intelligence, Architect, Developer, QA, Security, Reviewer, and Documentation agents led by an
+  `sdlc` agent (`POST /defaults?set=sdlc`); 13 code, sandbox, and stage-approval tools; execution context
+  (`repository_id`); plan approval through the approval center; demo code hosting tools on the demo MCP server with
+  one pull request per branch; a factual execution report (ADR-0032).
+- Sample repository `examples/banking-api` (Django 5.2 LTS, DRF, synthetic data, 51 tests) with the requirement for the
+  DEMO-001 change.
+- Dashboard: Repositories (connect, files with a locally bundled Monaco viewer, React Flow code graph, impact, search,
+  summary, versions), the SDLC workspace on executions (stages, sandbox files, diff, tests, security, plan, report,
+  artifacts), SDLC agent installation, and repository selection when running agents.
+- Permissions `repository:read`, `repository:manage`, and `sandbox:execute`; the agent engine may request approvals.
+- Compose services `sandbox-image`, `docker-proxy` (internal network), `sandbox-migrate`, and `sandbox-runner` (8308);
+  edge routes for sandboxes and repository uploads; CI tests with real Docker sandboxes and image builds.
+- ADRs 0030–0032; OpenAPI schema `docs/api/openapi/sandbox-runner.json`.
+
 ### Added — Phase 5 (MCP integration hub and approvals)
 - `services/mcp-hub` (FastAPI, MCP Python SDK 2.3) owning `nexus_integrations`: MCP servers over Streamable HTTP or
   operator-approved stdio commands, write-only encrypted credentials, SSRF checks before every connection, tool
@@ -203,6 +226,8 @@ All notable changes to this project are documented here. The format follows
   - README screenshots for the new pages, including a real LM Studio answer.
 
 ### Changed
+- The LLM gateway's and MCP hub's SSRF guards check loopback before reserved ranges, so IPv6 `::1` is accepted when
+  loopback is explicitly allowed.
 - Agent executions clear their previous pause or failure code when they run again.
 - `nexus_service.AuthContext` carries the delegation's acting service and the subject type (user or service account).
 - Agent and skill definitions are owned by the agent engine instead of the control plane (ADR-0022).
