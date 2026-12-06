@@ -19,12 +19,18 @@ from tests.helpers import default_workspace
 pytestmark = pytest.mark.django_db
 
 SERVICE_TOKEN = "gateway-" + "t" * 40
+AGENT_TOKEN = "agents-" + "a" * 40
 
 
 @pytest.fixture(autouse=True)
 def _service_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
     config = get_settings().model_copy(
-        update={"internal_service_tokens": {"llm-gateway": _secret(SERVICE_TOKEN)}}
+        update={
+            "internal_service_tokens": {
+                "llm-gateway": _secret(SERVICE_TOKEN),
+                "agent-engine": _secret(AGENT_TOKEN),
+            }
+        }
     )
     monkeypatch.setattr("nexus_control.internal.authentication.get_settings", lambda: config)
 
@@ -162,6 +168,203 @@ class TestAuthorize:
         assert set(body["permissions"]) == {"model:invoke", "organization:read", "role:read"}
 
 
+@pytest.fixture
+def agent_service() -> APIClient:
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {AGENT_TOKEN}")
+    return client
+
+
+def delegate(client: APIClient, **body: Any) -> Any:
+    payload = {"ttl_seconds": 600, "reference": "execution-1", **body}
+    return client.post("/internal/v1/delegations", payload, format="json")
+
+
+class TestDelegation:
+    def _developer(self, make_user: Any, make_org: Any, add_member: Any) -> tuple[Any, Any, Any]:
+        admin, developer = make_user(), make_user(email="dev@example.com")
+        organization = make_org(admin)
+        workspace = default_workspace(organization)
+        add_member(organization, developer, admin=admin, roles=[("developer", workspace)])
+        return organization, workspace, developer
+
+    def test_issue_and_use_a_scoped_delegation(
+        self,
+        service: APIClient,
+        agent_service: APIClient,
+        login: Any,
+        make_user: Any,
+        make_org: Any,
+        add_member: Any,
+    ) -> None:
+        organization, workspace, developer = self._developer(make_user, make_org, add_member)
+        session = login(developer)
+        issued = delegate(
+            agent_service,
+            token=session.access,
+            workspace_id=str(workspace.pk),
+            scopes=["model:invoke", "knowledge:query"],
+        )
+        assert issued.status_code == 201, issued.content
+        token = issued.json()["token"]
+        assert issued.json()["scopes"] == ["knowledge:query", "model:invoke"]
+        # Any service can use it like an access token, but only within the delegated scope and workspace.
+        body = authorize(service, token=token, workspace_id=str(workspace.pk)).json()
+        assert body["permissions"] == ["knowledge:query", "model:invoke"]
+        assert body["principal"]["email"] == "dev@example.com"
+        assert body["principal"]["delegation"]["service"] == "agent-engine"
+        assert body["principal"]["delegation"]["reference"] == "execution-1"
+        implicit = authorize(service, token=token).json()
+        assert implicit["workspace"]["id"] == str(workspace.pk)
+        other = Workspace.objects.create(organization=organization, name="Other", slug="other")
+        assert authorize(service, token=token, workspace_id=str(other.pk)).status_code == 404
+        # It is never an access token: user-facing APIs reject it.
+        api = APIClient()
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        assert api.get("/api/v1/users/me").status_code == 401
+        event = AuditEvent.objects.get(action="delegation.issued")
+        assert event.metadata["scopes"] == ["knowledge:query", "model:invoke"]
+        assert event.actor_label == "dev@example.com"
+
+    def test_revoking_the_session_or_role_ends_the_delegation(
+        self,
+        service: APIClient,
+        agent_service: APIClient,
+        login: Any,
+        make_user: Any,
+        make_org: Any,
+        add_member: Any,
+    ) -> None:
+        _organization, workspace, developer = self._developer(make_user, make_org, add_member)
+        session = login(developer)
+        token = delegate(
+            agent_service,
+            token=session.access,
+            workspace_id=str(workspace.pk),
+            scopes=["model:invoke"],
+        ).json()["token"]
+        from nexus_control.iam.models import RoleAssignment
+
+        RoleAssignment.objects.filter(user=developer).delete()
+        reduced = authorize(service, token=token, workspace_id=str(workspace.pk))
+        assert reduced.status_code == 404 or reduced.json()["permissions"] == []
+        session.client.post("/api/v1/auth/logout", {}, format="json")
+        revoked = authorize(service, token=token, workspace_id=str(workspace.pk))
+        assert revoked.status_code == 401
+        assert revoked.json()["code"] == "session_revoked"
+
+    def test_refusals(
+        self,
+        service: APIClient,
+        agent_service: APIClient,
+        login: Any,
+        make_user: Any,
+        make_org: Any,
+        add_member: Any,
+    ) -> None:
+        _organization, workspace, developer = self._developer(make_user, make_org, add_member)
+        access = login(developer).access
+        # Only configured services may delegate.
+        refused = delegate(
+            service, token=access, workspace_id=str(workspace.pk), scopes=["model:invoke"]
+        )
+        assert refused.status_code == 403
+        assert refused.json()["code"] == "delegation_not_allowed"
+        # The caller must hold every scope it delegates.
+        escalated = delegate(
+            agent_service,
+            token=access,
+            workspace_id=str(workspace.pk),
+            scopes=["model:configure", "nope:x"],
+        )
+        assert escalated.status_code == 403
+        assert escalated.json()["code"] == "scope_not_held"
+        assert "model:configure" in escalated.json()["detail"]
+        # A delegation cannot be exchanged for another one.
+        token = delegate(
+            agent_service, token=access, workspace_id=str(workspace.pk), scopes=["model:invoke"]
+        ).json()["token"]
+        again = delegate(
+            agent_service, token=token, workspace_id=str(workspace.pk), scopes=["model:invoke"]
+        )
+        assert again.json()["code"] == "redelegation_not_allowed"
+        # Outsiders cannot delegate into a workspace they cannot see.
+        outsider = login(make_user()).access
+        assert (
+            delegate(
+                agent_service,
+                token=outsider,
+                workspace_id=str(workspace.pk),
+                scopes=["model:invoke"],
+            ).status_code
+            == 404
+        )
+
+    def test_api_key_delegations_follow_the_key(
+        self,
+        service: APIClient,
+        agent_service: APIClient,
+        login: Any,
+        make_user: Any,
+        make_org: Any,
+    ) -> None:
+        admin = make_user()
+        organization = make_org(admin)
+        workspace = default_workspace(organization)
+        admin_session = login(admin)
+        created = admin_session.client.post(
+            f"/api/v1/organizations/{organization.pk}/api-keys",
+            {
+                "name": "bot",
+                "scopes": ["agent:execute", "model:invoke"],
+                "workspace_id": str(workspace.pk),
+            },
+            format="json",
+        ).json()
+        token = delegate(
+            agent_service,
+            token=created["token"],
+            workspace_id=str(workspace.pk),
+            scopes=["model:invoke"],
+        ).json()["token"]
+        body = authorize(service, token=token, workspace_id=str(workspace.pk)).json()
+        assert body["principal"]["type"] == "api_key"
+        assert body["permissions"] == ["model:invoke"]
+        admin_session.client.delete(
+            f"/api/v1/organizations/{organization.pk}/api-keys/{created['api_key']['id']}"
+        )
+        assert authorize(service, token=token, workspace_id=str(workspace.pk)).status_code == 401
+
+    def test_expired_delegations_are_rejected(
+        self,
+        service: APIClient,
+        agent_service: APIClient,
+        login: Any,
+        make_user: Any,
+        make_org: Any,
+        add_member: Any,
+    ) -> None:
+        from datetime import datetime, timedelta
+
+        from nexus_control.accounts import delegation as delegation_module
+
+        class _TwoHoursAgo(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> Any:
+                return datetime.now(tz) - timedelta(hours=2)
+
+        _organization, workspace, developer = self._developer(make_user, make_org, add_member)
+        access = login(developer).access
+        with pytest.MonkeyPatch.context() as clock:
+            clock.setattr(delegation_module, "datetime", _TwoHoursAgo)
+            token = delegate(
+                agent_service, token=access, workspace_id=str(workspace.pk), scopes=["model:invoke"]
+            ).json()["token"]
+        expired = authorize(service, token=token, workspace_id=str(workspace.pk))
+        assert expired.status_code == 401
+        assert expired.json()["code"] == "delegation_expired"
+
+
 class TestCatalog:
     def test_model_permissions_and_roles(self) -> None:
         assert PERMISSIONS_BY_CODE["model:invoke"].scope_level == "workspace"
@@ -170,6 +373,24 @@ class TestCatalog:
         assert "model:configure" in ROLES_BY_KEY["ai_engineer"].permissions
         assert (
             ROLES_BY_KEY["viewer"].permissions & {"model:invoke", "model:configure", "usage:read"}
+            == set()
+        )
+
+    def test_agent_permissions_and_roles(self) -> None:
+        for code in (
+            "agent:read",
+            "agent:configure",
+            "agent:execute",
+            "memory:read",
+            "memory:manage",
+        ):
+            assert PERMISSIONS_BY_CODE[code].scope_level == "workspace"
+        assert {"agent:read", "agent:configure", "agent:execute", "memory:manage"} <= ROLES_BY_KEY[
+            "ai_engineer"
+        ].permissions
+        assert "agent:configure" not in ROLES_BY_KEY["developer"].permissions
+        assert (
+            ROLES_BY_KEY["viewer"].permissions & {"agent:execute", "agent:configure", "memory:read"}
             == set()
         )
 

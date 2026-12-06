@@ -60,6 +60,49 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: "w/:workspaceSlug/agents",
+                lazy: async () => ({
+                  Component: (await import("@/features/agents/agents-page")).AgentsPage,
+                }),
+              },
+              {
+                path: "w/:workspaceSlug/agents/:agentId",
+                lazy: async () => ({
+                  Component: (await import("@/features/agents/agent-detail-page")).AgentDetailPage,
+                }),
+              },
+              {
+                path: "w/:workspaceSlug/executions",
+                lazy: async () => ({
+                  Component: (await import("@/features/agents/executions-page")).ExecutionsPage,
+                }),
+              },
+              {
+                path: "w/:workspaceSlug/executions/:executionId",
+                lazy: async () => ({
+                  Component: (await import("@/features/agents/execution-detail-page"))
+                    .ExecutionDetailPage,
+                }),
+              },
+              {
+                path: "w/:workspaceSlug/skills",
+                lazy: async () => ({
+                  Component: (await import("@/features/agents/skills-page")).SkillsPage,
+                }),
+              },
+              {
+                path: "w/:workspaceSlug/skills/:skillId",
+                lazy: async () => ({
+                  Component: (await import("@/features/agents/skill-detail-page")).SkillDetailPage,
+                }),
+              },
+              {
+                path: "w/:workspaceSlug/memory",
+                lazy: async () => ({
+                  Component: (await import("@/features/agents/memory-page")).MemoryPage,
+                }),
+              },
+              {
                 path: "model-providers",
                 lazy: async () => ({
                   Component: (await import("@/features/models/model-providers-page"))
