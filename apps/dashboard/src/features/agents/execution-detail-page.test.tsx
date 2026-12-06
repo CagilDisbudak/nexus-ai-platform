@@ -244,4 +244,118 @@ describe("ExecutionDetailPage", () => {
     expect(await screen.findByRole("button", { name: /pause/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /cancel/i })).toBeInTheDocument();
   });
+
+  it("links the pending approvals while waiting and hides the waiting code as an error", async () => {
+    const APPROVAL = "0193b7c2-0000-7000-8000-0000000000f9";
+    const CHILD_APPROVAL = "0193b7c2-0000-7000-8000-0000000000f8";
+    renderPage({
+      details: () =>
+        detail("WAITING_FOR_APPROVAL", {
+          error_code: "approval_required",
+          error_message: "Waiting for an approval to call desk/notify_customer.",
+          tool_invocations: [
+            {
+              id: "0193b7c2-0000-7000-8000-0000000000f1",
+              execution_id: ID,
+              call_key: "c1",
+              tool: "mcp__desk__notify_customer",
+              arguments: { ticket_id: "SD-1001" },
+              side_effect: true,
+              status: "waiting_approval",
+              result: null,
+              error: null,
+              approval_id: APPROVAL,
+              started_at: "2026-12-06T10:00:05Z",
+              completed_at: null,
+            },
+          ],
+        }),
+      streams: [
+        () =>
+          sse([
+            event("800-1", "created", { agent: "supervisor", version: 1, task: "Refunds?" }),
+            event("800-2", "approval_requested", {
+              call: "c1",
+              tool: "desk/notify_customer",
+              risk_category: "external_write",
+              approval_id: APPROVAL,
+              action_hash: "ab".repeat(32),
+              expires_at: "2026-12-07T10:00:00Z",
+            }),
+            event(
+              "800-3",
+              "approval_requested",
+              { call: "c9", tool: "desk/delete_ticket", approval_id: CHILD_APPROVAL },
+              CHILD,
+            ),
+            event("800-4", "status", {
+              from: "RUNNING",
+              to: "WAITING_FOR_APPROVAL",
+              code: "approval_required",
+              message: "Waiting for an approval to call desk/notify_customer.",
+            }),
+          ]),
+      ],
+    });
+
+    const banner = await screen.findByTestId("waiting-for-approval");
+    expect(banner).toHaveTextContent("Waiting for approval");
+    await waitFor(() => expect(within(banner).getAllByRole("link")).toHaveLength(2));
+    expect(within(banner).getAllByRole("link")[0]).toHaveAttribute(
+      "href",
+      `/o/acme/approvals/${APPROVAL}`,
+    );
+    expect(within(banner).getByRole("link", { name: /desk\/delete_ticket/ })).toHaveAttribute(
+      "href",
+      `/o/acme/approvals/${CHILD_APPROVAL}`,
+    );
+    expect(screen.queryByTestId("execution-error")).not.toBeInTheDocument();
+
+    const timeline = screen.getByRole("region", { name: "Execution timeline" });
+    await waitFor(() => expect(within(timeline).getAllByTestId("timeline-event")).toHaveLength(4));
+    expect(within(timeline).getAllByText(/Approval requested to call/)).toHaveLength(2);
+    expect(screen.getByText("waiting approval")).toBeInTheDocument();
+    // Waiting executions can be cancelled but not paused.
+    expect(screen.getByRole("button", { name: /cancel/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /pause/i })).not.toBeInTheDocument();
+  });
+
+  it("explains resume_required and resumes the execution", async () => {
+    let status: ExecutionStatus = "PAUSED";
+    const { calls } = renderPage({
+      details: () =>
+        status === "PAUSED"
+          ? detail("PAUSED", {
+              error_code: "resume_required",
+              error_message: "The approval was decided after the execution's delegation expired.",
+            })
+          : detail("QUEUED"),
+      streams: [
+        () =>
+          sse([
+            event("900-1", "approval_decided", {
+              approvals: ["0193b7c2-0000-7000-8000-0000000000f9"],
+            }),
+            'event: end\ndata: {"status": "PAUSED"}\n\n',
+          ]),
+      ],
+      onPost: (url) => {
+        status = "QUEUED";
+        return url.endsWith("/resume")
+          ? jsonResponse(detail("QUEUED"))
+          : problemResponse(409, { code: "invalid_transition", detail: "Not now." });
+      },
+    });
+
+    const notice = await screen.findByTestId("resume-required");
+    expect(notice).toHaveTextContent("Resume to continue");
+    expect(screen.queryByTestId("execution-error")).not.toBeInTheDocument();
+    const timeline = screen.getByRole("region", { name: "Execution timeline" });
+    expect(
+      await within(timeline).findByText("Approval decided — the run continues"),
+    ).toBeInTheDocument();
+    expect(notice).toHaveTextContent("Resume continues from the last checkpoint");
+    await userEvent.setup().click(screen.getByRole("button", { name: /resume/i }));
+    await waitFor(() => expect(calls).toContain(`POST /api/v1/agents/executions/${ID}/resume`));
+  });
 });

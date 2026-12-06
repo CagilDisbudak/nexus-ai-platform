@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   LogOutIcon,
+  MailPlusIcon,
   MoreHorizontalIcon,
   PlusIcon,
   SearchIcon,
@@ -10,7 +11,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { PageHeader } from "@/components/common/page-header";
@@ -35,6 +36,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { InvitationsPanel } from "@/features/invitations/invitations-panel";
+import { InviteMemberDialog } from "@/features/invitations/invite-member-dialog";
 import { AddMemberDialog } from "@/features/members/add-member-dialog";
 import { AddRoleDialog } from "@/features/members/add-role-dialog";
 import { useOrg } from "@/features/organizations/org-context";
@@ -43,7 +46,7 @@ import { isApiError } from "@/lib/api/errors";
 import type { Member, MemberRoleAssignment } from "@/lib/api/types";
 import { useAuthStore } from "@/lib/auth/store";
 import { toastError, toastSuccess } from "@/lib/toast";
-import { formatRelative } from "@/lib/utils";
+import { cn, formatRelative } from "@/lib/utils";
 
 const PAGE_SIZE = 25;
 
@@ -74,6 +77,8 @@ export function MembersPage() {
   const [page, setPage] = useState({ search: "", offset: 0 });
   const offset = page.search === search ? page.offset : 0;
   const [adding, setAdding] = useState(false);
+  const [inviting, setInviting] = useState(false);
+  const [params, setParams] = useSearchParams();
   const [grantingFor, setGrantingFor] = useState<Member | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
   const [revoking, setRevoking] = useState<{
@@ -81,6 +86,7 @@ export function MembersPage() {
     assignment: MemberRoleAssignment;
   } | null>(null);
   const canManage = can("member:manage");
+  const tab = canManage && params.get("tab") === "invitations" ? "invitations" : "members";
 
   const members = useQuery({
     queryKey: queryKeys.members(organization.id, search, offset),
@@ -130,168 +136,222 @@ export function MembersPage() {
         description={`People in ${organization.name} and the roles that define what they can do.`}
         actions={
           canManage && (
-            <Button onClick={() => setAdding(true)} disabled={!roles.data}>
-              <PlusIcon /> Add member
-            </Button>
+            <>
+              <Button variant="outline" onClick={() => setInviting(true)} disabled={!roles.data}>
+                <MailPlusIcon /> Invite member
+              </Button>
+              <Button onClick={() => setAdding(true)} disabled={!roles.data}>
+                <PlusIcon /> Add member
+              </Button>
+            </>
           )
         }
       />
-      <div className="relative max-w-sm">
-        <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          aria-label="Search members"
-          placeholder="Search by name or email"
-          className="pl-8"
-          value={searchInput}
-          onChange={(event) => setSearchInput(event.target.value)}
+      {canManage && (
+        <div
+          role="tablist"
+          aria-label="Member views"
+          className="inline-flex rounded-md border p-0.5"
+        >
+          {(
+            [
+              { value: "members", label: "Members" },
+              { value: "invitations", label: "Invitations" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.value}
+              onClick={() =>
+                setParams(item.value === "invitations" ? { tab: "invitations" } : {}, {
+                  replace: true,
+                })
+              }
+              className={cn(
+                "rounded-[5px] px-3 py-1 text-sm transition-colors",
+                tab === item.value
+                  ? "bg-secondary font-medium text-secondary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === "invitations" ? (
+        <InvitationsPanel
+          organizationId={organization.id}
+          roles={assignable}
+          workspaces={workspaces}
         />
-      </div>
-      <Card className="overflow-hidden">
-        {members.isPending ? (
-          <TableSkeleton rows={6} columns={4} />
-        ) : members.isError ? (
-          <ErrorState
-            error={members.error}
-            onRetry={() => void members.refetch()}
-            className="m-4"
-          />
-        ) : members.data.results.length === 0 ? (
-          <EmptyState
-            icon={UsersIcon}
-            title={search ? "No members match your search" : "No members"}
-            className="m-4 border-0"
-          />
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>Member</TableHead>
-                <TableHead>Roles</TableHead>
-                <TableHead>Joined</TableHead>
-                <TableHead className="w-12">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {members.data.results.map((member) => {
-                const isSelf = member.user.id === currentUser?.id;
-                return (
-                  <TableRow key={member.id}>
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <Avatar name={member.user.display_name || member.user.email} />
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">
-                            {member.user.display_name}
-                            {isSelf && (
-                              <span className="ml-1.5 text-xs text-muted-foreground">(you)</span>
-                            )}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {member.user.email}
-                          </p>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1.5">
-                        {member.role_assignments.length === 0 && (
-                          <span className="text-xs text-muted-foreground">
-                            Baseline access only
-                          </span>
-                        )}
-                        {member.role_assignments.map((assignment) => (
-                          <Badge
-                            key={assignment.id}
-                            variant={assignment.role === "org_admin" ? "default" : "outline"}
-                          >
-                            {assignment.role_name}
-                            <span className="font-normal text-muted-foreground">
-                              · {assignment.workspace ? assignment.workspace.name : "organization"}
-                            </span>
-                            {canManage && (
-                              <button
-                                type="button"
-                                aria-label={`Remove ${assignment.role_name} from ${member.user.email}`}
-                                className="ml-0.5 rounded-sm opacity-60 hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                onClick={() => setRevoking({ member, assignment })}
-                              >
-                                <XIcon />
-                              </button>
-                            )}
-                          </Badge>
-                        ))}
-                      </div>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {formatRelative(member.joined_at)}
-                    </TableCell>
-                    <TableCell>
-                      {(canManage || isSelf) && (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Actions for ${member.user.email}`}
-                            >
-                              <MoreHorizontalIcon />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            {canManage && (
-                              <DropdownMenuItem
-                                onSelect={() => setGrantingFor(member)}
-                                disabled={!roles.data}
-                              >
-                                <ShieldPlusIcon /> Grant role
-                              </DropdownMenuItem>
-                            )}
-                            {canManage && <DropdownMenuSeparator />}
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onSelect={() => setRemoving(member)}
-                            >
-                              {isSelf ? <LogOutIcon /> : <UserMinusIcon />}
-                              {isSelf ? "Leave organization" : "Remove from organization"}
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        )}
-        {total > PAGE_SIZE && (
-          <div className="flex items-center justify-between border-t px-4 py-2.5 text-xs text-muted-foreground">
-            <span>
-              {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} of {total}
-            </span>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={offset === 0}
-                onClick={() => setPage({ search, offset: Math.max(0, offset - PAGE_SIZE) })}
-              >
-                Previous
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={offset + PAGE_SIZE >= total}
-                onClick={() => setPage({ search, offset: offset + PAGE_SIZE })}
-              >
-                Next
-              </Button>
-            </div>
+      ) : (
+        <>
+          <div className="relative max-w-sm">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              aria-label="Search members"
+              placeholder="Search by name or email"
+              className="pl-8"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+            />
           </div>
-        )}
-      </Card>
+          <Card className="overflow-hidden">
+            {members.isPending ? (
+              <TableSkeleton rows={6} columns={4} />
+            ) : members.isError ? (
+              <ErrorState
+                error={members.error}
+                onRetry={() => void members.refetch()}
+                className="m-4"
+              />
+            ) : members.data.results.length === 0 ? (
+              <EmptyState
+                icon={UsersIcon}
+                title={search ? "No members match your search" : "No members"}
+                className="m-4 border-0"
+              />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead>Member</TableHead>
+                    <TableHead>Roles</TableHead>
+                    <TableHead>Joined</TableHead>
+                    <TableHead className="w-12">
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {members.data.results.map((member) => {
+                    const isSelf = member.user.id === currentUser?.id;
+                    return (
+                      <TableRow key={member.id}>
+                        <TableCell>
+                          <div className="flex items-center gap-3">
+                            <Avatar name={member.user.display_name || member.user.email} />
+                            <div className="min-w-0">
+                              <p className="truncate font-medium">
+                                {member.user.display_name}
+                                {isSelf && (
+                                  <span className="ml-1.5 text-xs text-muted-foreground">
+                                    (you)
+                                  </span>
+                                )}
+                              </p>
+                              <p className="truncate text-xs text-muted-foreground">
+                                {member.user.email}
+                              </p>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1.5">
+                            {member.role_assignments.length === 0 && (
+                              <span className="text-xs text-muted-foreground">
+                                Baseline access only
+                              </span>
+                            )}
+                            {member.role_assignments.map((assignment) => (
+                              <Badge
+                                key={assignment.id}
+                                variant={assignment.role === "org_admin" ? "default" : "outline"}
+                              >
+                                {assignment.role_name}
+                                <span className="font-normal text-muted-foreground">
+                                  ·{" "}
+                                  {assignment.workspace
+                                    ? assignment.workspace.name
+                                    : "organization"}
+                                </span>
+                                {canManage && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${assignment.role_name} from ${member.user.email}`}
+                                    className="ml-0.5 rounded-sm opacity-60 hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    onClick={() => setRevoking({ member, assignment })}
+                                  >
+                                    <XIcon />
+                                  </button>
+                                )}
+                              </Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-muted-foreground">
+                          {formatRelative(member.joined_at)}
+                        </TableCell>
+                        <TableCell>
+                          {(canManage || isSelf) && (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Actions for ${member.user.email}`}
+                                >
+                                  <MoreHorizontalIcon />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                {canManage && (
+                                  <DropdownMenuItem
+                                    onSelect={() => setGrantingFor(member)}
+                                    disabled={!roles.data}
+                                  >
+                                    <ShieldPlusIcon /> Grant role
+                                  </DropdownMenuItem>
+                                )}
+                                {canManage && <DropdownMenuSeparator />}
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onSelect={() => setRemoving(member)}
+                                >
+                                  {isSelf ? <LogOutIcon /> : <UserMinusIcon />}
+                                  {isSelf ? "Leave organization" : "Remove from organization"}
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            )}
+            {total > PAGE_SIZE && (
+              <div className="flex items-center justify-between border-t px-4 py-2.5 text-xs text-muted-foreground">
+                <span>
+                  {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} of {total}
+                </span>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={offset === 0}
+                    onClick={() => setPage({ search, offset: Math.max(0, offset - PAGE_SIZE) })}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={offset + PAGE_SIZE >= total}
+                    onClick={() => setPage({ search, offset: offset + PAGE_SIZE })}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Card>
+        </>
+      )}
 
       {adding && (
         <AddMemberDialog
@@ -302,6 +362,13 @@ export function MembersPage() {
           workspaces={workspaces}
         />
       )}
+      <InviteMemberDialog
+        open={inviting}
+        onOpenChange={setInviting}
+        organizationId={organization.id}
+        roles={assignable}
+        workspaces={workspaces}
+      />
       {grantingFor && (
         <AddRoleDialog
           member={grantingFor}

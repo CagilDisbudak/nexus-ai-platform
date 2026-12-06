@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 import uuid
@@ -17,7 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_agents import lifecycle
 from nexus_agents.api.deps import EXECUTE, READ, audit, authorize, get_session, get_state, owned
-from nexus_agents.executions import cancel, requeue, submit
+from nexus_agents.clients import UpstreamError
+from nexus_agents.executions import cancel, pending_approvals, requeue, submit
 from nexus_agents.models import (
     Agent,
     AgentVersion,
@@ -334,6 +336,7 @@ async def control(
                 409, "invalid_transition", f"The execution is already {execution.status}."
             )
         await cancel(session, execution)
+        to_cancel = await pending_approvals(session, execution.root_execution_id)
     elif command == "pause":
         if execution.status not in {"QUEUED", "RUNNING", "WAITING_FOR_TOOL", "RETRYING"}:
             raise ProblemError(
@@ -366,6 +369,13 @@ async def control(
         resource_id=execution.id,
     )
     await session.commit()
+    if command == "cancel":
+        # Best effort: pending approvals of a cancelled execution are withdrawn from the approval center.
+        for approval_id in to_cancel:
+            with contextlib.suppress(UpstreamError):
+                await get_state(request).rt.control_plane.cancel_approval(
+                    approval_id, "The execution was cancelled."
+                )
     if command in {"resume", "retry"}:
         await _enqueue(request, execution.id)
     await session.refresh(execution)

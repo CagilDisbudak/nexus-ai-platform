@@ -106,6 +106,12 @@ class Settings(BaseSettings):
         default_factory=lambda: ["agent-engine"]
     )
     delegation_max_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    # Services allowed to create and consume approval requests on behalf of a caller (ADR-0027).
+    approval_services: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["mcp-hub"])
+    # Services allowed to read approval requests and cancel pending ones.
+    approval_readers: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["mcp-hub", "agent-engine"]
+    )
 
     @field_validator(
         "allowed_hosts",
@@ -113,6 +119,8 @@ class Settings(BaseSettings):
         "cors_allowed_origins",
         "jwt_previous_public_key_files",
         "delegation_services",
+        "approval_services",
+        "approval_readers",
         mode="before",
     )
     @classmethod

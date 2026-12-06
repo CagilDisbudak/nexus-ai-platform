@@ -27,9 +27,10 @@ from nexus_agents.models import (
     IdempotencyRecord,
     OutboxEvent,
     SkillVersion,
+    ToolInvocation,
 )
 from nexus_agents.runtime import Runtime, emit, lock, transition
-from nexus_agents.tool_catalog import required_permissions
+from nexus_agents.tool_catalog import MCP_PERMISSIONS, required_permissions
 from nexus_common.ids import uuid7
 from nexus_service.authz import AuthContext
 from nexus_service.errors import ProblemError, not_found
@@ -91,7 +92,7 @@ async def tree_permissions(
     max_depth: int,
 ) -> frozenset[str]:
     """Permissions the agent and every sub-agent it may delegate to could need."""
-    needed = set(required_permissions(config.get("tools", [])))
+    needed = set(required_permissions(config.get("tools", []), config.get("mcp_tools", [])))
     if depth < max_depth:
         for key in config.get("sub_agents", []):
             try:
@@ -180,7 +181,7 @@ async def submit(
         credential,
         workspace_id=workspace_id,
         scopes=scopes,
-        ttl_seconds=timeout + _DELEGATION_MARGIN_SECONDS,
+        ttl_seconds=delegation_ttl(rt, timeout, bool(needed & MCP_PERMISSIONS)),
         reference=str(execution_id),
     )
     now = datetime.now(UTC)
@@ -338,7 +339,7 @@ async def cancel(session: AsyncSession, root: Execution) -> None:
         .with_for_update()
     )
     for execution in rows.scalars():
-        if execution.status in {"CREATED", "QUEUED", "PAUSED"}:
+        if execution.status in {"CREATED", "QUEUED", "PAUSED", "WAITING_FOR_APPROVAL"}:
             await transition(
                 session,
                 execution,
@@ -348,13 +349,36 @@ async def cancel(session: AsyncSession, root: Execution) -> None:
             )
 
 
+def delegation_ttl(rt: Runtime, timeout_seconds: int, mcp_tools: bool) -> int:
+    """Long enough for the run (plus an approval wait when MCP tools may need one), within the cap."""
+    wanted = timeout_seconds + _DELEGATION_MARGIN_SECONDS
+    if mcp_tools:
+        wanted += rt.settings.approval_wait_seconds
+    return min(wanted, rt.settings.delegation_max_ttl_seconds)
+
+
+async def pending_approvals(session: AsyncSession, root_id: uuid.UUID) -> list[uuid.UUID]:
+    rows = await session.execute(
+        select(ToolInvocation.approval_id)
+        .join(Execution, Execution.id == ToolInvocation.execution_id)
+        .where(
+            Execution.root_execution_id == root_id,
+            ToolInvocation.status == "waiting_approval",
+            ToolInvocation.approval_id.is_not(None),
+        )
+    )
+    return [approval_id for approval_id in rows.scalars() if approval_id is not None]
+
+
 async def refresh_delegation(rt: Runtime, execution: Execution, credential: str) -> None:
     timeout = max(60, int((execution.deadline_at - datetime.now(UTC)).total_seconds()))
     delegation = await rt.control_plane.delegate(
         credential,
         workspace_id=execution.workspace_id,
         scopes=list(execution.granted_permissions),
-        ttl_seconds=timeout + _DELEGATION_MARGIN_SECONDS,
+        ttl_seconds=delegation_ttl(
+            rt, timeout, bool(set(execution.granted_permissions) & MCP_PERMISSIONS)
+        ),
         reference=str(execution.id),
     )
     execution.delegation_ciphertext = rt.box.encrypt(delegation.token, execution_id=execution.id)

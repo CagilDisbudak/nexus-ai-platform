@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_agents.api.deps import CONFIGURE, READ, audit, authorize, get_session, get_state, owned
+from nexus_agents.clients import UpstreamError
 from nexus_agents.defaults import DEFAULT_AGENTS
 from nexus_agents.models import Agent, AgentVersion, Skill, SkillVersion
 from nexus_agents.schemas import (
@@ -80,9 +81,36 @@ async def _skill_versions(
 
 
 async def _check_config(
-    session: AsyncSession, workspace_id: uuid.UUID, config: AgentConfig
+    request: Request, session: AsyncSession, workspace_id: uuid.UUID, config: AgentConfig
 ) -> None:
     await _skill_versions(session, workspace_id, list(config.skills))
+    if not config.mcp_tools:
+        return
+    try:
+        catalog = await get_state(request).rt.hub.catalog(
+            extract_credential(request), workspace_id=workspace_id
+        )
+    except UpstreamError as exc:
+        if exc.status in {401, 403, 404}:
+            raise ProblemError(
+                403, "permission_denied", "Assigning MCP tools requires integration:read."
+            ) from exc
+        raise ProblemError(
+            503,
+            "mcp_hub_unavailable",
+            "The MCP hub is unavailable, so MCP tools cannot be checked.",
+        ) from exc
+    unknown = sorted(set(config.mcp_tools) - {entry["name"] for entry in catalog})
+    if unknown:
+        raise ProblemError(
+            400,
+            "validation_error",
+            f"These MCP tools are not enabled in this workspace: {', '.join(unknown)}.",
+            errors=[
+                {"field": "config.mcp_tools", "code": "unknown_mcp_tool", "message": name}
+                for name in unknown
+            ],
+        )
 
 
 async def agent_out(session: AsyncSession, agent: Agent) -> AgentOut:
@@ -155,7 +183,7 @@ async def list_agents(
 async def create_agent(request: Request, session: Session, body: AgentCreate) -> AgentOut:
     auth = await authorize(request, CONFIGURE, workspace_id=body.workspace_id)
     organization_id, workspace_id, _ = auth.workspace_scope()
-    await _check_config(session, workspace_id, body.config)
+    await _check_config(request, session, workspace_id, body.config)
     agent = Agent(
         id=uuid7(),
         organization_id=organization_id,
@@ -307,7 +335,7 @@ async def create_version(
 ) -> AgentVersionOut:
     """Publish a new immutable version; it becomes the current version for new executions."""
     agent, auth = await owned(request, session, Agent, agent_id, CONFIGURE)
-    await _check_config(session, agent.workspace_id, body.config)
+    await _check_config(request, session, agent.workspace_id, body.config)
     locked = (
         await session.execute(select(Agent).where(Agent.id == agent.id).with_for_update())
     ).scalar_one()

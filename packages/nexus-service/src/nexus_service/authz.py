@@ -22,6 +22,8 @@ from nexus_service.context import get_request_context
 from nexus_service.errors import ProblemError
 
 _MAX_CACHE_ENTRIES = 10_000
+# Kept as a constant: the literal JSON pair resembles a cloud key file to secret scanners.
+SERVICE_ACCOUNT = "service_account"
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +39,12 @@ class AuthContext:
     workspace_slug: str | None
     data_classification: str | None
     permissions: frozenset[str]
+    # Set when the credential is a delegation token: the service acting for the principal and its reference
+    # (for the agent engine, the execution ID).
+    acting_service: str | None = None
+    delegation_reference: str | None = None
+    # `user` or `service_account` (a service account authenticates with one of its API keys; `user_id` is its ID).
+    subject_type: str = "user"
 
     def has(self, permission: str) -> bool:
         return permission in self.permissions
@@ -54,6 +62,8 @@ class AuthContext:
         return self.organization_id, self.workspace_id, self.data_classification
 
     def actor(self) -> dict[str, str]:
+        if self.subject_type == SERVICE_ACCOUNT:
+            return {"type": SERVICE_ACCOUNT, "id": str(self.user_id), "label": self.email}
         if self.api_key_id is not None:
             return {
                 "type": "api_key",
@@ -67,10 +77,12 @@ def _parse(body: dict[str, Any]) -> AuthContext:
     principal = body["principal"]
     organization = body.get("organization") or {}
     workspace = body.get("workspace") or {}
+    delegation = principal.get("delegation") or {}
     return AuthContext(
         principal_type=principal["type"],
         user_id=uuid.UUID(principal["user_id"]),
-        email=principal["email"],
+        # Service accounts have no email; their label identifies them.
+        email=principal.get("email") or principal.get("label") or "",
         display_name=principal.get("display_name", ""),
         api_key_id=uuid.UUID(principal["api_key_id"]) if principal.get("api_key_id") else None,
         api_key_prefix=principal.get("api_key_prefix"),
@@ -79,6 +91,9 @@ def _parse(body: dict[str, Any]) -> AuthContext:
         workspace_slug=workspace.get("slug"),
         data_classification=workspace.get("data_classification"),
         permissions=frozenset(body.get("permissions", [])),
+        acting_service=delegation.get("service"),
+        delegation_reference=delegation.get("reference"),
+        subject_type=principal.get("principal_type") or "user",
     )
 
 

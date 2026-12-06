@@ -178,6 +178,7 @@ function AgentsList({ workspace, permissions }: AgentsContext) {
         onOpenChange={setCreating}
         workspaceId={workspace.id}
         canReadKnowledge={permissions.has("knowledge:read")}
+        canReadIntegrations={permissions.has("integration:read")}
       />
       {running && (
         <RunAgentDialog

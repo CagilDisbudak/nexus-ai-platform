@@ -4,15 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 from django.core.cache import cache
+from django.utils import timezone
+from pydantic import SecretStr
 from rest_framework.test import APIClient
 
 from nexus_control.accounts.models import User
 from nexus_control.accounts.services import IssuedTokens, start_session
 from nexus_control.audit.actors import Actor
+from nexus_control.config import get_settings
 from nexus_control.iam.services import RoleGrant, create_role_assignment
 from nexus_control.tenancy.models import Organization, OrganizationMembership, Workspace
 from nexus_control.tenancy.services import create_organization
@@ -123,3 +127,47 @@ def add_member(db: None) -> Callable[..., OrganizationMembership]:
         return membership
 
     return _add
+
+
+INTERNAL_SERVICE_TOKENS = {
+    "mcp-hub": "hub-" + "h" * 40,
+    "agent-engine": "agents-" + "a" * 40,
+    "llm-gateway": "gateway-" + "g" * 40,
+}
+
+
+@pytest.fixture
+def internal_clients(monkeypatch: pytest.MonkeyPatch) -> dict[str, APIClient]:
+    """API clients authenticated as platform services (``/internal/v1``), keyed by service name."""
+    config = get_settings().model_copy(
+        update={
+            "internal_service_tokens": {
+                name: SecretStr(token) for name, token in INTERNAL_SERVICE_TOKENS.items()
+            }
+        }
+    )
+    monkeypatch.setattr("nexus_control.internal.authentication.get_settings", lambda: config)
+    clients: dict[str, APIClient] = {}
+    for name, token in INTERNAL_SERVICE_TOKENS.items():
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        clients[name] = client
+    return clients
+
+
+class Clock:
+    """Moves ``django.utils.timezone.now`` forward for expiry tests (JWT validation keeps real time)."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._offset = timedelta()
+        real_now = timezone.now
+        monkeypatch.setattr(timezone, "now", lambda: real_now() + self._offset)
+
+    def advance(self, **delta: float) -> datetime:
+        self._offset += timedelta(**delta)
+        return timezone.now()
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    return Clock(monkeypatch)

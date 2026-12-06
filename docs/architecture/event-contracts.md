@@ -68,6 +68,10 @@ Every event uses this envelope. Payload schemas are versioned per event type.
 | `agent.tool_invoked`, `authorization.denied` | agent-engine | tool invocation | tool, execution, outcome (no raw outputs) | P4 (audit outbox) |
 | `memory.created` / `approved` / `rejected` / `deleted` | agent-engine | memory | kind, scope, source execution | P4 (audit outbox) |
 | `delegation.issued` | control-plane | delegation | acting service, scopes, execution reference, expiry | P4 (audit) |
+| `approval.requested` / `approved` / `rejected` / `changes_requested` / `expired` / `cancelled` / `consumed` | control-plane | approval | tool, risk category, action hash, requester, decider, comment | P5 (audit) / P8 (Kafka) |
+| `integration.server_created` / `server_updated` / `server_deleted` / `tools_discovered` / `tool_updated` | mcp-hub | MCP server or tool | key, transport, added/changed/removed tools, policy before and after | P5 (audit outbox) |
+| `tool.invoked` / `tool.failed` / `tool.denied` / `tool.approval_requested` | mcp-hub | tool invocation | tool, risk category, action hash, approval, execution, acting service, error code (no raw outputs) | P5 (audit outbox) / P8 (Kafka) |
+| `service_account.*`, `invitation.created` / `revoked` / `accepted` | control-plane | service account or invitation | name, roles, key prefix / masked email | P5 (audit) |
 | `workflow.started` / `completed` / `failed` | agent-engine or workflow-bridge | workflow execution | workflow version, status, duration | P8 |
 | `approval.requested` / `granted` / `rejected` | control-plane | approval | action hash, tool, risk level, decided_by | P5 / P8 |
 | `tool.execution.requested` / `completed` | mcp-hub | tool invocation | tool, risk category, outcome, duration (no raw outputs) | P5 / P8 |

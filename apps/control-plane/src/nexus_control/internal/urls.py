@@ -2,10 +2,27 @@
 
 from django.urls import path
 
+from nexus_control.approvals import internal_views as approvals
 from nexus_control.internal import views
 
 urlpatterns = [
     path("authorize", views.AuthorizeView.as_view(), name="internal-authorize"),
     path("audit-events", views.AuditIngestView.as_view(), name="internal-audit-events"),
     path("delegations", views.DelegationView.as_view(), name="internal-delegations"),
+    path("approvals", approvals.ApprovalCreateView.as_view(), name="internal-approvals"),
+    path(
+        "approvals/<uuid:approval_id>",
+        approvals.ApprovalDetailInternalView.as_view(),
+        name="internal-approval",
+    ),
+    path(
+        "approvals/<uuid:approval_id>/consume",
+        approvals.ApprovalConsumeView.as_view(),
+        name="internal-approval-consume",
+    ),
+    path(
+        "approvals/<uuid:approval_id>/cancel",
+        approvals.ApprovalCancelInternalView.as_view(),
+        name="internal-approval-cancel",
+    ),
 ]

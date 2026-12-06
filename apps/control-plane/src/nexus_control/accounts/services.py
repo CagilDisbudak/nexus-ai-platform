@@ -19,9 +19,14 @@ from nexus_control.audit.models import Outcome
 from nexus_control.audit.services import record_event
 from nexus_control.common.context import get_request_context
 from nexus_control.common.crypto import keyed_hash
-from nexus_control.common.exceptions import ConflictError, RegistrationDisabledError
+from nexus_control.common.exceptions import (
+    ConflictError,
+    InvitationRequiredError,
+    RegistrationDisabledError,
+)
 from nexus_control.common.ids import uuid7
 from nexus_control.config import get_settings
+from nexus_control.tenancy import services as tenancy_services
 
 _INVALID_CREDENTIALS = "Invalid email or password."
 
@@ -42,12 +47,26 @@ def _password_errors(password: str, user: User) -> list[str]:
     return []
 
 
-def register_user(*, email: str, password: str, display_name: str) -> User:
+def register_user(
+    *, email: str, password: str, display_name: str, invitation_token: str | None = None
+) -> User:
+    """Create an account; with an invitation token the new account joins the inviting organization.
+
+    ``open`` mode: anyone may register (an invitation is optional and accepted automatically).
+    ``invite_only``: registration requires a valid invitation for the same email (IAM-014, IAM-016).
+    """
     mode = get_settings().registration_mode
-    if mode != "open":
-        # invite_only becomes usable when invitations ship (Phase 5); until then it rejects self-registration.
+    if mode == "disabled":
         raise RegistrationDisabledError()
     normalized = normalize_email(email)
+    invitation = None
+    if invitation_token:
+        invitation = tenancy_services.invitation_by_token(invitation_token)
+        if invitation is None:
+            raise ValidationError({"invitation_token": ["The invitation link is not valid."]})
+        tenancy_services.ensure_invitation_usable(invitation, normalized)
+    elif mode == "invite_only":
+        raise InvitationRequiredError()
     candidate = User(email=normalized, display_name=display_name.strip())
     errors = _password_errors(password, candidate)
     if errors:
@@ -60,7 +79,10 @@ def register_user(*, email: str, password: str, display_name: str) -> User:
                 actor=Actor.for_user(user),
                 resource_type="user",
                 resource_id=user.pk,
+                metadata={"invitation_id": invitation.pk} if invitation else None,
             )
+            if invitation is not None:
+                tenancy_services.accept_invitation(invitation_id=invitation.pk, user=user)
     except IntegrityError as exc:
         raise ConflictError(
             "An account with this email already exists.", code="email_taken"

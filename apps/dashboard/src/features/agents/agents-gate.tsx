@@ -29,7 +29,7 @@ export function AgentsWorkspaceGate({
   /** Path below the workspace used when redirecting to the first accessible workspace. */
   suffix: string;
   title: string;
-  permission: "agent:read" | "memory:read";
+  permission: "agent:read" | "memory:read" | "integration:read";
   deniedDescription: string;
   children: (context: AgentsContext) => React.ReactNode;
 }) {

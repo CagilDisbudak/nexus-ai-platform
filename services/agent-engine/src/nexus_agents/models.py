@@ -188,6 +188,8 @@ class Execution(TimestampMixin, Base):
     cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pause_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When the execution started waiting for a human approval; the wait does not count against its deadline.
+    approval_wait_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     skills: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
@@ -225,7 +227,14 @@ class ToolInvocation(Base):
     """One tool call; `(execution_id, call_key)` is unique so a resumed execution never repeats it."""
 
     __tablename__ = "tool_invocations"
-    __table_args__ = (UniqueConstraint("execution_id", "call_key"),)
+    __table_args__ = (
+        UniqueConstraint("execution_id", "call_key"),
+        Index(
+            "ix_tool_invocations_waiting",
+            "execution_id",
+            postgresql_where=text("status = 'waiting_approval'"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid(primary_key=True, default=uuid7)
     organization_id: Mapped[uuid.UUID] = _uuid()
@@ -235,7 +244,9 @@ class ToolInvocation(Base):
     tool: Mapped[str] = mapped_column(String(64))
     arguments: Mapped[dict[str, Any]] = mapped_column(JSONB)
     side_effect: Mapped[bool] = mapped_column(Boolean)
-    status: Mapped[str] = mapped_column(String(16))  # started | completed | failed | denied
+    # started | completed | failed | denied | waiting_approval
+    status: Mapped[str] = mapped_column(String(16))
+    approval_id: Mapped[uuid.UUID | None] = _uuid(nullable=True)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(String(1000))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
