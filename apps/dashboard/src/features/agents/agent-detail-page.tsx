@@ -266,7 +266,13 @@ function AgentDetail({ workspace, permissions }: AgentsContext) {
       </div>
 
       {running && (
-        <RunAgentDialog open onOpenChange={setRunning} agent={data} workspace={workspace} />
+        <RunAgentDialog
+          open
+          onOpenChange={setRunning}
+          agent={data}
+          workspace={workspace}
+          canReadRepositories={permissions.has("repository:read")}
+        />
       )}
       <AgentVersionDialog
         open={versioning}

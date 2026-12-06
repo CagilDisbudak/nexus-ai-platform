@@ -237,6 +237,20 @@ security result views; PR preparation and approval-gated PR creation; sample Dja
    Docker socket; isolation limits are documented.
 3. Without approval, no push or PR occurs; with approval, exactly one PR is created even under retries.
 
+**Verification (2026-12-06, development machine; GitHub Actions on the Phase 6 pull request):**
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | Partially met | Engine level: `test_agentic_sdlc_end_to_end` runs the real engine through all stages with a scripted model (plan approval, implementation, tests, scan, review, docs, diff, PR approval, report with duration, model calls, tokens, tool calls, approvals, test and scan results, PR, and audit actions). Live infrastructure through the edge: the sample repository indexed in 5 s (33 files, 4 models, 5 endpoints, 34 tests), semantic search found `daily_limit_status`, a real sandbox started through the Docker proxy in 1.1 s, the sample's 51 tests passed inside it, Bandit reported 0 findings, writes and diffs worked, traversal was refused. **Not verified:** the full run with a real local model — two attempts failed because the 20 GB model, the 12 GB Docker VM, and other applications exceeded the machine's 32 GB (swap full, provider timeouts); verification was deferred by the user |
+| 2 | Met | `test_sandboxes.py` inspects real containers: uid/gid 10001, read-only root, `network_mode=none` with no routes, all capabilities dropped, no-new-privileges, no binds, PID and memory limits (400 MB under 256 MB is killed), no Docker socket inside; the runner reaches Docker only through the proxy (41 Docker tests passed through it; images/volumes/info/events refused). Limits and the production boundary are documented in ADR-0030 |
+| 3 | Met | `test_agentic_sdlc_end_to_end`: no PR before the change approval; after approval the worker is killed right after the PR call and resumed — still exactly one PR; `test_rejected_change_opens_no_pull_request`; hub approvals are single-use (Phase 5) and the demo code host is idempotent per branch (`test_demo_code_hosting_is_idempotent_per_branch`) |
+
+Quality gates on 2026-12-06: control plane 216 tests (95%), gateway 72 (82%), knowledge engine 134 + 2 opt-in (92%),
+agent engine 56 (87%), MCP hub 13 (88%), demo MCP server 4 (91%), sandbox runner 111 (93%, real Docker), 169 Vitest
+tests; Playwright `onboarding`, `llm-gateway`, `knowledge`, `agents`, `integrations`, and `repositories` specs pass
+locally; Ruff, mypy (strict, 234 files), Bandit, and the OpenAPI check are clean. Not verified: the real-model DEMO-001
+run (above), live Git clones from public hosts, GitHub pull requests.
+
 ---
 
 ## Phase 7 — Advanced RAG and evaluation

@@ -23,6 +23,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from nexus_agents.clients import ApprovalRequiredError, UpstreamError
+from nexus_agents.code_tools import CODE_HANDLERS
 from nexus_agents.models import Artifact, Execution, MemoryRecord, OutboxEvent, ToolInvocation
 from nexus_agents.runtime import ENGINE_ACTOR, ExecutionStop, Runtime, emit
 from nexus_agents.tool_catalog import TOOLS, McpToolSpec
@@ -72,6 +73,7 @@ class ToolContext:
     run_child: Callable[[uuid.UUID], Awaitable[object]]
     agent_key: str = ""
     mcp_tools: dict[str, McpToolSpec] = field(default_factory=dict)
+    sandbox_id: uuid.UUID | None = None  # the root execution's sandbox, once created
 
 
 def child_execution_id(invocation_id: uuid.UUID) -> uuid.UUID:
@@ -266,6 +268,7 @@ HANDLERS: dict[
     "propose_memory": _propose_memory,
     "create_report": _create_report,
     "delegate_to_agent": _delegate,
+    **CODE_HANDLERS,
 }
 
 

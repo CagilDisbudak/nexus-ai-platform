@@ -134,6 +134,156 @@ TOOLS: dict[str, ToolSpec] = {
     ),
 }
 
+
+def _spec(
+    name: str,
+    description: str,
+    properties: dict[str, Any],
+    required: list[str],
+    permission: str,
+    *,
+    side_effect: bool = False,
+) -> ToolSpec:
+    return ToolSpec(
+        name=name,
+        description=description,
+        parameters={"type": "object", "properties": properties, "required": required},
+        permissions=frozenset({permission}),
+        side_effect=side_effect,
+    )
+
+
+_PATH = {
+    "type": "string",
+    "description": "Path relative to the repository root, for example `accounts/views.py`.",
+}
+
+# Code and sandbox tools (Phase 6, ADR-0032). They work on the repository of the execution's context; sandbox tools
+# share one isolated sandbox per root execution (ADR-0030).
+CODE_TOOLS: dict[str, ToolSpec] = {
+    spec.name: spec
+    for spec in (
+        _spec(
+            "repo_summary",
+            "Summarize the repository: languages, modules, API endpoints, database models, tests, dependencies, "
+            "and the limits of the static analysis.",
+            {},
+            [],
+            "repository:read",
+        ),
+        _spec(
+            "repo_tree",
+            "List the repository's files (optionally under a directory).",
+            {"path_prefix": {"type": "string", "description": "Only files under this directory."}},
+            [],
+            "repository:read",
+        ),
+        _spec(
+            "read_file",
+            "Read a file of the repository (original version).",
+            {"path": _PATH},
+            ["path"],
+            "repository:read",
+        ),
+        _spec(
+            "search_code",
+            "Semantic search over the repository's functions, classes, and files.",
+            {
+                "query": {"type": "string", "description": "What the code should do or contain."},
+                "top_k": {"type": "integer", "minimum": 1, "maximum": 20},
+            },
+            ["query"],
+            "repository:read",
+        ),
+        _spec(
+            "code_impact",
+            "List the files and symbols that depend on a file (static relationships separated from inferred ones).",
+            {"path": _PATH},
+            ["path"],
+            "repository:read",
+        ),
+        _spec(
+            "sandbox_read_file",
+            "Read a file in the sandbox (including your changes).",
+            {"path": _PATH},
+            ["path"],
+            "repository:read",
+        ),
+        _spec(
+            "sandbox_write_file",
+            "Create or replace a file in the isolated sandbox. Nothing leaves the sandbox.",
+            {
+                "path": _PATH,
+                "content": {"type": "string", "description": "The complete new file content."},
+            },
+            ["path", "content"],
+            "sandbox:execute",
+            side_effect=True,
+        ),
+        _spec(
+            "sandbox_apply_patch",
+            "Apply a unified diff (git format) to the sandbox.",
+            {"patch": {"type": "string", "description": "Unified diff."}},
+            ["patch"],
+            "sandbox:execute",
+            side_effect=True,
+        ),
+        _spec(
+            "sandbox_run_tests",
+            "Run the test suite in the sandbox and return the results.",
+            {},
+            [],
+            "sandbox:execute",
+        ),
+        _spec(
+            "sandbox_security_scan",
+            "Run the Bandit security scanner in the sandbox and return the findings.",
+            {},
+            [],
+            "sandbox:execute",
+        ),
+        _spec(
+            "sandbox_diff",
+            "Show all changes made in the sandbox as a unified diff.",
+            {},
+            [],
+            "sandbox:execute",
+        ),
+        _spec(
+            "sandbox_commit",
+            "Commit the sandbox changes locally (never pushed).",
+            {"message": {"type": "string", "description": "One-line commit message."}},
+            ["message"],
+            "sandbox:execute",
+            side_effect=True,
+        ),
+        _spec(
+            "request_approval",
+            "Ask a person to approve a stage before continuing (for example the implementation plan). The run "
+            "waits for the decision; the result says whether it was approved and includes the approver's comment.",
+            {
+                "stage": {
+                    "type": "string",
+                    "enum": ["plan", "change"],
+                    "description": "What is being approved.",
+                },
+                "summary": {
+                    "type": "string",
+                    "description": "What the approver decides on, in a few sentences.",
+                },
+                "details": {
+                    "type": "string",
+                    "description": "The plan or change in full (Markdown).",
+                },
+            },
+            ["stage", "summary"],
+            "tool:execute_write",
+            side_effect=True,
+        ),
+    )
+}
+TOOLS.update(CODE_TOOLS)
+
 # Every execution calls models through the LLM gateway.
 BASE_PERMISSIONS = frozenset({"model:invoke"})
 

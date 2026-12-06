@@ -9,6 +9,7 @@ members = [
   "services/agent-engine",
   "services/mcp-demo-server",
   "services/mcp-hub",
+  "services/sandbox-runner",
   "packages/nexus-common",
   "packages/nexus-service",
   "packages/nexus-testing",
@@ -65,7 +66,7 @@ ignore = [
 "services/*/src/*/api/*.py" = ["ARG001"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["nexus_control", "nexus_gateway", "nexus_knowledge", "nexus_agents", "nexus_hub", "nexus_mcp_demo", "nexus_common", "nexus_service", "nexus_testing"]
+known-first-party = ["nexus_control", "nexus_gateway", "nexus_knowledge", "nexus_agents", "nexus_hub", "nexus_mcp_demo", "nexus_sandbox", "nexus_common", "nexus_service", "nexus_testing"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
@@ -85,6 +86,7 @@ mypy_path = [
   "services/agent-engine/src",
   "services/mcp-demo-server/src",
   "services/mcp-hub/src",
+  "services/sandbox-runner/src",
   "packages/nexus-common/src",
   "packages/nexus-service/src",
   "packages/nexus-testing/src",

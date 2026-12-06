@@ -1,0 +1,5 @@
+# The sample is a standalone Django project: reuse the repository's Ruff settings with its own first-party packages.
+extend = "../../pyproject.toml"
+
+[lint.isort]
+known-first-party = ["accounts", "bankapi", "tests"]

@@ -16,6 +16,7 @@ from qdrant_client import models as qm
 
 _TENANT_FIELDS = ("organization_id", "workspace_id")
 _KEYWORD_FIELDS = ("knowledge_base_id", "document_id", "version_id")
+CODE_KEYWORD_FIELDS = ("repository_id", "version_id", "file_id", "kind")
 
 
 class VectorIndexError(RuntimeError):
@@ -49,6 +50,15 @@ class VectorPoint:
 
 
 @dataclass(frozen=True, slots=True)
+class ScopedPoint:
+    """A point with free-form payload; the index adds the tenant fields itself (they cannot be overridden)."""
+
+    point_id: uuid.UUID
+    vector: list[float]
+    payload: dict[str, str | int]
+
+
+@dataclass(frozen=True, slots=True)
 class VectorHit:
     chunk_id: uuid.UUID
     score: float
@@ -67,7 +77,9 @@ class VectorIndex:
                 f"Qdrant {operation} failed: {type(exc).__name__}: {exc}"
             ) from exc
 
-    def ensure_collection(self, name: str, dimension: int) -> None:
+    def ensure_collection(
+        self, name: str, dimension: int, keyword_fields: tuple[str, ...] = _KEYWORD_FIELDS
+    ) -> None:
         if name in self._ready:
             return
         if not self._call("collection check", self._client.collection_exists, collection_name=name):
@@ -90,7 +102,7 @@ class VectorIndex:
                         type=qm.KeywordIndexType.KEYWORD, is_tenant=field == "organization_id"
                     ),
                 )
-            for field in _KEYWORD_FIELDS:
+            for field in keyword_fields:
                 self._call(
                     "payload index",
                     self._client.create_payload_index,
@@ -130,6 +142,64 @@ class VectorIndex:
                 for point in points
             ],
         )
+
+    def upsert_scoped(self, name: str, scope: TenantScope, points: list[ScopedPoint]) -> None:
+        if not points:
+            return
+        tenant = {
+            "organization_id": str(scope.organization_id),
+            "workspace_id": str(scope.workspace_id),
+        }
+        self._call(
+            "upsert",
+            self._client.upsert,
+            collection_name=name,
+            wait=True,
+            points=[
+                qm.PointStruct(
+                    id=str(point.point_id), vector=point.vector, payload={**point.payload, **tenant}
+                )
+                for point in points
+            ],
+        )
+
+    def search_scoped(
+        self,
+        name: str,
+        scope: TenantScope,
+        *,
+        vector: list[float],
+        match: dict[str, str],
+        limit: int,
+        score_threshold: float | None = None,
+    ) -> list[VectorHit]:
+        """Search within the tenant scope plus exact payload matches (for example repository and version)."""
+        if not self._call("collection check", self._client.collection_exists, collection_name=name):
+            return []
+        conditions: list[qm.Condition] = [*scope.must()]
+        conditions += [
+            qm.FieldCondition(key=key, match=qm.MatchValue(value=value))
+            for key, value in match.items()
+            if key not in _TENANT_FIELDS
+        ]
+        response = self._call(
+            "search",
+            self._client.query_points,
+            collection_name=name,
+            query=vector,
+            query_filter=qm.Filter(must=conditions),
+            limit=limit,
+            score_threshold=score_threshold,
+            with_payload=False,
+        )
+        return [
+            VectorHit(chunk_id=uuid.UUID(str(point.id)), score=float(point.score))
+            for point in response.points
+        ]
+
+    def delete_where(self, name: str, scope: TenantScope, field: str, value: uuid.UUID) -> None:
+        """Delete the tenant's points whose payload `field` equals `value`."""
+        self._delete(name, scope, field, value)
 
     def _delete(self, name: str, scope: TenantScope, field: str, value: uuid.UUID) -> None:
         if not self._call("collection check", self._client.collection_exists, collection_name=name):

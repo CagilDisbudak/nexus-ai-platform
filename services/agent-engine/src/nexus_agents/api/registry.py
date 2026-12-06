@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import func, select
@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_agents.api.deps import CONFIGURE, READ, audit, authorize, get_session, get_state, owned
 from nexus_agents.clients import UpstreamError
-from nexus_agents.defaults import DEFAULT_AGENTS
+from nexus_agents.defaults import DEFAULT_SETS, SDLC_PULL_REQUEST_TOOL
 from nexus_agents.models import Agent, AgentVersion, Skill, SkillVersion
 from nexus_agents.schemas import (
     AgentConfig,
@@ -218,9 +218,16 @@ async def create_agent(request: Request, session: Session, body: AgentCreate) ->
 
 @router.post("/defaults", response_model=list[AgentOut])
 async def install_defaults(
-    request: Request, session: Session, workspace_id: Annotated[uuid.UUID, Query()]
+    request: Request,
+    session: Session,
+    workspace_id: Annotated[uuid.UUID, Query()],
+    agent_set: Annotated[Literal["core", "sdlc"], Query(alias="set")] = "core",
 ) -> list[AgentOut]:
-    """Install the default agents that are missing (Research, Supervisor); existing keys are left alone."""
+    """Install the missing agents of a default set; existing keys are left alone.
+
+    `core`: Research and Supervisor. `sdlc`: Code Intelligence, Architect, Developer, QA, Security, Reviewer,
+    Documentation, and the Agentic SDLC lead, which also gets the demo pull request tool when it is enabled.
+    """
     auth = await authorize(request, CONFIGURE, workspace_id=workspace_id)
     organization_id, _, _ = auth.workspace_scope()
     existing = set(
@@ -232,8 +239,23 @@ async def install_defaults(
             )
         ).scalars()
     )
+    templates = [dict(t) for t in DEFAULT_SETS[agent_set]]
+    if agent_set == "sdlc":
+        try:
+            catalog = await get_state(request).rt.hub.catalog(
+                extract_credential(request), workspace_id=workspace_id
+            )
+        except UpstreamError:
+            catalog = []
+        if any(entry["name"] == SDLC_PULL_REQUEST_TOOL for entry in catalog):
+            for template in templates:
+                if template["key"] == "sdlc":
+                    template["config"] = {
+                        **template["config"],
+                        "mcp_tools": [SDLC_PULL_REQUEST_TOOL],
+                    }
     installed: list[Agent] = []
-    for template in DEFAULT_AGENTS:
+    for template in templates:
         if template["key"] in existing:
             continue
         agent = Agent(

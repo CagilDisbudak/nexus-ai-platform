@@ -36,6 +36,9 @@ def _address_allowed(
     allow_private: bool,
     allow_loopback: bool,
 ) -> bool:
+    # Loopback first: IPv6 ::1 is also inside a reserved range and would otherwise be refused even when allowed.
+    if address.is_loopback:
+        return allow_loopback
     if (
         address.is_link_local
         or address.is_unspecified
@@ -43,8 +46,6 @@ def _address_allowed(
         or address.is_reserved
     ):
         return False
-    if address.is_loopback:
-        return allow_loopback
     if address.is_private:
         return allow_private
     return True

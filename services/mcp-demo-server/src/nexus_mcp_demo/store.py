@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 import threading
 import uuid
@@ -37,6 +38,20 @@ CREATE TABLE IF NOT EXISTS notifications (
     customer TEXT NOT NULL,
     message TEXT NOT NULL,
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pull_requests (
+    partition TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    repository TEXT NOT NULL,
+    base TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    patch TEXT NOT NULL,
+    patch_sha256 TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (partition, number),
+    UNIQUE (partition, repository, branch)
 );
 CREATE TABLE IF NOT EXISTS partitions (partition TEXT PRIMARY KEY);
 """
@@ -250,3 +265,84 @@ class Store:
             status=row["status"],
             created_at=row["created_at"],
         )
+
+    # --- demo code hosting ------------------------------------------------------------------------------------
+
+    def create_pull_request(
+        self,
+        partition: str,
+        repository: str,
+        base: str,
+        branch: str,
+        title: str,
+        body: str,
+        patch: str,
+    ) -> tuple[dict[str, Any], bool]:
+        """Open a pull request; one per (repository, branch), so a repeated request returns the existing one."""
+        digest = hashlib.sha256(patch.encode()).hexdigest()
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM pull_requests WHERE partition = ? AND repository = ? AND branch = ?",
+                (partition, repository, branch),
+            ).fetchone()
+            if row is not None:
+                return self._pull(row), False
+            number = self._db.execute(
+                "SELECT COALESCE(MAX(number), 0) + 1 FROM pull_requests WHERE partition = ?",
+                (partition,),
+            ).fetchone()[0]
+            self._db.execute(
+                "INSERT INTO pull_requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (partition, number, repository, base, branch, title, body, patch, digest, _now()),
+            )
+            created = self._db.execute(
+                "SELECT * FROM pull_requests WHERE partition = ? AND number = ?",
+                (partition, number),
+            ).fetchone()
+            return self._pull(created), True
+
+    def pull_requests(self, partition: str, repository: str | None) -> list[dict[str, Any]]:
+        with self._lock:
+            sql = "SELECT * FROM pull_requests WHERE partition = ?"
+            params: list[Any] = [partition]
+            if repository:
+                sql += " AND repository = ?"
+                params.append(repository)
+            return [
+                self._pull(r, with_patch=False)
+                for r in self._db.execute(sql + " ORDER BY number", params)
+            ]
+
+    def pull_request(self, partition: str, number: int) -> dict[str, Any]:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM pull_requests WHERE partition = ? AND number = ?",
+                (partition, number),
+            ).fetchone()
+            if row is None:
+                raise NotFoundError(f"Pull request #{number} does not exist.")
+            return self._pull(row)
+
+    @staticmethod
+    def _pull(row: sqlite3.Row, *, with_patch: bool = True) -> dict[str, Any]:
+        data = {
+            "number": row["number"],
+            "repository": row["repository"],
+            "base": row["base"],
+            "branch": row["branch"],
+            "title": row["title"],
+            "body": row["body"],
+            "patch_sha256": row["patch_sha256"],
+            "files_changed": sorted(
+                {
+                    line[6:].strip()
+                    for line in row["patch"].splitlines()
+                    if line.startswith("+++ b/")
+                }
+            ),
+            "created_at": row["created_at"],
+            "url": f"demo://code-hosting/{row['repository']}/pulls/{row['number']}",
+        }
+        if with_patch:
+            data["patch"] = row["patch"]
+        return data

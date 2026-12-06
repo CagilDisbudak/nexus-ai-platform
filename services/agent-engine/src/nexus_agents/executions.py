@@ -137,6 +137,7 @@ async def submit(
     version_number: int | None,
     idempotency_key: str | None,
     body: dict[str, Any],
+    context: dict[str, Any] | None = None,
 ) -> tuple[Execution, bool]:
     """Create and queue an execution; returns `(execution, created)`."""
     organization_id, workspace_id, _ = auth.workspace_scope()
@@ -204,6 +205,7 @@ async def submit(
         delegation_expires_at=delegation.expires_at,
         granted_permissions=delegation.scopes,
         skills=await skill_snapshot(session, version),
+        context=context or {},
     )
     session.add(execution)
     await session.flush()
@@ -300,6 +302,7 @@ async def create_child(
                 delegation_expires_at=parent.delegation_expires_at,
                 granted_permissions=parent.granted_permissions,
                 skills=await skill_snapshot(session, version),
+                context=dict(parent.context or {}),
             )
             .on_conflict_do_nothing()
         )
