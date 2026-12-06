@@ -52,6 +52,39 @@ All notable changes to this project are documented here. The format follows
   scans, end-to-end tests, dependency review, and filesystem scanning (actions pinned to commit SHAs);
   Dependabot configuration; pre-commit hooks.
 
+### Added — Phase 3 (knowledge engine)
+- `services/knowledge-engine` (FastAPI API, Celery worker, migration job) owning the `nexus_knowledge` database:
+  knowledge bases, documents, versions, chunks, and an audit outbox (ADR-0018).
+- Uploads up to 20 MiB of PDF, DOCX, Markdown, text, HTML, and CSV. The type is detected from the content, and
+  macro-enabled or oversized DOCX packages, encrypted PDFs, and PDFs without text are rejected.
+- Chunking strategies: fixed-size, recursive character, token-based (embedding model tokenizer), and Markdown
+  heading. Every chunk keeps exact offsets, its page, and its section path.
+- Local embeddings with `sentence-transformers/all-MiniLM-L6-v2` on ONNX Runtime (fastembed), baked into the image,
+  with a measured default similarity threshold (ADR-0020). A labeled deterministic embedder serves tests.
+- Qdrant collections per embedding model with mandatory tenant filters, and a PostgreSQL re-check of every hit
+  (ADR-0019).
+- Ingestion on RabbitMQ through Celery:
+  - idempotent jobs, retries with backoff for transient failures, stable error codes for permanent ones;
+  - manual retry, progress stages, a dead-letter queue, and a sweeper for lost jobs.
+- Content hashing and deduplication, document versions (only the current version is cited), soft deletion with
+  background purge of vectors and stored files.
+- Questions answered with citations (document, version, chunk, section, page, passage) in two modes:
+  - generative, through the LLM gateway with the caller's permissions and budgets;
+  - extractive, quoted passages with no model.
+
+  Invented citation markers are removed and reported. Questions without evidence get an explicit
+  insufficient-evidence response (ADR-0021).
+- S3-compatible object storage: SeaweedFS in Compose (authenticated, telemetry off), with any S3 service
+  configurable instead.
+- Control plane permissions `knowledge:read`, `knowledge:manage`, and `knowledge:query`.
+- Dashboard:
+  - Knowledge page with knowledge bases and their chunking and embedding settings.
+  - Knowledge base detail with drag-and-drop uploads, live ingestion progress, versions, retries, and a chunk viewer.
+  - Ask panel with clickable citations and an insufficient-evidence state.
+- Shared `packages/nexus-service` (request context, problem details, control-plane authorization, audit outbox,
+  PATCH rules) used by the gateway and the knowledge engine.
+- ADRs 0018–0021; OpenAPI schema `docs/api/openapi/knowledge-engine.json`.
+
 ### Added — Phase 2 (LLM gateway)
 - `services/llm-gateway`: FastAPI service with SQLAlchemy 2.1 (async, psycopg 3) and Alembic migrations
   shipped in the package, owning the `nexus_gateway` database. It uses the LiteLLM 1.112.2 SDK; the LiteLLM
