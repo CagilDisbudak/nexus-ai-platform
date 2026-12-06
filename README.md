@@ -13,11 +13,12 @@
 
 ---
 
-> **Project status: Phase 5 (MCP hub and approvals) complete; Phase 6 next.** The control plane (identity,
-> tenancy, access control, audit, approvals), the LLM gateway, the knowledge engine (documents and cited answers),
-> the agent engine (multi-agent executions, skills, memory), the MCP integration hub, and the dashboard are
-> implemented and tested. Code intelligence, advanced RAG, and workflows arrive in Phases 6–10 as described in the
-> [roadmap](ROADMAP.md). Nothing in
+> **Project status: Phase 6 (code intelligence and Agentic SDLC) implemented; Phase 7 next.** The control plane
+> (identity, tenancy, access control, audit, approvals), the LLM gateway, the knowledge engine (documents, cited
+> answers, code intelligence), the agent engine (multi-agent executions, skills, memory, the Agentic SDLC agents), the
+> MCP integration hub, the sandbox runner, and the dashboard are implemented and tested. The end-to-end Agentic SDLC
+> run with a real local model has not been verified yet (see [ROADMAP.md](ROADMAP.md), Phase 6). Advanced RAG and
+> workflows arrive in Phases 7–10. Nothing in
 > this README describes functionality that does not exist yet unless it is explicitly marked as planned.
 
 <p align="center">
@@ -56,6 +57,9 @@ giving up control. NexusAI is designed around that constraint:
 | MCP tools | Register MCP servers over Streamable HTTP (or operator-approved stdio commands), with write-only encrypted credentials and SSRF checks; tools are discovered, reviewed, and enabled one by one, and disabled again if the server changes them. A credential-free demo MCP server is included |
 | Approvals | External writes, privileged, and destructive tools need a human approval of the exact action (hash-bound, single use, separation of duties, immutable history). Agents wait without holding a worker and resume after the decision |
 | Service accounts and invitations | Non-human principals with their own roles and API keys; invitation links that do not reveal whether an email is registered |
+| Code intelligence | Connect a repository (sample, Git https URL, or archive); Tree-sitter analysis of Python, JavaScript, TypeScript, and Java into a code graph whose relationships are marked static or inferred; endpoints, models, tests, dependencies; interactive graph, impact analysis, semantic code search, summaries with documented limitations |
+| Sandboxes | Agent code changes, tests, and Bandit scans run in hardened, network-less, non-root containers started through a restricted Docker proxy; one sandbox per execution, with recorded runs and diffs |
+| Agentic SDLC | Code Intelligence, Architect, Developer, QA, Security, Reviewer, and Documentation agents led by an SDLC agent; plan and change approvals in the approval center; exactly one pull request on the demo code host even under retries; a factual execution report |
 | Skills | `SKILL.md` packages with validation, warnings for suspicious instructions, immutable semantic versions, and a bundled catalog; scripts are stored for review and never executed |
 | Tenant-safe retrieval | Every vector query carries the organization and workspace filter in Qdrant, and every hit is re-checked in PostgreSQL; cross-tenant tests prove isolation |
 | Authentication | Registration and login (Argon2id), RS256 access tokens bound to server-side sessions, rotating refresh tokens with reuse detection, logout, session management, password change that revokes other sessions, JWKS endpoint, rate limiting |
@@ -64,7 +68,7 @@ giving up control. NexusAI is designed around that constraint:
 | API keys | Personal keys with scopes limited to the owner's permissions, optional workspace binding, expiry, revocation; secrets stored as keyed hashes |
 | Audit | Append-only audit trail (API, ORM guard, PostgreSQL trigger), keyed integrity hashes, redaction, retention purge, filtered queries |
 | Platform | Structured JSON logs with correlation IDs, RFC 9457 problem details, OpenAPI schema, health probes, hardened containers, CI with security scanning |
-| Dashboard | Sign-in, onboarding, organization and workspace switching, members and roles, workspaces, API keys, audit log, sessions and security settings; model providers and models, a streaming Playground, LLM usage and budgets; knowledge bases with uploads, ingestion progress, versions, chunks, and an Ask panel with clickable citations; agents, executions with a live timeline and controls, skills, and memory review; MCP integrations and tool review, the approval center, service accounts, and invitations |
+| Dashboard | Sign-in, onboarding, organization and workspace switching, members and roles, workspaces, API keys, audit log, sessions and security settings; model providers and models, a streaming Playground, LLM usage and budgets; knowledge bases with uploads, ingestion progress, versions, chunks, and an Ask panel with clickable citations; agents, executions with a live timeline and controls, skills, and memory review; MCP integrations and tool review, the approval center, service accounts, and invitations; repositories with a Monaco code viewer, code graph, impact, search, and summary; the SDLC workspace (stages, sandbox files, diff, tests, security findings, plan, report) |
 
 ### Screenshots
 
@@ -75,38 +79,43 @@ LM Studio).
 
 <table>
   <tr>
+    <td width="50%"><img src="docs/assets/screenshots/21-repository-files.png" alt="Repository file tree with a read-only code viewer and analysis counts" /><br /><sub>Repositories analyzed with Tree-sitter: files, symbols, and relationships</sub></td>
+    <td width="50%"><img src="docs/assets/screenshots/22-code-graph.png" alt="Interactive file-level code graph with static and inferred relationships" /><br /><sub>Code graph: static (verified) and inferred relationships kept apart</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/23-repository-summary.png" alt="Repository summary with languages, endpoints, models, dependencies, and documented analysis limitations" /><br /><sub>Repository summary computed from the analysis, with its documented limitations</sub></td>
     <td width="50%"><img src="docs/assets/screenshots/20-agent-waiting-for-approval.png" alt="An agent execution waiting for a human approval before notifying a customer, with its live timeline and tool calls" /><br /><sub>An agent waits for a human approval before an external write, without holding a worker</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/assets/screenshots/19-approval.png" alt="Approval request with the exact arguments, the action hash, and separation of duties" /><br /><sub>Approval center: the exact action and its hash; the requester cannot approve</sub></td>
-  </tr>
-  <tr>
     <td width="50%"><img src="docs/assets/screenshots/18-mcp-server.png" alt="MCP server with discovered tools, risk categories, untrusted descriptions, and review state" /><br /><sub>MCP servers: tools stay disabled until a person reviews their risk category</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/assets/screenshots/14-agent-execution.png" alt="A Supervisor agent execution that delegated to two Research agents, with the answer, live timeline, usage, sub-agents, and the saved report" /><br /><sub>A multi-agent execution: Supervisor → two Research agents → saved report, with a live timeline</sub></td>
-  </tr>
-  <tr>
     <td width="50%"><img src="docs/assets/screenshots/15-agents.png" alt="Agents page with the default Research and Supervisor agents, their tools, and run buttons" /><br /><sub>Versioned agents with their tools and sub-agents</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/assets/screenshots/16-skills.png" alt="Installed skills with versions, requested tools, and security classification" /><br /><sub>Skills: versioned instruction packages that can ask for tools but never grant them</sub></td>
-  </tr>
-  <tr>
     <td width="50%"><img src="docs/assets/screenshots/17-memory.png" alt="Memory page with a review queue for agent proposals and approved memories" /><br /><sub>Long-term memory: agents propose, people approve</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/assets/screenshots/13-knowledge-answer.png" alt="Question answered from a knowledge base by a local model, with clickable citations to the exact passages" /><br /><sub>Answers from your documents, with citations to the exact passages</sub></td>
-  </tr>
-  <tr>
     <td width="50%"><img src="docs/assets/screenshots/12-knowledge-base.png" alt="Knowledge base with ready documents, embedding model, chunking settings, and upload area" /><br /><sub>Knowledge base: uploads, ingestion status, embedding and chunking settings</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/assets/screenshots/10-playground.png" alt="Playground streaming a real answer from a local LM Studio model with token usage, a labeled cost estimate, and latency" /><br /><sub>Playground: a real local model, with tokens, labeled cost estimate, and latency</sub></td>
-  </tr>
-  <tr>
     <td width="50%"><img src="docs/assets/screenshots/09-model-providers.png" alt="Model providers and models with circuit state, data classification, capabilities, and pricing" /><br /><sub>Model providers and models with circuit state and data classification</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/assets/screenshots/11-llm-usage.png" alt="LLM usage with provider cost and local estimates reported separately, and budgets" /><br /><sub>LLM usage and budgets; provider charges and local estimates kept apart</sub></td>
-  </tr>
-  <tr>
     <td width="50%"><img src="docs/assets/screenshots/07-audit-log.png" alt="Append-only audit log with filters" /><br /><sub>Append-only audit log with filters</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/assets/screenshots/03-team-members.png" alt="Team members with organization- and workspace-scoped roles" /><br /><sub>Team members with organization- and workspace-scoped roles</sub></td>
-  </tr>
-  <tr>
     <td width="50%"><img src="docs/assets/screenshots/06-api-keys.png" alt="Scoped personal API keys" /><br /><sub>Scoped personal API keys</sub></td>
-    <td width="50%"><img src="docs/assets/screenshots/05-roles-and-permissions.png" alt="Role and permission matrix" /><br /><sub>System roles and the permission matrix</sub></td>
   </tr>
   <tr>
+    <td width="50%"><img src="docs/assets/screenshots/05-roles-and-permissions.png" alt="Role and permission matrix" /><br /><sub>System roles and the permission matrix</sub></td>
     <td width="50%"><img src="docs/assets/screenshots/04-workspaces.png" alt="Workspaces with data classification" /><br /><sub>Workspaces, each with its own data classification</sub></td>
   </tr>
 </table>
@@ -130,6 +139,9 @@ flowchart LR
     hub -- "authorize, approvals, audit" --> cp
     aw -- "MCP tool calls<br/>(delegation token)" --> hub
     hub -- "Streamable HTTP / stdio" --> mcp["MCP servers<br/>(demo service desk, GitHub, …)"]
+    aw -- "code and sandbox tools" --> sr["Sandbox runner<br/>(FastAPI)"]
+    sr -- "restricted Docker API" --> dp["Docker proxy"] --> sb[["Sandboxes<br/>(no network, non-root)"]]
+    sr --> pg
     hub --> pg
     ae -- "authorize, delegation tokens, audit" --> cp
     ae -- "executions" --> mq --> aw["Agent worker<br/>(Celery, LangGraph)"]
@@ -137,7 +149,7 @@ flowchart LR
     aw -- "knowledge search" --> ke
     aw --> pg
     ae --> pg
-    cp --> pg[("PostgreSQL 18<br/>nexus_control · nexus_gateway · nexus_knowledge · nexus_agents · nexus_integrations")]
+    cp --> pg[("PostgreSQL 18<br/>nexus_control · nexus_gateway · nexus_knowledge · nexus_agents · nexus_integrations · nexus_sandbox")]
     gw --> pg
     ke --> pg
     kw --> pg
@@ -187,6 +199,7 @@ documentation is available at <http://localhost:8300/api/v1/docs> (control plane
 | Knowledge engine (direct, development) | <http://127.0.0.1:8303> |
 | Agent engine (direct, development) | <http://127.0.0.1:8304> |
 | MCP hub / demo MCP server (direct, development) | <http://127.0.0.1:8306> / <http://127.0.0.1:8307/mcp> |
+| Sandbox runner (direct, development) | <http://127.0.0.1:8308> |
 | RabbitMQ / Qdrant / object storage (S3) | `127.0.0.1:56372` / `127.0.0.1:56333` / `127.0.0.1:56390` |
 | PostgreSQL / Redis | `127.0.0.1:55432` / `127.0.0.1:56379` |
 
@@ -211,6 +224,11 @@ The execution page streams the timeline as the Supervisor delegates to the Resea
 To try MCP tools and approvals: open **Integrations → Add server**, choose Streamable HTTP with
 `http://mcp-demo-server:8000/mcp`, then review and enable tools. Calling `notify_customer` (an external write) creates
 an approval request; a second member with the Security Reviewer role approves it in the **Approval center**.
+
+To try code intelligence and the Agentic SDLC: open **Repositories → Connect repository** and choose the bundled
+banking API sample, explore its files, graph, and summary, then **Agents → Install SDLC agents** and run
+**Agentic SDLC** on the repository with a tool-capable model. The SDLC lead asks for approval of its plan and of the
+exact pull request patch.
 
 To grant yourself platform administration (an installation-level role without tenant data access):
 
@@ -242,7 +260,9 @@ make help        # all targets
 | `services/knowledge-engine` | Knowledge engine (`nexus_knowledge`: ingestion, chunking, embeddings, retrieval, cited answers) |
 | `services/agent-engine` | Agent engine (`nexus_agents`: agents, skills, LangGraph executions, tools, memory) |
 | `services/mcp-hub` | MCP integration hub (`nexus_hub`: servers, tool policies, approvals, audited tool calls) |
-| `services/mcp-demo-server` | Credential-free demonstration MCP server (`nexus_mcp_demo`) |
+| `services/mcp-demo-server` | Credential-free demonstration MCP server (`nexus_mcp_demo`), including demo code hosting |
+| `services/sandbox-runner` | Sandbox runner (`nexus_sandbox`: isolated containers, files, tests, scans, diffs) |
+| `examples/banking-api` | Sample Django banking API with synthetic data for the Agentic SDLC demonstration |
 | `skills` | Bundled example skills offered by the skill catalog |
 | `packages/nexus-service` | Shared FastAPI building blocks (request context, problem details, authorization, audit outbox) |
 | `packages/nexus-common` | Shared Python utilities (UUIDv7, structured logging, redaction) |
@@ -281,7 +301,7 @@ NexusAI makes no regulatory compliance claims.
 | 3 | Knowledge engine (ingestion, embeddings, Qdrant, cited RAG) | Done |
 | 4 | Agent engine (LangGraph, checkpoints, skills, live timeline) | Done |
 | 5 | MCP integration hub and human approvals | Done |
-| 6 | Code intelligence and the Agentic SDLC demonstration | Planned |
+| 6 | Code intelligence and the Agentic SDLC demonstration | Done (live model run deferred) |
 | 7 | Advanced RAG strategies and evaluation lab | Planned |
 | 8 | Visual workflows, Kafka events, Flowable BPMN, sagas | Planned |
 | 9 | Observability (OpenTelemetry, Prometheus, Grafana, Langfuse) | Planned |
@@ -293,8 +313,14 @@ Acceptance criteria for every phase are listed in [ROADMAP.md](ROADMAP.md); curr
 
 ## Known limitations
 
-- Workflows, sandboxed code execution, and code intelligence are not implemented yet (Phases 6–8). Advanced
-  retrieval (hybrid, reranking, GraphRAG) and evaluation arrive in Phase 7.
+- Workflows are not implemented yet (Phase 8). Advanced retrieval (hybrid, reranking, GraphRAG), evaluation, and the
+  Neo4j code graph projection arrive in Phase 7.
+- The full Agentic SDLC run with a real model was not completed on the development machine (a 20 GB local model,
+  the 12 GB Docker VM, and other applications exceeded 32 GB of memory). It is covered by engine tests and live
+  infrastructure checks.
+- Sandboxes are a single-tenant isolation boundary (hardened containers through a restricted Docker proxy); public
+  multi-tenant use requires gVisor, Kata, Firecracker, or a dedicated sandbox host (ADR-0030). Static analysis is
+  conservative and documents its limitations; inferred relationships are labeled as such.
 - MCP integrations other than the demo server (for example GitHub's remote MCP server) can be registered with a
   credential but have not been verified against live accounts. Agents notice approval decisions within 5 seconds.
 - After a worker crash, an execution is taken over once its heartbeat is stale (about two minutes by default).

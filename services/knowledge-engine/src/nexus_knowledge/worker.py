@@ -1,7 +1,8 @@
 """Celery worker entry point: ``celery -A nexus_knowledge.worker worker -Q knowledge.ingest``.
 
 Tasks build their dependencies once per worker process (database engine, object store, Qdrant client,
-embedding model) and run the idempotent pipeline functions from `ingestion`.
+embedding model) and run the idempotent pipeline functions from `ingestion` (documents) and
+`code.indexing` (repositories).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from celery import Task
 from celery.exceptions import Reject
 
 from nexus_common.logging import configure_logging
+from nexus_knowledge.code.indexing import index_repository_version, purge_repository
 from nexus_knowledge.config import get_settings
 from nexus_knowledge.db import create_sync, sync_sessions
 from nexus_knowledge.ingestion import (
@@ -24,9 +26,11 @@ from nexus_knowledge.ingestion import (
     purge_knowledge_base,
 )
 from nexus_knowledge.jobs import (
+    INDEX_REPOSITORY_TASK,
     INGEST_TASK,
     PURGE_DOCUMENT_TASK,
     PURGE_KNOWLEDGE_BASE_TASK,
+    PURGE_REPOSITORY_TASK,
     create_celery,
     retry_delay,
 )
@@ -56,21 +60,34 @@ def dependencies() -> IngestionDeps:
     )
 
 
-@app.task(name=INGEST_TASK, bind=True, max_retries=None)
-def ingest_version_task(
-    self: Task[Any, Any], version_id: str, correlation_id: str = "system"
+def _run_versioned(
+    task: Task[Any, Any], function: Any, version_id: str, correlation_id: str
 ) -> str:
     token = set_request_context(RequestContext(correlation_id=correlation_id))
     try:
         with structlog.contextvars.bound_contextvars(
             correlation_id=correlation_id, version_id=version_id
         ):
-            outcome = ingest_version(dependencies(), uuid.UUID(version_id))
+            outcome = str(function(dependencies(), uuid.UUID(version_id)))
     finally:
         reset_request_context(token)
     if outcome == "retry":
-        raise self.retry(countdown=retry_delay(self.request.retries))
+        raise task.retry(countdown=retry_delay(task.request.retries))
     return outcome
+
+
+@app.task(name=INGEST_TASK, bind=True, max_retries=None)
+def ingest_version_task(
+    self: Task[Any, Any], version_id: str, correlation_id: str = "system"
+) -> str:
+    return _run_versioned(self, ingest_version, version_id, correlation_id)
+
+
+@app.task(name=INDEX_REPOSITORY_TASK, bind=True, max_retries=None)
+def index_repository_task(
+    self: Task[Any, Any], version_id: str, correlation_id: str = "system"
+) -> str:
+    return _run_versioned(self, index_repository_version, version_id, correlation_id)
 
 
 def _purge(task: Task[Any, Any], function: Any, identifier: str) -> bool:
@@ -91,3 +108,8 @@ def purge_document_task(self: Task[Any, Any], document_id: str) -> bool:
 @app.task(name=PURGE_KNOWLEDGE_BASE_TASK, bind=True, max_retries=None)
 def purge_knowledge_base_task(self: Task[Any, Any], knowledge_base_id: str) -> bool:
     return _purge(self, purge_knowledge_base, knowledge_base_id)
+
+
+@app.task(name=PURGE_REPOSITORY_TASK, bind=True, max_retries=None)
+def purge_repository_task(self: Task[Any, Any], repository_id: str) -> bool:
+    return _purge(self, purge_repository, repository_id)

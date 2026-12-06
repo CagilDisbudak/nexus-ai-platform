@@ -12,6 +12,7 @@ set -eu
 : "${NEXUS_KNOWLEDGE_DB_PASSWORD:?NEXUS_KNOWLEDGE_DB_PASSWORD is required}"
 : "${NEXUS_AGENTS_DB_PASSWORD:?NEXUS_AGENTS_DB_PASSWORD is required}"
 : "${NEXUS_HUB_DB_PASSWORD:?NEXUS_HUB_DB_PASSWORD is required}"
+: "${NEXUS_SANDBOX_DB_PASSWORD:?NEXUS_SANDBOX_DB_PASSWORD is required}"
 
 provision_database() {
   role="$1"
@@ -35,3 +36,4 @@ provision_database nexus_gateway "$NEXUS_GATEWAY_DB_PASSWORD" nexus_gateway
 provision_database nexus_knowledge "$NEXUS_KNOWLEDGE_DB_PASSWORD" nexus_knowledge
 provision_database nexus_agents "$NEXUS_AGENTS_DB_PASSWORD" nexus_agents
 provision_database nexus_integrations "$NEXUS_HUB_DB_PASSWORD" nexus_integrations
+provision_database nexus_sandbox "$NEXUS_SANDBOX_DB_PASSWORD" nexus_sandbox

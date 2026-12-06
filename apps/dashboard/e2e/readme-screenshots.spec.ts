@@ -472,6 +472,44 @@ test("capture README screenshots", async ({ page, baseURL }) => {
       .toBe("COMPLETED");
   }
 
+  // Phase 6: the sample repository analyzed with Tree-sitter: files, the code graph, and the summary.
+  const repository = await post<{ repository: { id: string } }>(
+    page.request,
+    token,
+    "/api/v1/knowledge/repositories",
+    {
+      workspace_id: defaultWorkspace?.id,
+      name: "banking-api",
+      source: { type: "sample", name: "banking-api" },
+    },
+  );
+  const repositoryId = repository.repository.id;
+  await expect
+    .poll(
+      async () =>
+        (
+          (await (
+            await page.request.get(`/api/v1/knowledge/repositories/${repositoryId}`, { headers })
+          ).json()) as { latest_version?: { status?: string } }
+        ).latest_version?.status,
+      { timeout: 180_000 },
+    )
+    .toBe("ready");
+  await page.goto(`/o/${org.slug}/w/default/repositories/${repositoryId}`);
+  const files = page.getByRole("navigation", { name: "Repository files" });
+  await files.getByRole("button", { name: "services.py", exact: true }).click();
+  await expect(page.getByTestId("code-viewer").locator(".view-lines")).toContainText(
+    "Business rules",
+  );
+  await capture(page, "21-repository-files");
+  await page.getByRole("tab", { name: "Graph" }).click();
+  await expect(page.getByTestId("graph-node").first()).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await capture(page, "22-code-graph");
+  await page.getByRole("tab", { name: "Summary" }).click();
+  await expect(page.getByRole("table", { name: "API endpoints" })).toBeVisible();
+  await capture(page, "23-repository-summary");
+
   // Captured last so the overview shows the gateway's models, requests, and cost.
   await page.goto(`/o/${org.slug}/w/default/overview`);
   await expect(page.getByRole("heading", { level: 1, name: "Default" })).toBeVisible();

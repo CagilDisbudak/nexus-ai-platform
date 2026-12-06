@@ -238,10 +238,18 @@ class CatalogSkill(BaseModel):
     installed_version: str | None
 
 
+class ExecutionContext(Strict):
+    repository_id: uuid.UUID | None = Field(
+        default=None,
+        description="Repository (knowledge engine) that code and sandbox tools work on.",
+    )
+
+
 class ExecutionCreate(Strict):
     workspace_id: uuid.UUID
     agent: AgentKey
     task: str = Field(min_length=1, max_length=20_000)
+    context: ExecutionContext = Field(default_factory=ExecutionContext)
     version: int | None = Field(
         default=None, ge=1, description="Agent version; defaults to the current one."
     )
@@ -268,6 +276,7 @@ class ExecutionSummary(BaseModel):
     cost_budget_usd: Decimal | None
     deadline_at: datetime
     requested_by: uuid.UUID
+    context: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     started_at: datetime | None
     completed_at: datetime | None
@@ -319,6 +328,59 @@ class ExecutionDetail(ExecutionSummary):
     artifacts: list[ArtifactOut]
     skills: list[SkillSnapshot]
     granted_permissions: list[str]
+
+
+class ToolCallStats(BaseModel):
+    tool: str
+    total: int
+    completed: int
+    failed: int
+    denied: int
+    waiting_approval: int
+
+
+class ReportAgent(BaseModel):
+    execution_id: uuid.UUID
+    agent_key: str
+    depth: int
+    status: str
+    iterations: int
+    tokens_used: int
+    cost_usd: Decimal
+    duration_seconds: float | None
+
+
+class ReportApproval(BaseModel):
+    approval_id: uuid.UUID
+    tool: str
+    status: str = Field(
+        description="The tool call's status: waiting_approval, completed, denied, or failed."
+    )
+
+
+class ExecutionReport(BaseModel):
+    """Facts about an execution tree, computed from records (not written by a model)."""
+
+    execution: ExecutionSummary
+    duration_seconds: float | None
+    model_calls: int
+    tokens_used: int
+    cost_usd: Decimal
+    agents: list[ReportAgent]
+    tool_calls: list[ToolCallStats]
+    approvals: list[ReportApproval]
+    tests: dict[str, Any] | None = Field(
+        description="Results of the latest test run in the sandbox."
+    )
+    security: dict[str, Any] | None = Field(
+        description="Results of the latest security scan in the sandbox."
+    )
+    diff_stat: str | None
+    pull_requests: list[dict[str, Any]]
+    artifacts: list[ArtifactOut]
+    audit_actions: dict[str, int] = Field(
+        description="Audit events this service recorded for the tree, by action."
+    )
 
 
 class ExecutionPage(BaseModel):

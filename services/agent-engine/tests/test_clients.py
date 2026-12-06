@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Callable
+from typing import Any
 
 import httpx
 import pytest
@@ -189,3 +190,111 @@ async def test_knowledge_search_contract() -> None:
                 "t", workspace_id=workspace, query="q", top_k=1, knowledge_base_ids=[]
             )
     assert caught.value.code == "connection_error"
+
+
+async def test_code_sandbox_and_approval_clients() -> None:
+    from nexus_agents.clients import CodeClient, ControlPlaneClient, SandboxClient
+
+    seen: list[tuple[str, str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        seen.append(
+            (
+                request.method,
+                request.url.path + ("?" + request.url.query.decode() if request.url.query else ""),
+                body,
+            )
+        )
+        if request.url.path.endswith("/missing"):
+            return httpx.Response(404, json={"code": "not_found", "detail": "No."})
+        return httpx.Response(200, json={"id": "x", "ok": True})
+
+    repo, box, approval = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    async with _client(handler) as http:
+        code = CodeClient(http, "http://kn/")
+        await code.repository("t", repo)
+        await code.summary("t", repo)
+        await code.tree("t", repo)
+        await code.file("t", repo, "a.py")
+        await code.search("t", repo, "limit", 3)
+        await code.impact("t", repo, {"path": "a.py"})
+        sandboxes = SandboxClient(http, "http://sb")
+        await sandboxes.create("t", workspace_id=repo, repository_id=repo, execution_id=box)
+        await sandboxes.file("t", box, "a.py")
+        await sandboxes.write("t", box, "a.py", "x")
+        await sandboxes.patch("t", box, "diff")
+        await sandboxes.run("t", box, "commit", "msg")
+        control = ControlPlaneClient(http, base_url="http://cp", service_token="svc")
+        await control.create_approval("t", workspace_id=repo, idempotency_key="k")
+        await control.consume_approval(approval, "t", "h")
+        await control.approval(approval)
+        await control.cancel_approval(approval, "stop")
+        with pytest.raises(UpstreamError) as caught:
+            await code._request("GET", "/missing", "t")
+    assert caught.value.code == "not_found"
+    paths = [(m, p) for m, p, _ in seen]
+    assert ("GET", f"/api/v1/knowledge/repositories/{repo}/files?path=a.py") in paths
+    assert ("POST", f"/api/v1/knowledge/repositories/{repo}/search") in paths
+    assert ("POST", "/api/v1/sandboxes") in paths
+    assert ("PUT", f"/api/v1/sandboxes/{box}/files") in paths
+    assert ("POST", f"/api/v1/sandboxes/{box}/runs") in paths
+    assert ("POST", f"/internal/v1/approvals/{approval}/consume") in paths
+    run_body = next(b for m, p, b in seen if p.endswith("/runs"))
+    assert run_body == {"command": "commit", "message": "msg"}
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    async with _client(down) as http:
+        for call_ in (
+            lambda: SandboxClient(http, "http://sb").run("t", box, "tests"),
+            lambda: ControlPlaneClient(
+                http, base_url="http://cp", service_token="s"
+            ).create_approval("t", workspace_id=repo),
+            lambda: ControlPlaneClient(
+                http, base_url="http://cp", service_token="s"
+            ).consume_approval(approval, "t", "h"),
+            lambda: ControlPlaneClient(http, base_url="http://cp", service_token="s").approval(
+                approval
+            ),
+        ):
+            with pytest.raises(UpstreamError) as caught:
+                await call_()
+            assert caught.value.code == "connection_error"
+
+
+async def test_sandbox_creation_waits_while_another_call_builds_it() -> None:
+    from nexus_agents.clients import SandboxClient
+
+    attempts = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["n"] += 1
+        if attempts["n"] < 3:
+            return httpx.Response(409, json={"code": "sandbox_creating", "detail": "Building."})
+        return httpx.Response(200, json={"id": "s", "status": "ready"})
+
+    workspace = uuid.uuid4()
+    async with _client(handler) as http:
+        client = SandboxClient(http, "http://sb")
+        created = await client.create(
+            "t",
+            workspace_id=workspace,
+            repository_id=workspace,
+            execution_id=workspace,
+            poll_seconds=0.01,
+        )
+        assert created["status"] == "ready"
+        assert attempts["n"] == 3
+        attempts["n"] = -100
+        with pytest.raises(UpstreamError) as caught:
+            await client.create(
+                "t",
+                workspace_id=workspace,
+                repository_id=workspace,
+                execution_id=workspace,
+                wait_seconds=0.02,
+                poll_seconds=0.01,
+            )
+        assert caught.value.code == "sandbox_creating"

@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     llm_gateway_url: str = "http://llm-gateway:8000"
     knowledge_url: str = "http://knowledge-engine:8000"
     hub_url: str = "http://mcp-hub:8000"
+    sandbox_url: str = "http://sandbox-runner:8000"
     service_token: SecretStr | None = None
     authz_cache_ttl_seconds: float = Field(default=30.0, ge=0, le=300)
     broker_url: SecretStr | None = None

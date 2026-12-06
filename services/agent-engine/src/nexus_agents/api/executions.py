@@ -8,7 +8,8 @@ import json
 import re
 import uuid
 from collections.abc import AsyncIterator
-from typing import Annotated, Literal
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
 
 import anyio
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -26,6 +27,7 @@ from nexus_agents.models import (
     Artifact,
     Execution,
     ExecutionEvent,
+    OutboxEvent,
     ToolInvocation,
 )
 from nexus_agents.schemas import (
@@ -34,7 +36,11 @@ from nexus_agents.schemas import (
     ExecutionCreate,
     ExecutionDetail,
     ExecutionPage,
+    ExecutionReport,
     ExecutionSummary,
+    ReportAgent,
+    ReportApproval,
+    ToolCallStats,
     ToolInvocationOut,
 )
 from nexus_service.authz import extract_credential
@@ -73,6 +79,7 @@ async def summary(session: AsyncSession, execution: Execution) -> ExecutionSumma
         cost_budget_usd=execution.cost_budget_usd,
         deadline_at=execution.deadline_at,
         requested_by=execution.requested_by,
+        context=execution.context or {},
         created_at=execution.created_at,
         started_at=execution.started_at,
         completed_at=execution.completed_at,
@@ -96,6 +103,21 @@ async def create_execution(
     ] = None,
 ) -> ExecutionSummary:
     auth = await authorize(request, EXECUTE, workspace_id=body.workspace_id)
+    if body.context.repository_id is not None:
+        try:
+            await get_state(request).rt.code.repository(
+                extract_credential(request), body.context.repository_id
+            )
+        except UpstreamError as exc:
+            if exc.status in {401, 403, 404}:
+                raise ProblemError(
+                    400,
+                    "unknown_repository",
+                    "The repository does not exist in this workspace or cannot be read.",
+                ) from exc
+            raise ProblemError(
+                503, "knowledge_engine_unavailable", "The repository cannot be checked right now."
+            ) from exc
     execution, created = await submit(
         get_state(request).rt,
         session,
@@ -106,6 +128,7 @@ async def create_execution(
         version_number=body.version,
         idempotency_key=idempotency_key,
         body=body.model_dump(mode="json"),
+        context=body.context.model_dump(mode="json", exclude_none=True),
     )
     if created:
         await _enqueue(request, execution.id)
@@ -183,6 +206,139 @@ async def get_execution(
         artifacts=[ArtifactOut.model_validate(a) for a in artifacts],
         skills=execution.skills,
         granted_permissions=execution.granted_permissions,
+    )
+
+
+def _duration(execution: Execution) -> float | None:
+    if execution.started_at is None:
+        return None
+    end = execution.completed_at or datetime.now(UTC)
+    return round((end - execution.started_at).total_seconds(), 3)
+
+
+@router.get("/{execution_id}/report", response_model=ExecutionReport)
+async def execution_report(
+    request: Request, session: Session, execution_id: uuid.UUID
+) -> ExecutionReport:
+    """Duration, model calls, tokens, cost, tool calls, approvals, test and scan results, pull requests, artifacts,
+    and audit actions of the execution tree (DEMO-001 report). Computed from records, not written by a model."""
+    execution, _ = await owned(request, session, Execution, execution_id, READ)
+    root = await session.get(Execution, execution.root_execution_id)
+    if root is None:
+        raise ProblemError(404, "not_found", "Not found.")
+    tree = list(
+        (
+            await session.execute(
+                select(Execution)
+                .where(Execution.root_execution_id == root.id)
+                .order_by(Execution.depth, Execution.created_at)
+            )
+        ).scalars()
+    )
+    ids = [e.id for e in tree]
+    agents = {
+        a.id: a.key
+        for a in (
+            await session.execute(select(Agent).where(Agent.id.in_({e.agent_id for e in tree})))
+        ).scalars()
+    }
+    invocations = list(
+        (
+            await session.execute(
+                select(ToolInvocation)
+                .where(ToolInvocation.execution_id.in_(ids))
+                .order_by(ToolInvocation.started_at)
+            )
+        ).scalars()
+    )
+    stats: dict[str, dict[str, int]] = {}
+    latest: dict[str, dict[str, Any]] = {}
+    pulls: list[dict[str, Any]] = []
+    approvals: list[ReportApproval] = []
+    for call in invocations:
+        entry = stats.setdefault(
+            call.tool, {"total": 0, "completed": 0, "failed": 0, "denied": 0, "waiting": 0}
+        )
+        entry["total"] += 1
+        key = "waiting" if call.status == "waiting_approval" else call.status
+        if key in entry:
+            entry[key] += 1
+        if call.approval_id is not None:
+            approvals.append(
+                ReportApproval(approval_id=call.approval_id, tool=call.tool, status=call.status)
+            )
+        if call.status == "completed" and call.result:
+            latest[call.tool] = call.result
+            if call.tool.endswith("create_pull_request"):
+                pull = (call.result.get("structured") or {}).get("pull_request")
+                if pull:
+                    pulls.append(pull)
+    model_calls = (
+        await session.execute(
+            select(func.count())
+            .select_from(ExecutionEvent)
+            .where(
+                ExecutionEvent.root_execution_id == root.id, ExecutionEvent.type == "model_response"
+            )
+        )
+    ).scalar_one()
+    tree_ids = {str(i) for i in ids}
+    actions: dict[str, int] = {}
+    payloads: list[dict[str, Any]] = list(
+        (
+            await session.execute(
+                select(OutboxEvent.payload).where(
+                    OutboxEvent.payload["resource_id"].astext.in_(tree_ids)
+                )
+            )
+        ).scalars()
+    )
+    for payload in payloads:
+        actions[payload["action"]] = actions.get(payload["action"], 0) + 1
+    artifacts = list(
+        (
+            await session.execute(
+                select(Artifact).where(Artifact.execution_id.in_(ids)).order_by(Artifact.created_at)
+            )
+        ).scalars()
+    )
+    return ExecutionReport(
+        execution=await summary(session, root),
+        duration_seconds=_duration(root),
+        model_calls=model_calls,
+        tokens_used=root.tokens_used,
+        cost_usd=root.cost_usd,
+        agents=[
+            ReportAgent(
+                execution_id=e.id,
+                agent_key=agents.get(e.agent_id, ""),
+                depth=e.depth,
+                status=e.status,
+                iterations=e.iterations,
+                tokens_used=e.tokens_used,
+                cost_usd=e.cost_usd,
+                duration_seconds=_duration(e),
+            )
+            for e in tree
+        ],
+        tool_calls=[
+            ToolCallStats(
+                tool=tool,
+                total=v["total"],
+                completed=v["completed"],
+                failed=v["failed"],
+                denied=v["denied"],
+                waiting_approval=v["waiting"],
+            )
+            for tool, v in sorted(stats.items())
+        ],
+        approvals=approvals,
+        tests=(latest.get("sandbox_run_tests") or {}).get("results"),
+        security=(latest.get("sandbox_security_scan") or {}).get("results"),
+        diff_stat=(latest.get("sandbox_diff") or {}).get("stat"),
+        pull_requests=pulls,
+        artifacts=[ArtifactOut.model_validate(a) for a in artifacts],
+        audit_actions=dict(sorted(actions.items())),
     )
 
 
