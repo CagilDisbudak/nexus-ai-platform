@@ -101,12 +101,18 @@ class Settings(BaseSettings):
 
     # Service-to-service authentication for /internal/v1 (comma-separated "name:token" pairs).
     internal_service_tokens: Annotated[dict[str, SecretStr], NoDecode] = Field(default_factory=dict)
+    # Services allowed to exchange a caller's credential for a delegation token (comma-separated names).
+    delegation_services: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["agent-engine"]
+    )
+    delegation_max_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
 
     @field_validator(
         "allowed_hosts",
         "allowed_origins",
         "cors_allowed_origins",
         "jwt_previous_public_key_files",
+        "delegation_services",
         mode="before",
     )
     @classmethod
