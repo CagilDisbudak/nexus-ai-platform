@@ -42,6 +42,8 @@ export function problemResponse(
     detail?: string;
     correlation_id?: string;
     errors?: unknown[];
+    /** Problem-type-specific members, e.g. `route` or `exclusions`. */
+    [member: string]: unknown;
   },
 ): Response {
   return new Response(JSON.stringify({ status, title: "Request failed", ...problem }), {

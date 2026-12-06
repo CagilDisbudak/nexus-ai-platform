@@ -1,8 +1,8 @@
 # API Conventions
 
 These conventions apply to every NexusAI HTTP API. Each service publishes an OpenAPI document generated from
-code; the control plane's schema is exported to [`openapi/control-plane.yaml`](openapi/control-plane.yaml)
-and checked for drift in CI.
+code and checked for drift in CI: [`openapi/control-plane.yaml`](openapi/control-plane.yaml) and
+[`openapi/llm-gateway.json`](openapi/llm-gateway.json) (interactive gateway docs: `/api/v1/llm/docs`).
 
 ## Base paths and versioning
 
@@ -80,6 +80,16 @@ Errors use `Content-Type: application/problem+json`:
 - Filters are explicit query parameters documented per endpoint (for example `?action=`, `?outcome=`,
   `?occurred_after=`). Sorting uses `?ordering=field` or `?ordering=-field` with a documented allowlist.
 
+## Partial updates (PATCH)
+
+- A `PATCH` body contains only the fields to change; omitted fields keep their value.
+- `null` clears a field where the resource allows an empty value. Examples: a model's `rpm_limit` and
+  `default_reasoning_effort`, or a provider's `base_url`, which then falls back to the provider kind's
+  default endpoint.
+- For any other field, `null` is rejected with `400 validation_error` naming the field; it is never silently
+  ignored.
+- Secrets are not cleared with `null`: provider API keys are removed with `clear_api_key: true`.
+
 ## Idempotency (Phase 4+)
 
 Side-effecting commands listed in DIST-001 accept `Idempotency-Key` (1–255 characters). The server stores
@@ -129,3 +139,59 @@ are enforced by database unique constraints and expire after a documented retent
 | GET | `/api/v1/roles`, `/api/v1/permissions` | authenticated |
 | GET | `/api/v1/system/health` | authenticated |
 | GET | `/health/live`, `/health/ready` | public (not routed by the edge except through `/api/v1/system/health`) |
+
+## Phase 2 endpoint catalog (LLM gateway)
+
+The edge routes these paths to the gateway; everything else under `/api/` goes to the control plane.
+
+| Method | Path | Permission |
+|---|---|---|
+| GET, POST | `/api/v1/organizations/{id}/model-providers` | `model:read`, `model:configure` |
+| GET, PATCH, DELETE | `/api/v1/organizations/{id}/model-providers/{provider_id}` | `model:read`, `model:configure` |
+| POST | `/api/v1/organizations/{id}/model-providers/{provider_id}/test` | `model:configure` |
+| GET | `/api/v1/organizations/{id}/model-providers/{provider_id}/discover` | `model:configure` |
+| GET, POST | `/api/v1/organizations/{id}/models` | `model:read`, `model:configure` |
+| PATCH, DELETE | `/api/v1/organizations/{id}/models/{model_id}` | `model:configure` |
+| GET, POST | `/api/v1/organizations/{id}/budgets` | `model:read`, `model:configure` |
+| PATCH, DELETE | `/api/v1/organizations/{id}/budgets/{budget_id}` | `model:configure` |
+| GET | `/api/v1/organizations/{id}/llm-usage`, `/llm-usage/summary` | `usage:read` |
+| GET | `/api/v1/organizations/{id}/model-health` | `model:read` |
+| GET | `/api/v1/llm/models?workspace_id=…` | `model:invoke` in the workspace |
+| POST | `/api/v1/llm/chat/completions` | `model:invoke` in the workspace (`workspace_id` in the body or `X-Nexus-Workspace`) |
+
+- **Usage filters:** `?workspace_id=`, `?user_id=`, `?model_alias=`, `?status=success|error`, and `?days=`
+  (1–365, the same window as the summary's `?days=`). Summary day buckets are UTC calendar days.
+- **Model catalog:** `GET /api/v1/llm/models` lists the models the caller may use in the workspace: enabled,
+  with an enabled provider permitted for the workspace's data classification. Each entry has the alias,
+  provider, `simulated`, capabilities, context window, prices and cost basis, `default_reasoning_effort`,
+  and `approved` (models that `routing.approved_only` keeps).
+
+### Chat completions
+
+Requests and responses follow the OpenAI chat-completions shape, extended with:
+
+- request fields `workspace_id`, `model` (alias) **or** `routing` (`strategy`, `local_only`, `approved_only`),
+  `fallbacks` (aliases), `reasoning_effort` (`none|low|medium|high`);
+- a `nexus` object in responses: `request_id`, `model_alias`, `provider_kind`, `simulated`, `usage_estimated`,
+  `reasoning_tokens`, `cost` (`amount_usd`, `basis`: `provider_price | operational_estimate | none`),
+  `latency_ms`, `fallback_from`, `route` (one entry per attempted model with outcome and tries), `warnings`.
+
+Gateway-specific problem codes: `402 budget_exceeded`, `403 data_classification_violation`,
+`404 model_not_found`, `422 model_not_eligible | no_eligible_model`, `400 context_window_exceeded`,
+`502 provider_<kind>` (with `route`), `503 providers_unavailable` (all circuits open; `Retry-After`).
+
+### Streaming (`"stream": true`)
+
+`text/event-stream` over POST, in this order:
+
+1. `event: nexus.route` — selected model, provider kind, `simulated`, `fallback_from`, attempts.
+2. Optional `event: nexus.reasoning` — `{"status": "reasoning"}` once, when a model starts hidden reasoning
+   (reasoning text is never sent).
+3. Unnamed events with OpenAI `chat.completion.chunk` payloads; the last one carries `finish_reason` (and
+   `tool_calls` when present).
+4. `event: nexus.usage` — tokens (including `reasoning_tokens`, `estimated`), cost and basis, `latency_ms`,
+   `time_to_first_token_ms`, `status`, `warnings`.
+5. `data: [DONE]`.
+
+If the provider fails after the first event, an `event: error` with a problem `code` precedes
+`nexus.usage`; fallback is only possible before the first event.

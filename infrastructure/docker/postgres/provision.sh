@@ -8,6 +8,7 @@ set -eu
 : "${PGUSER:?PGUSER is required}"
 : "${PGPASSWORD:?PGPASSWORD is required}"
 : "${NEXUS_CONTROL_DB_PASSWORD:?NEXUS_CONTROL_DB_PASSWORD is required}"
+: "${NEXUS_GATEWAY_DB_PASSWORD:?NEXUS_GATEWAY_DB_PASSWORD is required}"
 
 provision_database() {
   role="$1"
@@ -27,3 +28,4 @@ SQL
 }
 
 provision_database nexus_control "$NEXUS_CONTROL_DB_PASSWORD" nexus_control
+provision_database nexus_gateway "$NEXUS_GATEWAY_DB_PASSWORD" nexus_gateway

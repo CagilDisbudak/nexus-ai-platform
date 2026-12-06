@@ -15,7 +15,19 @@ interface ProblemBody {
   instance?: string;
   correlation_id?: string;
   errors?: ProblemFieldError[];
+  [member: string]: unknown;
 }
+
+const STANDARD_MEMBERS = new Set([
+  "type",
+  "title",
+  "status",
+  "detail",
+  "code",
+  "instance",
+  "correlation_id",
+  "errors",
+]);
 
 export class ApiError extends Error {
   readonly status: number;
@@ -24,6 +36,8 @@ export class ApiError extends Error {
   readonly detail: string;
   readonly correlationId: string | null;
   readonly errors: ProblemFieldError[];
+  /** Problem-type-specific members, e.g. `route` or `exclusions` from the LLM gateway. */
+  readonly extra: Record<string, unknown>;
 
   constructor(init: {
     status: number;
@@ -32,6 +46,7 @@ export class ApiError extends Error {
     detail: string;
     correlationId?: string | null;
     errors?: ProblemFieldError[];
+    extra?: Record<string, unknown>;
   }) {
     super(init.detail || init.title);
     this.name = "ApiError";
@@ -41,6 +56,7 @@ export class ApiError extends Error {
     this.detail = init.detail;
     this.correlationId = init.correlationId ?? null;
     this.errors = init.errors ?? [];
+    this.extra = init.extra ?? {};
   }
 
   /** Field errors keyed by field name (nested fields keep their dotted path). */
@@ -74,6 +90,9 @@ export async function parseProblem(response: Response): Promise<ApiError> {
       body = {};
     }
   }
+  const extra = Object.fromEntries(
+    Object.entries(body).filter(([member]) => !STANDARD_MEMBERS.has(member)),
+  );
   return new ApiError({
     status: response.status,
     code: body.code ?? (response.status >= 500 ? "internal_error" : "http_error"),
@@ -81,6 +100,7 @@ export async function parseProblem(response: Response): Promise<ApiError> {
     detail: body.detail ?? `The server responded with status ${response.status}.`,
     correlationId: body.correlation_id ?? correlationHeader,
     errors: Array.isArray(body.errors) ? body.errors : [],
+    extra,
   });
 }
 

@@ -80,7 +80,7 @@ planned additions; a unit is created only in the phase that gives it real behavi
 | `control-plane` | API service | Django, DRF, Gunicorn | `nexus_control` | core | P1 | Implemented |
 | `postgres` | Database server | PostgreSQL 18 | hosts one database per owning service | core | P1 | Implemented |
 | `redis` | Cache / coordination | Redis 8 | ephemeral only | core | P1 | Implemented |
-| `llm-gateway` | API service | FastAPI, LiteLLM | `nexus_gateway` (providers, models, budgets, usage) | core | P2 | Planned |
+| `llm-gateway` | API service | FastAPI, LiteLLM SDK, SQLAlchemy 2.1, Alembic | `nexus_gateway` (providers, models, budgets, usage, outbox) | core | P2 | Implemented |
 | `knowledge-engine` + `knowledge-worker` | API + Celery worker | FastAPI, Celery | `nexus_knowledge` + Qdrant collections + object storage | core | P3 | Planned |
 | `rabbitmq` | Job broker | RabbitMQ | queue state | core | P3 | Planned |
 | `qdrant` | Vector store | Qdrant | derived vectors | core | P3 | Planned |
@@ -122,11 +122,36 @@ sequenceDiagram
     C-->>B: 200 {new access_token} + rotated cookie
 ```
 
-Other services (P2+) validate access tokens locally against the control plane's JWKS document
-(`/.well-known/jwks.json`) and ask the control plane's internal authorization API for permission decisions
-on a workspace, caching decisions for a short, documented TTL. Details:
-[ADR-0009](docs/adr/0009-authentication-tokens-and-sessions.md) and
+Other services forward the caller's credential (access token or API key) to the control plane's
+service-authenticated `POST /internal/v1/authorize`, which returns the principal, the effective permissions at
+the requested scope, and the workspace's data classification; decisions are cached for at most 30 seconds
+([ADR-0014](docs/adr/0014-service-to-service-authorization-and-audit.md)). Their audit events reach the
+control plane's audit log through a transactional outbox. JWKS stays published for resource servers that
+validate tokens locally. Details: [ADR-0009](docs/adr/0009-authentication-tokens-and-sessions.md) and
 [identity-and-access.md](docs/security/identity-and-access.md).
+
+### 5.1a LLM request (implemented in P2)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client (dashboard / API key)
+    participant E as Edge
+    participant G as LLM gateway
+    participant CP as Control plane
+    participant DB as nexus_gateway
+    participant P as Provider (LM Studio, cloud, simulated)
+    C->>E: POST /api/v1/llm/chat/completions (workspace_id, model or routing)
+    E->>G: proxy (unbuffered for SSE)
+    G->>CP: POST /internal/v1/authorize (forwarded credential, workspace)
+    CP-->>G: permissions + data classification (cached ≤ 30 s)
+    G->>G: candidates filtered by classification, capabilities, context window
+    G->>DB: reserve budget (SELECT … FOR UPDATE)
+    G->>P: call via LiteLLM (retries, circuit breaker, fallback before first token)
+    P-->>G: completion / stream
+    G->>DB: settle budget + usage record (shielded on disconnect)
+    G-->>C: response with nexus metadata (route, simulated, cost basis, tokens)
+```
 
 ### 5.2 Authorized request inside a tenant (implemented in P1)
 
@@ -169,7 +194,7 @@ the transactional outbox. The detailed contract will be recorded in a P4 ADR.
 |---|---|---|---|
 | Users, sessions, organizations, memberships, workspaces, roles, API keys, audit events | `nexus_control` (PostgreSQL) | Redis throttle counters (ephemeral) | Strong (ACID) |
 | Agent and workflow definitions, approvals, feature flags (P4–P8) | `nexus_control` | — | Strong |
-| Model providers, budgets, token usage (P2) | `nexus_gateway` | aggregated read models | Strong for budgets (pessimistic locks); eventual for analytics |
+| Model providers (encrypted credentials), models, budgets, usage records, outbox (P2) | `nexus_gateway` | aggregated summaries | Strong for budgets (row locks); audit delivery eventually consistent (outbox) |
 | Documents, versions, chunks, ingestion jobs (P3) | `nexus_knowledge` + object storage | Qdrant vectors, Elasticsearch index, Neo4j graph | Eventual for indexes (rebuildable) |
 | Executions, checkpoints, tool invocations, memory (P4) | `nexus_agents` | event stream, Langfuse traces | Strong for state transitions; eventual for telemetry |
 | BPMN process state (P8) | `flowable` | — | Strong (Flowable transactions) |
@@ -184,7 +209,7 @@ Full schema and ER diagrams: [docs/architecture/data-model.md](docs/architecture
 | FastAPI | Async AI execution, LLM gateway, knowledge and MCP APIs, SSE streams | Tenant administration | core | P2 | 0002 |
 | LangGraph | Agent orchestration graphs, checkpoints, interrupts, parallel branches | BPMN business processes | core | P4 | 0003 |
 | LangChain | Model, tool, and retriever abstractions used inside LangGraph nodes | Orchestration control flow | core | P3/P4 | 0003 |
-| LiteLLM | Provider translation for the LLM gateway | Tenant policy decisions (owned by NexusAI) | core | P2 | 0005 |
+| LiteLLM (SDK only) | Provider translation for the LLM gateway | Tenant policy decisions (owned by NexusAI); the LiteLLM Proxy is not deployed | core | P2 | 0005, 0015 |
 | Flowable + Spring Boot | BPMN lifecycle, human tasks, timers, escalation, compensation | Agent reasoning loops | enterprise | P8 | 0004 |
 | MCP SDK | Standardized tool, resource, and prompt integration | Bypassing tool policy | core | P5 | planned |
 | PostgreSQL | Transactional source of truth for every service | Vector similarity search, event streaming | core | P1 | 0007 |
@@ -282,7 +307,8 @@ Host ports are configurable in `.env`. Defaults avoid common development ports; 
 | 8305 | Vite dev server | `pnpm dev` in `apps/dashboard`, proxies `/api` to 8301 |
 | 55432 | postgres | `127.0.0.1` only |
 | 56379 | redis | `127.0.0.1` only |
-| 8302–8304, 563xx | reserved | LLM gateway, knowledge engine, agent engine, MCP hub, Qdrant (later phases) |
+| 8302 | llm-gateway | Direct gateway access for development (`127.0.0.1`) |
+| 8303–8304, 563xx | reserved | Knowledge engine, agent engine, MCP hub, Qdrant (later phases) |
 
 **Resource note:** the enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) needs roughly 6–8 GB of
 memory available to Docker in addition to the core profile. See [ROADMAP.md](ROADMAP.md) for the hardware
@@ -298,7 +324,10 @@ nexus-ai-platform/
 ├── apps/
 │   ├── control-plane/        # Django control plane (P1)
 │   └── dashboard/            # React SPA (P1)
+├── services/
+│   └── llm-gateway/          # FastAPI LLM gateway (P2)
 ├── packages/
+│   ├── nexus-common/         # Framework-neutral utilities: UUIDv7, logging, redaction (P2)
 │   └── nexus-testing/        # Shared pytest plugins (Testcontainers PostgreSQL) (P1)
 ├── infrastructure/
 │   └── docker/               # Edge image and NGINX config, PostgreSQL provisioning (P1)
@@ -314,7 +343,7 @@ nexus-ai-platform/
 └── REQUIREMENTS.md, ARCHITECTURE.md, ROADMAP.md, TASKS.md, AGENTS.md, CLAUDE.md, ...
 ```
 
-Planned directories (`services/`, `agents/`, `skills/`, `rag/`, `mcp-servers/`, `workflows/`,
+Planned directories (more `services/`, `agents/`, `skills/`, `rag/`, `mcp-servers/`, `workflows/`,
 `integrations/`, `examples/`, `benchmarks/`, `evaluations/`, `infrastructure/{kubernetes,helm,terraform,monitoring}`)
 are created in the phase that fills them.
 
@@ -338,7 +367,8 @@ security updates at build time and are scanned with Trivy in CI. Rationale: [ADR
 | Frontend testing | Vitest 5.1, Testing Library 16, Playwright 1.65 | |
 | Data | PostgreSQL 18.7, Redis 8.12.1 | PostgreSQL 19.0 is available but newly released |
 | Edge and dashboard | NGINX 1.31.7 mainline (`nginxinc/nginx-unprivileged`) | Non-root; the 1.30.6 stable image ships NGINX CVEs fixed in 1.30.7, which has no image yet ([ADR-0013](docs/adr/0013-dependency-version-policy.md)) |
-| Later phases (re-verify at phase start) | LangGraph 1.2.x, LangChain 1.5.x, LiteLLM 1.112.x, MCP SDK 2.3.x, FastAPI 0.165.x, Celery 5.7.x, Qdrant 1.20.x | |
+| LLM gateway (P2) | FastAPI 0.165.2, Starlette 1.10, SQLAlchemy 2.1.10, Alembic 1.20.1, LiteLLM 1.112.2 (SDK), httpx 0.29, uvicorn 0.55 | Verified at Phase 2 start; compromised LiteLLM 1.82.7/1.82.8 are absent from PyPI |
+| Later phases (re-verify at phase start) | LangGraph 1.2.x, LangChain 1.5.x, MCP SDK 2.3.x, Celery 5.7.x, Qdrant 1.20.x | |
 
 ## 16. Constraints and open decisions
 
@@ -348,4 +378,5 @@ security updates at build time and are scanned with Trivy in CI. Rationale: [ADR
 | Code graph storage for the core profile (PostgreSQL adjacency vs. Neo4j only) | Decide in P6; Neo4j stays a derived projection |
 | Domain event transport in the core profile (Kafka is enterprise-only) | Decide in P8: outbox relay to Kafka when enabled, otherwise to Celery-dispatched handlers with the same envelope and idempotency rules |
 | PostgreSQL row-level security as tenant-isolation defense in depth | Evaluate in P11 |
-| Developer machine used for Phase 0/1 | Apple M-series (arm64), 32 GB RAM; Docker Desktop VM limited to ~7.7 GB and shared with other running projects |
+| Developer machine used for Phase 0–2 | Apple M-series (arm64), 32 GB RAM; Docker Desktop VM limited to ~7.7 GB and shared with other running projects. Running a 19 GB local model alongside it caused 12 GB of swap and ~46 s time to first token (infrastructure-bound, not model-bound) |
+| LLM gateway image size (~870 MB, LiteLLM provider SDKs) | Slimming (optional extras, distroless runtime) to be evaluated in P11 |
