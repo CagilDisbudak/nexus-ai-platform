@@ -81,13 +81,13 @@ planned additions; a unit is created only in the phase that gives it real behavi
 | `postgres` | Database server | PostgreSQL 18 | hosts one database per owning service | core | P1 | Implemented |
 | `redis` | Cache / coordination | Redis 8 | ephemeral only | core | P1 | Implemented |
 | `llm-gateway` | API service | FastAPI, LiteLLM SDK, SQLAlchemy 2.1, Alembic | `nexus_gateway` (providers, models, budgets, usage, outbox) | core | P2 | Implemented |
-| `knowledge-engine` + `knowledge-worker` | API + Celery worker | FastAPI, Celery, fastembed (ONNX), SQLAlchemy 2.1, Alembic | `nexus_knowledge` (knowledge bases, documents, versions, chunks, outbox) + Qdrant collections + object storage | core | P3 | Implemented |
+| `knowledge-engine` + `knowledge-worker` | API + Celery worker | FastAPI, Celery, fastembed (ONNX), Tree-sitter, SQLAlchemy 2.1, Alembic | `nexus_knowledge` (knowledge bases, documents, versions, chunks; repositories, versions, code files, symbols, edges, dependencies (P6); outbox) + Qdrant collections + object storage | core | P3/P6 | Implemented |
 | `rabbitmq` | Job broker | RabbitMQ 4.4 | queue state | core | P3 | Implemented |
 | `qdrant` | Vector store | Qdrant 1.20 | derived vectors | core | P3 | Implemented |
 | `object-store` | Object storage (S3 API) | SeaweedFS 4.56 | uploaded originals | core | P3 | Implemented |
 | `agent-engine` + `agent-worker` | API + Celery worker | FastAPI, LangGraph 1.2 (PostgreSQL checkpointer), Celery, SQLAlchemy 2.1, Alembic | `nexus_agents` (agents, skills, executions, events, tool invocations, artifacts, memory, checkpoints, outbox) | core | P4 | Implemented |
 | `mcp-hub` + `mcp-demo-server` | Integration service + MCP server | FastAPI, MCP Python SDK 2.3 (Streamable HTTP, stdio), SQLAlchemy 2.1, Alembic | `nexus_integrations` (servers, encrypted credentials, tools and policies, invocations, outbox); the demo server keeps its own SQLite state | core | P5 | Implemented |
-| `sandbox-runner` | Isolated execution | Ephemeral containers with an isolation boundary (decided in P6) | artifacts in object storage | core | P6 | Planned |
+| `sandbox-runner` + `docker-proxy` + `sandbox-image` | Isolated execution | FastAPI, Docker SDK through a restricted socket proxy, ephemeral hardened containers (ADR-0030) | `nexus_sandbox` (sandboxes, runs with parsed test and scan results, file-change records, outbox) | core | P6 | Implemented (single-tenant boundary; production boundary documented) |
 | `kafka` | Event log | Apache Kafka (KRaft) | derived event stream | enterprise | P8 | Planned |
 | `elasticsearch` | Lexical index | Elasticsearch | derived index | enterprise | P7 | Planned |
 | `neo4j` | Graph store | Neo4j | derived graph projection | enterprise | P6/P7 | Planned |
@@ -185,6 +185,22 @@ sequenceDiagram
 
 MCP tools join this flow through the hub (5.4).
 
+### 5.5 Agentic SDLC (implemented in P6)
+
+1. A repository is connected (sample, Git https URL, or archive). The knowledge worker snapshots it, analyzes it with
+   Tree-sitter into a code graph with static and inferred relationships, and embeds symbols for search (ADR-0031).
+2. The `sdlc` agent runs with `context.repository_id`. It delegates to Code Intelligence, Architect, Developer, QA,
+   Security, Reviewer, and Documentation agents, which call code tools (knowledge engine) and sandbox tools (sandbox
+   runner) with the execution's delegation token (ADR-0032).
+3. The first sandbox tool creates one sandbox per root execution: a hardened container with no network, started
+   through the restricted Docker proxy, holding the exact snapshot the analysis saw (ADR-0030). Tests and Bandit run
+   there; their parsed results are recorded.
+4. The plan and the final change are approved by people in the approval center; the pull request tool's arguments
+   carry the exact patch, so the approval binds the code (ADR-0028). Exactly one pull request is created even when
+   workers crash and retry.
+5. `GET /executions/{id}/report` computes duration, model calls, tokens, cost, tool calls, approvals, test and scan
+   results, pull requests, and audit actions from records.
+
 ### 5.4 Tool call with approval (implemented in P5)
 
 1. An agent (with its delegation token), a person, or an API key calls `POST /api/v1/integrations/tools/invoke`. The
@@ -223,6 +239,8 @@ MCP tools join this flow through the hub (5.4).
 | Users, sessions, organizations, memberships, workspaces, roles, API keys, audit events | `nexus_control` (PostgreSQL) | Redis throttle counters (ephemeral) | Strong (ACID) |
 | Approval requests and decisions (append-only), service accounts, invitations (P5); workflow definitions, feature flags (P8) | `nexus_control` | — | Strong; decisions immutable (triggers) |
 | MCP servers, encrypted credentials, tools and policies, invocation records (P5) | `nexus_integrations` | audit events (outbox) | Strong |
+| Repositories, versions, code files, symbols, edges, dependencies (P6) | `nexus_knowledge` + object storage (snapshots) | Qdrant code vectors; Neo4j projection (P7, enterprise) | Strong for the graph; eventual for vectors |
+| Sandboxes, runs, file-change records (P6) | `nexus_sandbox` | — (containers are ephemeral) | Strong |
 | Model providers (encrypted credentials), models, budgets, usage records, outbox (P2) | `nexus_gateway` | aggregated summaries | Strong for budgets (row locks); audit delivery eventually consistent (outbox) |
 | Documents, versions, chunks, ingestion jobs (P3) | `nexus_knowledge` + object storage | Qdrant vectors, Elasticsearch index, Neo4j graph | Eventual for indexes (rebuildable) |
 | Agents, skills, executions, checkpoints, events, tool invocations, artifacts, memory (P4) | `nexus_agents` | audit events (outbox), Langfuse traces (P9) | Strong for state transitions and side effects; audit delivery eventually consistent |
@@ -341,6 +359,7 @@ Host ports are configurable in `.env`. Defaults avoid common development ports; 
 | 56372 / 56333 / 56390 | rabbitmq / qdrant / object-store (S3) | `127.0.0.1` only |
 | 8304 | agent-engine | Direct agent API access for development (`127.0.0.1`) |
 | 8306 / 8307 | mcp-hub / mcp-demo-server | Direct MCP hub API and demo MCP server access for development (`127.0.0.1`) |
+| 8308 | sandbox-runner | Direct sandbox API access for development (`127.0.0.1`); `docker-proxy` has no host port |
 
 **Resource note:** the enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) needs roughly 6–8 GB of
 memory available to Docker in addition to the core profile. See [ROADMAP.md](ROADMAP.md) for the hardware
@@ -402,14 +421,15 @@ security updates at build time and are scanned with Trivy in CI. Rationale: [ADR
 | LLM gateway (P2) | FastAPI 0.165.2, Starlette 1.10, SQLAlchemy 2.1.10, Alembic 1.20.1, LiteLLM 1.112.2 (SDK), httpx 0.29, uvicorn 0.55 | Verified at Phase 2 start; compromised LiteLLM 1.82.7/1.82.8 are absent from PyPI |
 | Knowledge engine (P3) | Celery 5.7.0, qdrant-client 1.20.0, fastembed 0.9.1 (ONNX Runtime 1.32), pypdf 7.2.0, python-docx 1.2.0, boto3 1.44.19; images Qdrant 1.20.3, RabbitMQ 4.4.1, SeaweedFS 4.56 | Verified at Phase 3 start (2026-12-06); MinIO's community edition is archived (ADR-0018) |
 | Agent engine (P4) | LangGraph 1.2.25, langgraph-checkpoint-postgres 3.2.1, psycopg 3.3.9, psycopg-pool 3.3.3, jsonschema 4.26.0, PyYAML 6.0.4, Celery 5.7.0 | Verified at Phase 4 start (2026-12-06) |
+| Code intelligence and sandboxes (P6) | tree-sitter 0.27.0 with python 0.25.0, javascript 0.25.0, typescript 0.23.2, java 0.23.5; docker 7.2.0 (SDK); tecnativa/docker-socket-proxy v0.5.0; dashboard monaco-editor 0.58.0, @monaco-editor/react 4.7.0, @xyflow/react 13.0.3 | Verified at Phase 6 start (2026-12-06); Monaco bundled locally (no CDN) |
 | MCP hub (P5) | MCP Python SDK 2.3.0 (`mcp`, `mcp-types`, `httpx2`), protocol 2026-07-28 with fallback to the initialize handshake | Verified at Phase 5 start (2026-12-06); `ping` is no longer part of the protocol |
 
 ## 16. Constraints and open decisions
 
 | Topic | Status |
 |---|---|
-| Sandbox isolation technology (rootless Docker-in-Docker, gVisor, Kata, Firecracker, Kubernetes Jobs) | Decide in P6 with a documented production isolation boundary |
-| Code graph storage for the core profile (PostgreSQL adjacency vs. Neo4j only) | Decide in P6; Neo4j stays a derived projection |
+| Sandbox isolation technology | Decided in P6 (ADR-0030): hardened containers through a restricted Docker proxy for single-tenant and development use; public multi-tenant use requires gVisor/Kata/Firecracker or a dedicated sandbox host (documented, not implemented) |
+| Code graph storage | Decided in P6 (ADR-0031): PostgreSQL is the source of truth; a Neo4j projection follows in P7 (enterprise profile) |
 | Domain event transport in the core profile (Kafka is enterprise-only) | Decide in P8: outbox relay to Kafka when enabled, otherwise to Celery-dispatched handlers with the same envelope and idempotency rules |
 | PostgreSQL row-level security as tenant-isolation defense in depth | Evaluate in P11 |
 | Developer machine used for Phase 0–2 | Apple M-series (arm64), 32 GB RAM; Docker Desktop VM limited to ~7.7 GB and shared with other running projects. Running a 19 GB local model alongside it caused 12 GB of swap and ~46 s time to first token (infrastructure-bound, not model-bound) |

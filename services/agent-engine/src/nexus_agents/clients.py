@@ -6,6 +6,7 @@ engine apply the requesting principal's own permissions, budgets, and data class
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -120,6 +121,45 @@ class ControlPlaneClient:
             ) from exc
         if response.status_code != 200:
             raise _problem(response, "approval_unavailable")
+        result: dict[str, Any] = response.json()
+        return result
+
+    async def create_approval(
+        self, credential: str, *, workspace_id: uuid.UUID, **fields: Any
+    ) -> dict[str, Any]:
+        """Ask the approval center for a decision on an exact action (service token + caller credential)."""
+        try:
+            response = await self._client.post(
+                f"{self._url}/internal/v1/approvals",
+                json={"token": credential, "workspace_id": str(workspace_id), **fields},
+                headers=_headers(self._service_token),
+                timeout=10.0,
+            )
+        except httpx.HTTPError as exc:
+            raise UpstreamError(
+                503, "connection_error", "The approval service is unavailable."
+            ) from exc
+        if response.status_code not in {200, 201}:
+            raise _problem(response, "approval_refused")
+        result: dict[str, Any] = response.json()
+        return result
+
+    async def consume_approval(
+        self, approval_id: uuid.UUID, credential: str, action_hash: str
+    ) -> dict[str, Any]:
+        try:
+            response = await self._client.post(
+                f"{self._url}/internal/v1/approvals/{approval_id}/consume",
+                json={"token": credential, "action_hash": action_hash},
+                headers=_headers(self._service_token),
+                timeout=10.0,
+            )
+        except httpx.HTTPError as exc:
+            raise UpstreamError(
+                503, "connection_error", "The approval service is unavailable."
+            ) from exc
+        if response.status_code != 200:
+            raise _problem(response, "approval_refused")
         result: dict[str, Any] = response.json()
         return result
 
@@ -272,3 +312,163 @@ class HubClient:
         if problem.code == "approval_required" and "approval" in problem.extra:
             raise ApprovalRequiredError(problem.extra["approval"], problem.detail)
         raise problem
+
+
+class _JsonClient:
+    """A small JSON client for a NexusAI service, called with the execution's delegation token."""
+
+    service = "service"
+
+    def __init__(self, client: httpx.AsyncClient, base_url: str) -> None:
+        self._client = client
+        self._base = base_url.rstrip("/")
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        token: str,
+        *,
+        json: Any = None,
+        params: dict[str, Any] | None = None,
+        timeout: float = 30.0,
+    ) -> Any:
+        try:
+            response = await self._client.request(
+                method,
+                self._base + path,
+                json=json,
+                params=params,
+                headers=_headers(token),
+                timeout=timeout,
+            )
+        except httpx.TimeoutException as exc:
+            raise UpstreamError(
+                504, "timeout", f"The {self.service} did not answer in time."
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise UpstreamError(
+                503, "connection_error", f"The {self.service} is unavailable."
+            ) from exc
+        if response.status_code >= 400:
+            raise _problem(response, f"{self.service.replace(' ', '_')}_error")
+        if response.status_code == 204:
+            return None
+        return response.json()
+
+
+class CodeClient(_JsonClient):
+    """Repositories in the knowledge engine (ADR-0031)."""
+
+    service = "knowledge engine"
+
+    def _repo(self, repository_id: uuid.UUID) -> str:
+        return f"/api/v1/knowledge/repositories/{repository_id}"
+
+    async def repository(self, token: str, repository_id: uuid.UUID) -> dict[str, Any]:
+        result: dict[str, Any] = await self._request("GET", self._repo(repository_id), token)
+        return result
+
+    async def summary(self, token: str, repository_id: uuid.UUID) -> dict[str, Any]:
+        result: dict[str, Any] = await self._request(
+            "GET", self._repo(repository_id) + "/summary", token
+        )
+        return result
+
+    async def tree(self, token: str, repository_id: uuid.UUID) -> Any:
+        return await self._request("GET", self._repo(repository_id) + "/tree", token)
+
+    async def file(self, token: str, repository_id: uuid.UUID, path: str) -> dict[str, Any]:
+        result: dict[str, Any] = await self._request(
+            "GET", self._repo(repository_id) + "/files", token, params={"path": path}
+        )
+        return result
+
+    async def search(self, token: str, repository_id: uuid.UUID, query: str, top_k: int) -> Any:
+        return await self._request(
+            "POST",
+            self._repo(repository_id) + "/search",
+            token,
+            json={"query": query, "top_k": top_k},
+        )
+
+    async def impact(self, token: str, repository_id: uuid.UUID, params: dict[str, Any]) -> Any:
+        return await self._request(
+            "GET", self._repo(repository_id) + "/impact", token, params=params
+        )
+
+
+class SandboxClient(_JsonClient):
+    """The sandbox runner (ADR-0030): one sandbox per root execution."""
+
+    service = "sandbox runner"
+
+    async def create(
+        self,
+        token: str,
+        *,
+        workspace_id: uuid.UUID,
+        repository_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        wait_seconds: float = 120.0,
+        poll_seconds: float = 2.0,
+    ) -> dict[str, Any]:
+        """Create or return the execution's sandbox; waits while a parallel call is still building it."""
+        body = {
+            "workspace_id": str(workspace_id),
+            "repository_id": str(repository_id),
+            "execution_id": str(execution_id),
+        }
+        waited = 0.0
+        while True:
+            try:
+                result: dict[str, Any] = await self._request(
+                    "POST", "/api/v1/sandboxes", token, json=body, timeout=180.0
+                )
+                return result
+            except UpstreamError as exc:
+                if exc.code != "sandbox_creating" or waited >= wait_seconds:
+                    raise
+            await asyncio.sleep(poll_seconds)
+            waited += poll_seconds
+
+    async def file(self, token: str, sandbox_id: uuid.UUID, path: str) -> dict[str, Any]:
+        result: dict[str, Any] = await self._request(
+            "GET", f"/api/v1/sandboxes/{sandbox_id}/files", token, params={"path": path}
+        )
+        return result
+
+    async def write(
+        self, token: str, sandbox_id: uuid.UUID, path: str, content: str
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = await self._request(
+            "PUT",
+            f"/api/v1/sandboxes/{sandbox_id}/files",
+            token,
+            json={"path": path, "content": content},
+        )
+        return result
+
+    async def diff(self, token: str, sandbox_id: uuid.UUID) -> dict[str, Any]:
+        """The complete diff against the base snapshot (`diff`, `stat`, `files_changed`, `truncated`)."""
+        result: dict[str, Any] = await self._request(
+            "GET", f"/api/v1/sandboxes/{sandbox_id}/diff", token, timeout=120.0
+        )
+        return result
+
+    async def patch(self, token: str, sandbox_id: uuid.UUID, patch: str) -> dict[str, Any]:
+        result: dict[str, Any] = await self._request(
+            "POST", f"/api/v1/sandboxes/{sandbox_id}/patch", token, json={"patch": patch}
+        )
+        return result
+
+    async def run(
+        self, token: str, sandbox_id: uuid.UUID, command: str, message: str | None = None
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"command": command}
+        if message is not None:
+            body["message"] = message
+        result: dict[str, Any] = await self._request(
+            "POST", f"/api/v1/sandboxes/{sandbox_id}/runs", token, json=body, timeout=600.0
+        )
+        return result

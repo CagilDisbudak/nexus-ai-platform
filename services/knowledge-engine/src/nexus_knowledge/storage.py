@@ -55,6 +55,28 @@ def document_prefix(
     return f"org/{organization_id}/ws/{workspace_id}/kb/{knowledge_base_id}/doc/{document_id}/"
 
 
+def repository_prefix(
+    organization_id: uuid.UUID, workspace_id: uuid.UUID, repository_id: uuid.UUID
+) -> str:
+    return f"org/{organization_id}/ws/{workspace_id}/repo/{repository_id}/"
+
+
+def snapshot_key(
+    organization_id: uuid.UUID, workspace_id: uuid.UUID, repository_id: uuid.UUID, content_hash: str
+) -> str:
+    """Snapshots are content-addressed per repository, so identical snapshots are stored once."""
+    return f"{repository_prefix(organization_id, workspace_id, repository_id)}snapshots/{content_hash}.tar.gz"
+
+
+def upload_prefix(
+    organization_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    repository_id: uuid.UUID,
+    version_id: uuid.UUID,
+) -> str:
+    return f"{repository_prefix(organization_id, workspace_id, repository_id)}uploads/{version_id}/"
+
+
 def _check_key(key: str) -> str:
     if not _KEY.match(key) or ".." in key or key.startswith("/"):
         raise ValueError(f"Invalid object key: {key!r}")

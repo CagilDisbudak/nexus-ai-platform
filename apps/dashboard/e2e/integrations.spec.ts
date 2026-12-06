@@ -28,7 +28,7 @@ test("register an MCP server, review tools, and complete an approval with separa
 
   const nav = page.getByRole("navigation", { name: "Main" });
 
-  // Integrations: add the demo server over Streamable HTTP; discovery finds 7 tools, all disabled.
+  // Integrations: add the demo server over Streamable HTTP; discovery finds 10 tools, all disabled.
   await nav.getByRole("link", { name: "Integrations" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Integrations" })).toBeVisible();
   await expect(page.getByText("No MCP servers yet")).toBeVisible();
@@ -42,10 +42,10 @@ test("register an MCP server, review tools, and complete an approval with separa
 
   await expect(page.getByRole("heading", { level: 1, name: /Service desk/ })).toBeVisible();
   const counts = page.getByTestId("tool-counts").first();
-  await expect(counts).toContainText("7 tools");
-  await expect(counts).toContainText("7 pending review");
-  await expect(page.getByTestId("tool-row")).toHaveCount(7);
-  await expect(page.getByTestId("tool-row").filter({ hasText: "Needs review" })).toHaveCount(7);
+  await expect(counts).toContainText("10 tools");
+  await expect(counts).toContainText("10 pending review");
+  await expect(page.getByTestId("tool-row")).toHaveCount(10);
+  await expect(page.getByTestId("tool-row").filter({ hasText: "Needs review" })).toHaveCount(10);
   // Untrusted server text is labelled as such.
   await expect(page.getByText("Reported by the server (untrusted)").first()).toBeVisible();
 
@@ -68,7 +68,7 @@ test("register an MCP server, review tools, and complete an approval with separa
   await reviewNotify.getByRole("button", { name: "Save and enable" }).click();
   await expect(reviewNotify).toBeHidden();
   await expect(counts).toContainText("2 enabled");
-  await expect(counts).toContainText("5 pending review");
+  await expect(counts).toContainText("8 pending review");
 
   // A read-only call runs immediately.
   await page.getByRole("button", { name: "Try search_tickets" }).click();

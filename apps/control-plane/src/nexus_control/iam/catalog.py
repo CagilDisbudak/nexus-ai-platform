@@ -186,6 +186,24 @@ PERMISSIONS: tuple[PermissionDefinition, ...] = (
         "Register MCP servers, set integration credentials, run discovery, and configure tool policies.",
     ),
     PermissionDefinition(
+        "repository:read",
+        ScopeLevel.WORKSPACE,
+        "code",
+        "View connected repositories, their files, code graph, and semantic code search.",
+    ),
+    PermissionDefinition(
+        "repository:manage",
+        ScopeLevel.WORKSPACE,
+        "code",
+        "Connect, re-index, and remove repositories.",
+    ),
+    PermissionDefinition(
+        "sandbox:execute",
+        ScopeLevel.WORKSPACE,
+        "code",
+        "Create isolated sandboxes from repositories, change files there, and run tests and scans.",
+    ),
+    PermissionDefinition(
         "tool:execute_read",
         ScopeLevel.WORKSPACE,
         "integrations",
@@ -260,7 +278,8 @@ ROLES: tuple[RoleDefinition, ...] = (
         | {"model:read", "model:invoke"}
         | {"knowledge:read", "knowledge:query"}
         | {"agent:read", "agent:execute", "memory:read"}
-        | {"integration:read", "tool:execute_read", "tool:execute_write", "approval:read"},
+        | {"integration:read", "tool:execute_read", "tool:execute_write", "approval:read"}
+        | {"repository:read", "repository:manage", "sandbox:execute"},
     ),
     RoleDefinition(
         "ai_engineer",
@@ -273,7 +292,8 @@ ROLES: tuple[RoleDefinition, ...] = (
         | {"knowledge:read", "knowledge:manage", "knowledge:query"}
         | {"agent:read", "agent:configure", "agent:execute", "memory:read", "memory:manage"}
         | {"integration:read", "integration:manage", "tool:execute_read", "tool:execute_write"}
-        | {"approval:read"},
+        | {"approval:read"}
+        | {"repository:read", "repository:manage", "sandbox:execute"},
     ),
     RoleDefinition(
         "operator",
@@ -284,7 +304,8 @@ ROLES: tuple[RoleDefinition, ...] = (
         | {"api_key:create"}
         | {"model:read", "usage:read", "knowledge:read"}
         | {"agent:read", "agent:execute", "memory:read"}
-        | {"integration:read", "tool:execute_read", "tool:execute_write", "approval:read"},
+        | {"integration:read", "tool:execute_read", "tool:execute_write", "approval:read"}
+        | {"repository:read"},
     ),
     RoleDefinition(
         "security_reviewer",
@@ -295,7 +316,8 @@ ROLES: tuple[RoleDefinition, ...] = (
         | {"api_key:create", "api_key:read", "audit:read"}
         | {"model:read", "usage:read", "knowledge:read"}
         | {"agent:read", "memory:read"}
-        | {"integration:read", "approval:read", "approval:approve", "service_account:read"},
+        | {"integration:read", "approval:read", "approval:approve", "service_account:read"}
+        | {"repository:read"},
     ),
     RoleDefinition(
         "auditor",
@@ -306,7 +328,8 @@ ROLES: tuple[RoleDefinition, ...] = (
         | {"api_key:create", "api_key:read", "audit:read"}
         | {"model:read", "usage:read", "knowledge:read"}
         | {"agent:read", "memory:read"}
-        | {"integration:read", "approval:read", "service_account:read"},
+        | {"integration:read", "approval:read", "service_account:read"}
+        | {"repository:read"},
     ),
     RoleDefinition(
         "viewer",
@@ -315,7 +338,14 @@ ROLES: tuple[RoleDefinition, ...] = (
         ScopeLevel.ORGANIZATION,
         _READ_COMMON
         | frozenset(
-            {"model:read", "knowledge:read", "knowledge:query", "agent:read", "integration:read"}
+            {
+                "model:read",
+                "knowledge:read",
+                "knowledge:query",
+                "agent:read",
+                "integration:read",
+                "repository:read",
+            }
         ),
     ),
 )

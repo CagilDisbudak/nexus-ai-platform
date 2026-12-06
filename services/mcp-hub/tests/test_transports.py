@@ -55,7 +55,7 @@ async def test_stdio_server_from_the_operator_allowlist(tmp_path: Path) -> None:
             {"ticket_id": "SD-1001", "message": "Done."},
             max_output_bytes=16_384,
         )
-    assert len(found.tools) == 7
+    assert len(found.tools) == 10
     assert found.resources_count == 1
     assert sent.is_error is False
     assert sent.structured["sent"] is True

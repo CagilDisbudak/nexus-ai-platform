@@ -25,6 +25,7 @@ from sqlalchemy import text
 
 from nexus_knowledge.answering import GatewayClient
 from nexus_knowledge.cli import alembic_config
+from nexus_knowledge.code.indexing import index_repository_version, purge_repository
 from nexus_knowledge.config import Settings
 from nexus_knowledge.db import create_sync, sync_sessions
 from nexus_knowledge.ingestion import (
@@ -41,9 +42,19 @@ from nexus_testing.service_auth import FakeAuthorizer, add_principal
 
 QDRANT_IMAGE = "qdrant/qdrant:v1.20.3"
 ALL_PERMISSIONS = frozenset(
-    {"knowledge:read", "knowledge:manage", "knowledge:query", "model:invoke"}
+    {
+        "knowledge:read",
+        "knowledge:manage",
+        "knowledge:query",
+        "model:invoke",
+        "repository:read",
+        "repository:manage",
+    }
 )
-TABLES = "chunks, document_versions, documents, knowledge_bases, outbox_events"
+TABLES = (
+    "chunks, document_versions, documents, knowledge_bases, outbox_events, code_edges, "
+    "code_dependencies, code_symbols, code_files, code_repository_versions, code_repositories"
+)
 
 
 @pytest.fixture(scope="session")
@@ -94,6 +105,8 @@ def settings(_migrated_database: None, qdrant_url: str, tmp_path: Path) -> Setti
         background_tasks_enabled=False,
         authz_cache_ttl_seconds=0,
         max_upload_bytes=2 * 1_048_576,
+        code_examples_dir=str(tmp_path / "examples"),
+        code_max_archive_bytes=1_048_576,
     )
 
 
@@ -120,6 +133,11 @@ class FlakyStore:
     def delete_prefix(self, prefix: str) -> int:
         return self.inner.delete_prefix(prefix)
 
+    def exists(self, prefix: str) -> bool:
+        """Test helper: whether any object is stored under `prefix` (filesystem store only)."""
+        root = Path(getattr(self.inner, "_root", "."))
+        return (root / prefix).exists() and any((root / prefix).rglob("*"))
+
 
 @dataclass
 class InlineJobQueue:
@@ -129,6 +147,8 @@ class InlineJobQueue:
     run_ingestion: bool = True
     ingested: list[uuid.UUID] = field(default_factory=list)
     outcomes: list[str] = field(default_factory=list)
+    indexed: list[uuid.UUID] = field(default_factory=list)
+    index_outcomes: list[str] = field(default_factory=list)
 
     def ingest(self, version_id: uuid.UUID, correlation_id: str) -> None:
         self.ingested.append(version_id)
@@ -140,6 +160,14 @@ class InlineJobQueue:
 
     def purge_knowledge_base(self, knowledge_base_id: uuid.UUID) -> None:
         purge_knowledge_base(self.deps, knowledge_base_id)
+
+    def index_repository(self, version_id: uuid.UUID, correlation_id: str) -> None:
+        self.indexed.append(version_id)
+        if self.run_ingestion:
+            self.index_outcomes.append(index_repository_version(self.deps, version_id))
+
+    def purge_repository(self, repository_id: uuid.UUID) -> None:
+        purge_repository(self.deps, repository_id)
 
 
 @dataclass

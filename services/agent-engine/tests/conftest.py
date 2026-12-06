@@ -43,6 +43,8 @@ ALL = frozenset(
         "integration:read",
         "tool:execute_read",
         "tool:execute_write",
+        "repository:read",
+        "sandbox:execute",
     }
 )
 TABLES = (
@@ -101,6 +103,56 @@ class FakeControlPlane:
 
     def decide(self, approval_id: str | uuid.UUID, status: str, comment: str | None = None) -> None:
         self.approvals[uuid.UUID(str(approval_id))].update(status=status, comment=comment)
+
+    async def create_approval(
+        self, credential: str, *, workspace_id: uuid.UUID, **fields: Any
+    ) -> dict[str, Any]:
+        """The internal approval API at its contract (stage approvals of SDLC executions)."""
+        principal = self.authorizer.principals[credential]
+        if "tool:execute_write" not in principal.permissions:
+            raise UpstreamError(403, "permission_denied", "No.")
+        key = fields["idempotency_key"]
+        existing = next((i for i, a in self.approvals.items() if a["key"] == key), None)
+        approval_id = existing or uuid.uuid4()
+        self.approvals.setdefault(
+            approval_id,
+            {
+                "status": "pending",
+                "key": key,
+                "digest": fields["action_hash"],
+                "requester": principal.user_id,
+                "consumed": False,
+                "comment": None,
+                "evidence": fields.get("evidence", ""),
+                "tool": fields["tool"],
+            },
+        )
+        return {"id": str(approval_id), "status": self.approvals[approval_id]["status"]}
+
+    async def consume_approval(
+        self, approval_id: uuid.UUID, credential: str, action_hash: str
+    ) -> dict[str, Any]:
+        approval = self.approvals[approval_id]
+        principal = self.authorizer.principals[credential]
+        if approval["requester"] != principal.user_id:
+            raise UpstreamError(409, "approval_mismatch", "Different requester.")
+        if approval["status"] != "approved":
+            raise UpstreamError(
+                409,
+                f"approval_{approval['status']}",
+                "Not approved.",
+                {"decision_comment": approval["comment"]},
+            )
+        if approval["consumed"]:
+            raise UpstreamError(409, "approval_already_used", "Already used.")
+        if approval["digest"] != action_hash:
+            raise UpstreamError(409, "approval_mismatch", "Different action.")
+        approval["consumed"] = True
+        return {
+            "id": str(approval_id),
+            "status": "approved",
+            "decision_comment": approval["comment"],
+        }
 
     async def delegate(
         self,
@@ -229,6 +281,184 @@ class FakeKnowledge:
         }
 
 
+def _require(authorizer: FakeAuthorizer, token: str, permission: str) -> None:
+    if permission not in authorizer.principals[token].permissions:
+        raise UpstreamError(403, "permission_denied", f"Missing {permission}.")
+
+
+@dataclass
+class FakeCode:
+    """Repositories in the knowledge engine at their HTTP contract."""
+
+    authorizer: FakeAuthorizer
+    repositories: dict[uuid.UUID, dict[str, str]] = field(default_factory=dict)
+    calls: list[str] = field(default_factory=list)
+
+    def _files(self, token: str, repository_id: uuid.UUID) -> dict[str, str]:
+        _require(self.authorizer, token, "repository:read")
+        if repository_id not in self.repositories:
+            raise UpstreamError(404, "not_found", "Not found.")
+        return self.repositories[repository_id]
+
+    async def repository(self, token: str, repository_id: uuid.UUID) -> dict[str, Any]:
+        self._files(token, repository_id)
+        return {"id": str(repository_id), "name": "banking-api"}
+
+    async def summary(self, token: str, repository_id: uuid.UUID) -> dict[str, Any]:
+        files = self._files(token, repository_id)
+        self.calls.append("summary")
+        return {
+            "languages": {"python": len(files)},
+            "endpoints": ["GET /api/accounts/{id}/daily-limit/"],
+            "limitations": ["Dynamic dispatch is not resolved."],
+        }
+
+    async def tree(self, token: str, repository_id: uuid.UUID) -> dict[str, Any]:
+        return {"files": [{"path": p} for p in sorted(self._files(token, repository_id))]}
+
+    async def file(self, token: str, repository_id: uuid.UUID, path: str) -> dict[str, Any]:
+        files = self._files(token, repository_id)
+        if path not in files:
+            raise UpstreamError(404, "not_found", "No such file.")
+        return {"path": path, "content": files[path]}
+
+    async def search(
+        self, token: str, repository_id: uuid.UUID, query: str, top_k: int
+    ) -> dict[str, Any]:
+        files = self._files(token, repository_id)
+        return {"results": [{"path": p, "score": 0.8} for p in sorted(files)][:top_k]}
+
+    async def impact(
+        self, token: str, repository_id: uuid.UUID, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        self._files(token, repository_id)
+        return {"static": ["accounts/urls.py"], "inferred": []}
+
+
+@dataclass
+class FakeSandboxes:
+    """The sandbox runner at its HTTP contract: one sandbox per root execution, files copied from the repository."""
+
+    authorizer: FakeAuthorizer
+    code: FakeCode
+    sandboxes: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
+    runs: list[str] = field(default_factory=list)
+    created: int = 0
+    test_failures: int = 0
+
+    def _box(self, sandbox_id: uuid.UUID) -> dict[str, Any]:
+        return next(b for b in self.sandboxes.values() if b["id"] == sandbox_id)
+
+    async def create(
+        self,
+        token: str,
+        *,
+        workspace_id: uuid.UUID,
+        repository_id: uuid.UUID,
+        execution_id: uuid.UUID,
+    ) -> dict[str, Any]:
+        _require(self.authorizer, token, "sandbox:execute")
+        if execution_id not in self.sandboxes:
+            files = await self.code.tree(token, repository_id)
+            base = {
+                f["path"]: self.code.repositories[repository_id][f["path"]] for f in files["files"]
+            }
+            self.sandboxes[execution_id] = {"id": uuid.uuid4(), "base": base, "files": dict(base)}
+            self.created += 1
+        return {"id": str(self.sandboxes[execution_id]["id"]), "status": "ready"}
+
+    async def file(self, token: str, sandbox_id: uuid.UUID, path: str) -> dict[str, Any]:
+        _require(self.authorizer, token, "repository:read")
+        files = self._box(sandbox_id)["files"]
+        if path not in files:
+            raise UpstreamError(404, "not_found", "No such file.")
+        return {"path": path, "content": files[path]}
+
+    async def write(
+        self, token: str, sandbox_id: uuid.UUID, path: str, content: str
+    ) -> dict[str, Any]:
+        _require(self.authorizer, token, "sandbox:execute")
+        self._box(sandbox_id)["files"][path] = content
+        return {"path": path, "size": len(content.encode())}
+
+    async def diff(self, token: str, sandbox_id: uuid.UUID) -> dict[str, Any]:
+        _require(self.authorizer, token, "repository:read")
+        self.runs.append("diff")
+        box = self._box(sandbox_id)
+        changed = sorted(p for p, c in box["files"].items() if box["base"].get(p) != c)
+        diff = "".join(
+            f"diff --git a/{p} b/{p}\n--- a/{p}\n+++ b/{p}\n@@ -1 +1 @@\n+{box['files'][p][:40]}\n"
+            for p in changed
+        )
+        return {
+            "diff": diff,
+            "stat": f"{len(changed)} file(s) changed",
+            "files_changed": len(changed),
+            "truncated": False,
+        }
+
+    async def patch(self, token: str, sandbox_id: uuid.UUID, patch: str) -> dict[str, Any]:
+        _require(self.authorizer, token, "sandbox:execute")
+        raise UpstreamError(400, "patch_failed", "The fake sandbox applies files only.")
+
+    async def run(
+        self, token: str, sandbox_id: uuid.UUID, command: str, message: str | None = None
+    ) -> dict[str, Any]:
+        _require(self.authorizer, token, "sandbox:execute")
+        box = self._box(sandbox_id)
+        self.runs.append(command)
+        changed = sorted(p for p, c in box["files"].items() if box["base"].get(p) != c)
+        if command == "tests":
+            failing = self.test_failures > 0
+            self.test_failures = max(0, self.test_failures - 1)
+            results = {
+                "passed": 7 - failing,
+                "failed": int(failing),
+                "errors": 0,
+                "skipped": 0,
+                "cases": [
+                    {"name": "test_limit_update", "status": "failed" if failing else "passed"}
+                ],
+            }
+            return {
+                "id": str(uuid.uuid4()),
+                "exit_code": int(failing),
+                "duration_ms": 900,
+                "results": results,
+                "stdout": "1 failed" if failing else "7 passed",
+            }
+        if command == "security_scan":
+            return {
+                "id": str(uuid.uuid4()),
+                "exit_code": 0,
+                "duration_ms": 400,
+                "results": {"findings": [], "counts": {"HIGH": 0, "MEDIUM": 0, "LOW": 0}},
+                "stdout": "",
+            }
+        if command == "diff":
+            diff = "".join(
+                f"diff --git a/{p} b/{p}\n--- a/{p}\n+++ b/{p}\n@@ -1 +1 @@\n+{box['files'][p][:40]}\n"
+                for p in changed
+            )
+            stat = f"{len(changed)} file(s) changed"
+            return {
+                "id": str(uuid.uuid4()),
+                "exit_code": 0,
+                "duration_ms": 50,
+                "results": {"diff": diff, "stat": stat},
+                "stdout": diff,
+            }
+        if command == "commit":
+            return {
+                "id": str(uuid.uuid4()),
+                "exit_code": 0,
+                "duration_ms": 60,
+                "results": {"commit": "0f1e2d3c", "message": message},
+                "stdout": "",
+            }
+        raise UpstreamError(400, "unknown_command", command)
+
+
 McpHandler = Callable[[dict[str, Any]], dict[str, Any]]
 
 
@@ -343,6 +573,8 @@ class Env:
     knowledge: FakeKnowledge
     queue: RecordingQueue
     hub: FakeHub
+    code: FakeCode
+    sandboxes: FakeSandboxes
 
     async def run(self, execution_id: str | uuid.UUID) -> str | None:
         return await run_execution(self.worker, uuid.UUID(str(execution_id)))
@@ -355,12 +587,16 @@ def _wire(
     gateway: FakeGateway,
     knowledge: FakeKnowledge,
     hub: FakeHub,
+    code: FakeCode,
+    sandboxes: FakeSandboxes,
 ) -> None:
     rt.authorizer = authorizer  # type: ignore[assignment]
     rt.control_plane = control  # type: ignore[assignment]
     rt.gateway = gateway  # type: ignore[assignment]
     rt.knowledge = knowledge  # type: ignore[assignment]
     rt.hub = hub  # type: ignore[assignment]
+    rt.code = code  # type: ignore[assignment]
+    rt.sandboxes = sandboxes  # type: ignore[assignment]
 
 
 @pytest.fixture
@@ -371,17 +607,31 @@ async def env(settings: Settings) -> AsyncIterator[Env]:
     knowledge = FakeKnowledge()
     queue = RecordingQueue()
     hub = FakeHub(authorizer, control)
+    code = FakeCode(authorizer)
+    sandboxes = FakeSandboxes(authorizer, code)
     app = create_app(settings, jobs=queue)
     async with (
         app.router.lifespan_context(app),
         runtime(settings, with_checkpointer=True) as worker,
     ):
         state: AgentsState = app.state.agents
-        _wire(state.rt, authorizer, control, gateway, knowledge, hub)
-        _wire(worker, authorizer, control, gateway, knowledge, hub)
+        _wire(state.rt, authorizer, control, gateway, knowledge, hub, code, sandboxes)
+        _wire(worker, authorizer, control, gateway, knowledge, hub, code, sandboxes)
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://agents.test") as client:
-            yield Env(client, state, worker, authorizer, control, gateway, knowledge, queue, hub)
+            yield Env(
+                client,
+                state,
+                worker,
+                authorizer,
+                control,
+                gateway,
+                knowledge,
+                queue,
+                hub,
+                code,
+                sandboxes,
+            )
         async with state.rt.sessions() as session, session.begin():
             await session.execute(text(f"TRUNCATE {TABLES} CASCADE"))
 

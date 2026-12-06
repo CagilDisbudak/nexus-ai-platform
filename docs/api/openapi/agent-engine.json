@@ -534,6 +534,26 @@
         "title": "EventOut",
         "type": "object"
       },
+      "ExecutionContext": {
+        "additionalProperties": false,
+        "properties": {
+          "repository_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Repository (knowledge engine) that code and sandbox tools work on.",
+            "title": "Repository Id"
+          }
+        },
+        "title": "ExecutionContext",
+        "type": "object"
+      },
       "ExecutionCreate": {
         "additionalProperties": false,
         "properties": {
@@ -541,6 +561,9 @@
             "pattern": "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$",
             "title": "Agent",
             "type": "string"
+          },
+          "context": {
+            "$ref": "#/components/schemas/ExecutionContext"
           },
           "task": {
             "maxLength": 20000,
@@ -619,6 +642,11 @@
               }
             ],
             "title": "Completed At"
+          },
+          "context": {
+            "additionalProperties": true,
+            "title": "Context",
+            "type": "object"
           },
           "cost_budget_usd": {
             "anyOf": [
@@ -837,6 +865,136 @@
         "title": "ExecutionPage",
         "type": "object"
       },
+      "ExecutionReport": {
+        "description": "Facts about an execution tree, computed from records (not written by a model).",
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/ReportAgent"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/ReportApproval"
+            },
+            "title": "Approvals",
+            "type": "array"
+          },
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactOut"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "audit_actions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Audit events this service recorded for the tree, by action.",
+            "title": "Audit Actions",
+            "type": "object"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "string"
+          },
+          "diff_stat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diff Stat"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "execution": {
+            "$ref": "#/components/schemas/ExecutionSummary"
+          },
+          "model_calls": {
+            "title": "Model Calls",
+            "type": "integer"
+          },
+          "pull_requests": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Pull Requests",
+            "type": "array"
+          },
+          "security": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Results of the latest security scan in the sandbox.",
+            "title": "Security"
+          },
+          "tests": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Results of the latest test run in the sandbox.",
+            "title": "Tests"
+          },
+          "tokens_used": {
+            "title": "Tokens Used",
+            "type": "integer"
+          },
+          "tool_calls": {
+            "items": {
+              "$ref": "#/components/schemas/ToolCallStats"
+            },
+            "title": "Tool Calls",
+            "type": "array"
+          }
+        },
+        "required": [
+          "execution",
+          "duration_seconds",
+          "model_calls",
+          "tokens_used",
+          "cost_usd",
+          "agents",
+          "tool_calls",
+          "approvals",
+          "tests",
+          "security",
+          "diff_stat",
+          "pull_requests",
+          "artifacts",
+          "audit_actions"
+        ],
+        "title": "ExecutionReport",
+        "type": "object"
+      },
       "ExecutionSummary": {
         "properties": {
           "agent_id": {
@@ -867,6 +1025,11 @@
               }
             ],
             "title": "Completed At"
+          },
+          "context": {
+            "additionalProperties": true,
+            "title": "Context",
+            "type": "object"
           },
           "cost_budget_usd": {
             "anyOf": [
@@ -1311,6 +1474,87 @@
           "decision"
         ],
         "title": "MemoryReview",
+        "type": "object"
+      },
+      "ReportAgent": {
+        "properties": {
+          "agent_key": {
+            "title": "Agent Key",
+            "type": "string"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "string"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "execution_id": {
+            "format": "uuid",
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "iterations": {
+            "title": "Iterations",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tokens_used": {
+            "title": "Tokens Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "execution_id",
+          "agent_key",
+          "depth",
+          "status",
+          "iterations",
+          "tokens_used",
+          "cost_usd",
+          "duration_seconds"
+        ],
+        "title": "ReportAgent",
+        "type": "object"
+      },
+      "ReportApproval": {
+        "properties": {
+          "approval_id": {
+            "format": "uuid",
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "status": {
+            "description": "The tool call's status: waiting_approval, completed, denied, or failed.",
+            "title": "Status",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_id",
+          "tool",
+          "status"
+        ],
+        "title": "ReportApproval",
         "type": "object"
       },
       "RetryConfig": {
@@ -1789,6 +2033,44 @@
         "title": "SkillVersionOut",
         "type": "object"
       },
+      "ToolCallStats": {
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "denied": {
+            "title": "Denied",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "waiting_approval": {
+            "title": "Waiting Approval",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tool",
+          "total",
+          "completed",
+          "failed",
+          "denied",
+          "waiting_approval"
+        ],
+        "title": "ToolCallStats",
+        "type": "object"
+      },
       "ToolInvocationOut": {
         "properties": {
           "approval_id": {
@@ -2029,7 +2311,7 @@
     },
     "/api/v1/agents/defaults": {
       "post": {
-        "description": "Install the default agents that are missing (Research, Supervisor); existing keys are left alone.",
+        "description": "Install the missing agents of a default set; existing keys are left alone.\n\n`core`: Research and Supervisor. `sdlc`: Code Intelligence, Architect, Developer, QA, Security, Reviewer,\nDocumentation, and the Agentic SDLC lead, which also gets the demo pull request tool when it is enabled.",
         "operationId": "install_defaults_api_v1_agents_defaults_post",
         "parameters": [
           {
@@ -2039,6 +2321,20 @@
             "schema": {
               "format": "uuid",
               "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "set",
+            "required": false,
+            "schema": {
+              "default": "core",
+              "enum": [
+                "core",
+                "sdlc"
+              ],
+              "title": "Set",
               "type": "string"
             }
           }
@@ -2353,6 +2649,50 @@
           }
         },
         "summary": "List Events",
+        "tags": [
+          "executions"
+        ]
+      }
+    },
+    "/api/v1/agents/executions/{execution_id}/report": {
+      "get": {
+        "description": "Duration, model calls, tokens, cost, tool calls, approvals, test and scan results, pull requests, artifacts,\nand audit actions of the execution tree (DEMO-001 report). Computed from records, not written by a model.",
+        "operationId": "execution_report_api_v1_agents_executions__execution_id__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Execution Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execution Report",
         "tags": [
           "executions"
         ]

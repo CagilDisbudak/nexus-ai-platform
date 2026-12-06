@@ -17,12 +17,13 @@ from sqlalchemy import update
 from nexus_common.logging import configure_logging
 from nexus_knowledge import __version__
 from nexus_knowledge.answering import GatewayClient
-from nexus_knowledge.api import bases, documents, health, query
+from nexus_knowledge.api import bases, documents, health, query, repositories
+from nexus_knowledge.code.indexing import stale_repository_versions
 from nexus_knowledge.config import Settings, get_settings
 from nexus_knowledge.db import async_sessions, create_async
 from nexus_knowledge.ingestion import stale_versions
 from nexus_knowledge.jobs import CeleryJobQueue, JobQueue, create_celery
-from nexus_knowledge.models import DocumentVersion, OutboxEvent
+from nexus_knowledge.models import DocumentVersion, OutboxEvent, RepositoryVersion
 from nexus_knowledge.state import KnowledgeState
 from nexus_knowledge.storage import ObjectStore, build_object_store
 from nexus_knowledge.vectors import VectorIndex, build_vector_index
@@ -36,7 +37,8 @@ _SWEEP_INTERVAL_SECONDS = 60.0
 
 
 async def _requeue_stale(state: KnowledgeState, stop: asyncio.Event) -> None:
-    """Re-enqueue versions whose job was lost (publish failure, broker loss) or whose worker died."""
+    """Re-enqueue document and repository versions whose job was lost (publish failure, broker loss) or
+    whose worker died."""
     older_than = timedelta(seconds=state.settings.stale_ingestion_seconds)
     while not stop.is_set():
         try:
@@ -52,6 +54,22 @@ async def _requeue_stale(state: KnowledgeState, stop: asyncio.Event) -> None:
                 await anyio.to_thread.run_sync(state.jobs.ingest, version_id, "stale-job-sweeper")
             if ids:
                 logger.warning("stale_ingestion_requeued", versions=len(ids))
+            async with state.sessions() as session, session.begin():
+                repository_ids = await session.run_sync(
+                    lambda sync: stale_repository_versions(sync, older_than)
+                )
+                if repository_ids:
+                    await session.execute(
+                        update(RepositoryVersion)
+                        .where(RepositoryVersion.id.in_(repository_ids))
+                        .values(stage="queued")
+                    )
+            for version_id in repository_ids:
+                await anyio.to_thread.run_sync(
+                    state.jobs.index_repository, version_id, "stale-job-sweeper"
+                )
+            if repository_ids:
+                logger.warning("stale_repository_indexing_requeued", versions=len(repository_ids))
         except Exception as exc:  # noqa: BLE001 - the sweeper must survive transient failures
             logger.error("stale_ingestion_sweep_failed", error=type(exc).__name__)
         with contextlib.suppress(TimeoutError):
@@ -126,8 +144,9 @@ def create_app(
         title="NexusAI Knowledge Engine API",
         version=__version__,
         description=(
-            "Knowledge bases, document ingestion, and questions answered with citations. Every query is scoped "
-            "to the caller's organization and workspace. Errors use RFC 9457 problem details."
+            "Knowledge bases, document ingestion, questions answered with citations, and code intelligence "
+            "(repository indexing, code graph, change impact, semantic code search). Every query is scoped to "
+            "the caller's organization and workspace. Errors use RFC 9457 problem details."
         ),
         lifespan=lifespan,
         docs_url="/api/v1/knowledge/docs",
@@ -140,7 +159,13 @@ def create_app(
         max_request_bytes=settings.max_request_bytes,
     )
     install_exception_handlers(app)
-    for router in (health.router, bases.router, documents.router, query.router):
+    for router in (
+        health.router,
+        bases.router,
+        documents.router,
+        query.router,
+        repositories.router,
+    ):
         app.include_router(router)
     return app
 
