@@ -83,7 +83,11 @@ class ApprovalRequestSerializer(serializers.ModelSerializer[ApprovalRequest]):
     def get_requested_by(self, approval: ApprovalRequest) -> dict[str, str]:
         account = approval.requested_by_service_account
         if account is not None:
-            return {"type": "service_account", "id": str(account.pk), "label": account.name}
+            return {
+                "type": DecisionActorType.SERVICE_ACCOUNT.value,
+                "id": str(account.pk),
+                "label": account.name,
+            }
         user = approval.requested_by_user
         if user is None:  # pragma: no cover - a database constraint requires one requester
             return {"type": "system", "id": "", "label": "unknown"}
