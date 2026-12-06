@@ -2,17 +2,18 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 3 — Knowledge engine: **Done** (2026-12-06; branch `feat/phase-3-knowledge-engine`, PR #5 — merge
-awaits the user's confirmation). Next: Phase 4 (agent engine).
+**Current phase:** Phase 4 — Agent engine: **in progress** (branch `feat/phase-4-agent-engine`; Phase 3 merged to `main` as
+`c7260a4` on 2026-12-06). The user asked to complete Phases 4–11 one after another.
 **Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private).
 **Last updated:** 2026-12-06
 
 ## Next steps
 
-1. With the user's confirmation: mark PR #5 ready and merge it to `main`.
-2. Phase 4 (agent engine): read ROADMAP Phase 4, verify LangGraph versions, write the ADRs, then implement.
-3. Pending user decisions: `Security / Dependency review` on a private repository; Dependabot PRs #1, #3, #4 (#3 and #4
-   move to Django 6.1, outside the 5.2 LTS policy in ADR-0013).
+1. Phase 4 in this order: control plane (permissions, delegation tokens) → `services/agent-engine` (registry, skills,
+   executions, LangGraph worker, checkpoints, memory, SSE) → tests → Compose/CI → dashboard → ADRs/docs → verification.
+2. Pending user decision: `Security / Dependency review` — the auto-mode classifier blocks editing the workflow; the user
+   can edit `.github/workflows/security.yml` (add `&& !github.event.repository.private` to the job condition), allow it,
+   or make the repository public. Dependabot PRs #1/#3/#4 were closed (2026-12-06); Django major/minor updates ignored.
 
 ---
 
@@ -183,6 +184,30 @@ Design decisions (recorded in ADRs 0014–0017):
 Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active periodic provider health checks
 (passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
 of OpenAI/Anthropic/Gemini/Bedrock (no credentials), context summarization and memory selection (Phase 4).
+
+## Phase 4 — Agent engine (In progress)
+
+Design (to be recorded in ADRs 0022–0025):
+- `services/agent-engine` (package `nexus_agents`, database `nexus_agents`) owns agent definitions and immutable versions,
+  skills and skill versions, executions, events, tool invocations, LangGraph checkpoints, idempotency records, and memory
+  (supersedes ARCHITECTURE's plan to keep agent definitions in the control plane; same pattern as gateway/knowledge).
+- Background work on behalf of a user: at submission the agent engine exchanges the caller's credential for a control-plane
+  **delegation token** (`POST /internal/v1/delegations`, agent-engine service only): RS256 JWT bound to principal,
+  organization, workspace, execution, scopes ⊆ caller permissions, expiry = execution deadline. `/internal/v1/authorize`
+  accepts it (permissions = scopes ∩ current permissions; session/API key must still be valid), so the gateway and the
+  knowledge engine need no change. Stored encrypted (AES-256-GCM) on the execution for resumes.
+- Execution: Celery on RabbitMQ (`agents.execute`), LangGraph with the PostgreSQL checkpointer (thread = execution ID),
+  NexusAI lifecycle state machine (AGT-003), iteration/deadline/cancellation/token+cost budgets, permission re-check before
+  every tool call, side-effecting tool calls recorded with a unique key and never repeated on resume, events table + SSE.
+- Built-in tools (MCP hub arrives in P5): `knowledge_search` (read), `delegate_to_agent` (sub-execution; parallel calls run
+  concurrently), `recall_memory` (read), `propose_memory` (side effect: creates a memory awaiting human approval — MEM-004),
+  `create_report` (side effect: stores an artifact).
+- Skills: `SKILL.md` packages (frontmatter + instructions), validated, versioned per workspace; effective tools =
+  agent tools only (skills never add tools; requested extras are reported); scripts stored, never executed (sandbox in P6).
+- Memory: long-term records (preference, insight, summary, knowledge) with approval, full-text + recency retrieval,
+  deduplication, expiry, deletion, export; semantic retrieval deferred (P7/P9).
+- Default agents installed per workspace on request: Supervisor (delegates) and Research (knowledge_search).
+- Permissions: `agent:read`, `agent:configure`, `agent:execute`, `memory:read`, `memory:manage`.
 
 ## Phase 3 — Knowledge engine (Done, 2026-12-06)
 
