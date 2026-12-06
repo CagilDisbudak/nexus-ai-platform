@@ -1,0 +1,11 @@
+[project]
+name = "nexus-common"
+version = "0.1.0"
+description = "Framework-neutral utilities shared by NexusAI services (IDs, logging, redaction)."
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+dependencies = ["structlog==26.1.0"]
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"

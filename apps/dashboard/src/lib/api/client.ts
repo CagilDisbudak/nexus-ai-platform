@@ -9,6 +9,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Attach the access token and refresh it once on 401 (default true). */
   auth?: boolean;
+  /** Accept header (default application/json); streaming endpoints use text/event-stream. */
+  accept?: string;
 }
 
 /** Accepts API paths and absolute pagination URLs returned by the API (same origin). */
@@ -26,7 +28,7 @@ async function send(
   token: string | null,
 ): Promise<Response> {
   const headers: Record<string, string> = {
-    Accept: "application/json",
+    Accept: options.accept ?? "application/json",
     "X-Request-ID": newRequestId(),
   };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -93,6 +95,22 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (response.status === 204) return undefined as T;
   const contentType = response.headers.get("Content-Type") ?? "";
   return (contentType.includes("json") ? await response.json() : undefined) as T;
+}
+
+/**
+ * Like `apiRequest`, but returns the successful raw `Response` so callers can read a streaming body
+ * (Server-Sent Events over POST, which `EventSource` cannot do). Errors still become `ApiError`s.
+ */
+export async function apiStream(path: string, options: RequestOptions = {}): Promise<Response> {
+  let response = await send(path, options, useAuthStore.getState().accessToken);
+  if (response.status === 401) {
+    const token = await refreshAccessToken();
+    if (token === null) throw await parseProblem(response);
+    response = await send(path, options, token);
+    if (response.status === 401) useAuthStore.getState().clear();
+  }
+  if (!response.ok) throw await parseProblem(response);
+  return response;
 }
 
 /** Test-only hook to reset module state between tests. */

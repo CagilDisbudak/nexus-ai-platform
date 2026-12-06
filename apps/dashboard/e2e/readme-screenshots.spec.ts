@@ -7,15 +7,24 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
  * Regenerates the README screenshots from the real application (no mockups):
  *   make up && NEXUS_CAPTURE_SCREENSHOTS=1 pnpm --dir apps/dashboard test:e2e readme-screenshots
  * Data is created through the public API with synthetic people and organizations.
+ *
+ * The Playground screenshot shows a real local model when LM Studio is configured:
+ *   NEXUS_SCREENSHOT_LM_STUDIO_URL=http://host.docker.internal:1234/v1
+ *   NEXUS_SCREENSHOT_LM_STUDIO_MODEL=qwen/qwen3.6-35b-a3b
+ * Without them it shows the deterministic provider, which is labeled as simulated.
  */
 test.skip(
   !process.env.NEXUS_CAPTURE_SCREENSHOTS,
   "Set NEXUS_CAPTURE_SCREENSHOTS=1 to capture screenshots.",
 );
 test.use({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+// A real local model can take a while to answer on a developer machine.
+test.setTimeout(6 * 60_000);
 
 const OUTPUT_DIR = fileURLToPath(new URL("../../../docs/assets/screenshots/", import.meta.url));
 const PASSWORD = "Correct-Horse-Battery-Staple-2026";
+const LM_STUDIO_URL = process.env.NEXUS_SCREENSHOT_LM_STUDIO_URL ?? "";
+const LM_STUDIO_MODEL = process.env.NEXUS_SCREENSHOT_LM_STUDIO_MODEL ?? "";
 
 interface TokenBody {
   access_token: string;
@@ -104,10 +113,6 @@ test("capture README screenshots", async ({ page, baseURL }) => {
   });
   await teammates.dispose();
 
-  await page.goto(`/o/${org.slug}/w/default/overview`);
-  await expect(page.getByRole("heading", { level: 1, name: "Default" })).toBeVisible();
-  await capture(page, "02-overview");
-
   await page.goto(`/o/${org.slug}/members`);
   await expect(page.getByText("Priya Raman")).toBeVisible();
   await capture(page, "03-team-members");
@@ -129,4 +134,74 @@ test("capture README screenshots", async ({ page, baseURL }) => {
 
   await page.goto(`/o/${org.slug}/settings/security`);
   await capture(page, "08-security");
+
+  // Phase 2: model providers, budgets, usage, and the Playground.
+  const orgApi = `/api/v1/organizations/${org.id}`;
+  const simulated = await post<{ id: string }>(page.request, token, `${orgApi}/model-providers`, {
+    name: "Simulated",
+    kind: "deterministic",
+  });
+  await post(page.request, token, `${orgApi}/models`, {
+    provider_id: simulated.id,
+    alias: "echo-1",
+    provider_model: "echo-1",
+    priority: 200,
+  });
+  let playgroundModel = "echo-1";
+  if (LM_STUDIO_URL && LM_STUDIO_MODEL) {
+    const lmStudio = await post<{ id: string }>(page.request, token, `${orgApi}/model-providers`, {
+      name: "LM Studio",
+      kind: "lm_studio",
+      base_url: LM_STUDIO_URL,
+    });
+    playgroundModel = "qwen-local";
+    await post(page.request, token, `${orgApi}/models`, {
+      provider_id: lmStudio.id,
+      alias: playgroundModel,
+      provider_model: LM_STUDIO_MODEL,
+      context_window: 4096,
+      input_cost_per_million: "0.20",
+      output_cost_per_million: "0.60",
+      priority: 100,
+    });
+  }
+  await post(page.request, token, `${orgApi}/budgets`, {
+    scope: "organization",
+    period: "monthly",
+    limit_usd: "25",
+  });
+  for (const topic of ["refund policy", "card limits", "chargebacks", "settlement times"]) {
+    await post(page.request, token, "/api/v1/llm/chat/completions", {
+      workspace_id: payments.id,
+      model: "echo-1",
+      messages: [{ role: "user", content: `Summarize our ${topic}.` }],
+      max_tokens: 128,
+    });
+  }
+
+  await page.goto(`/o/${org.slug}/model-providers`);
+  await expect(page.getByRole("heading", { level: 1, name: "Model providers" })).toBeVisible();
+  await capture(page, "09-model-providers");
+
+  await page.goto(`/o/${org.slug}/w/default/playground`);
+  await page.getByRole("combobox", { name: "Model" }).click();
+  await page.getByRole("option", { name: new RegExp(`^${playgroundModel}`) }).click();
+  await page.getByRole("combobox", { name: "Reasoning" }).click();
+  await page.getByRole("option", { name: "Off", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Message" })
+    .fill("In two sentences, why does tenant isolation matter for an enterprise AI platform?");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 5 * 60_000 });
+  await expect(page.getByText("Time to first token")).toBeVisible();
+  await capture(page, "10-playground");
+
+  await page.goto(`/o/${org.slug}/llm-usage`);
+  await expect(page.getByRole("heading", { level: 1, name: "LLM usage" })).toBeVisible();
+  await capture(page, "11-llm-usage");
+
+  // Captured last so the overview shows the gateway's models, requests, and cost.
+  await page.goto(`/o/${org.slug}/w/default/overview`);
+  await expect(page.getByRole("heading", { level: 1, name: "Default" })).toBeVisible();
+  await capture(page, "02-overview");
 });
