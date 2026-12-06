@@ -300,13 +300,89 @@ Key constraints: unique `(organization_id, name)` on providers and `(organizatio
 `(budget_id, period_start)` on periods; non-negative money checks; partial indexes on open reservations and
 unpublished outbox rows. Usage records never store prompts or completions.
 
+## Phase 3 schema (`nexus_knowledge`, implemented)
+
+Every table carries `organization_id` and `workspace_id`, so tenant filters never need a join. Qdrant points are
+derived from `chunks` (point ID = chunk ID) and can be rebuilt (ADR-0019). Uploaded originals live in object
+storage under `org/<id>/ws/<id>/kb/<id>/doc/<id>/v<n>/<sha256>` (ADR-0018).
+
+```mermaid
+erDiagram
+    knowledge_bases ||--o{ documents : contains
+    documents ||--o{ document_versions : versions
+    documents |o--o| document_versions : "current_version_id"
+    document_versions ||--o{ chunks : "split into"
+    knowledge_bases {
+        uuid id PK
+        uuid organization_id
+        uuid workspace_id
+        string name "unique per workspace among active"
+        string embedding_backend
+        string embedding_model
+        int embedding_dimension
+        string collection "Qdrant collection"
+        string chunking_strategy "fixed | recursive | token | markdown"
+        int chunk_size
+        int chunk_overlap
+        float score_threshold
+        timestamptz deleted_at
+    }
+    documents {
+        uuid id PK
+        uuid knowledge_base_id FK
+        string title
+        uuid current_version_id FK "newest ready version"
+        int latest_version_number
+        timestamptz deleted_at
+    }
+    document_versions {
+        uuid id PK
+        uuid document_id FK
+        int version_number "unique per document"
+        string content_hash "SHA-256"
+        bigint size_bytes
+        string media_type
+        string filename
+        string object_key
+        string status "pending | processing | ready | failed"
+        string stage
+        int progress "0-100"
+        int attempts
+        int chunk_count
+        string error_code
+    }
+    chunks {
+        uuid id PK "also the Qdrant point ID"
+        uuid version_id FK
+        int chunk_index "unique per version"
+        text text
+        string section "heading path"
+        int page
+        int start_offset
+        int end_offset
+        int token_count
+    }
+```
+
+- **Constraints:** chunking strategy and `0 <= chunk_overlap < chunk_size` are checked; version `status` and
+  `progress` are checked; `(document_id, version_number)` and `(version_id, chunk_index)` are unique; active
+  knowledge base names are unique per workspace (partial unique index on `deleted_at IS NULL`).
+- **Indexes:** `(organization_id, workspace_id)` on knowledge bases, `(knowledge_base_id, content_hash)` for
+  deduplication, `(status, updated_at)` for the stale-job sweeper, `(knowledge_base_id, deleted_at)` for
+  listings, and the pending-outbox partial index.
+- **Status transitions:** `pending → processing → ready | failed`; a transient failure returns `processing →
+  pending` (up to five attempts); a manual retry moves `failed → pending`. Only `ready` versions become a
+  document's current version, and only a newer version replaces the current one.
+- **Deletion:** documents and knowledge bases are soft-deleted (`deleted_at`) and disappear from listings and
+  retrieval at once; a purge job then deletes vectors, stored files, and rows (versions and chunks cascade).
+
 ## Planned entities by owner
 
 | Owner (database) | Entities | Phase |
 |---|---|---|
 | Control plane (`nexus_control`) | ServiceAccount, Invitation, IntegrationCredential metadata, FeatureFlag, Agent, AgentVersion, Skill, SkillVersion, Workflow, WorkflowVersion (`version` for optimistic locking), ApprovalRequest, ApprovalDecision, Repository | P4–P8 |
 | LLM gateway (`nexus_gateway`) | Implemented in P2 (see above); planned: response cache entries, stored routing policies | P2+ |
-| Knowledge engine (`nexus_knowledge`) | KnowledgeBase, Document, DocumentVersion, DocumentChunk, IngestionJob, RepositoryIndex, EvaluationDataset, EvaluationCase, EvaluationRun, EvaluationResult | P3/P6/P7 |
+| Knowledge engine (`nexus_knowledge`) | Implemented in P3 (see above); planned: RepositoryIndex, EvaluationDataset, EvaluationCase, EvaluationRun, EvaluationResult | P6/P7 |
 | Agent engine (`nexus_agents`) | WorkflowExecution, AgentExecution, ExecutionCheckpoint (LangGraph), ExecutionEvent, ToolInvocation, MemoryRecord, Artifact metadata, IdempotencyRecord | P4 |
 | Integration hub (`nexus_integrations`) | MCPServer, MCPTool, ToolPolicy, IntegrationCredential (encrypted), WebhookSubscription | P5 |
 | Every owner | OutboxEvent, ProcessedEvent, IdempotencyRecord (where it accepts idempotent commands) | P4/P8 |

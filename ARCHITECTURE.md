@@ -81,9 +81,10 @@ planned additions; a unit is created only in the phase that gives it real behavi
 | `postgres` | Database server | PostgreSQL 18 | hosts one database per owning service | core | P1 | Implemented |
 | `redis` | Cache / coordination | Redis 8 | ephemeral only | core | P1 | Implemented |
 | `llm-gateway` | API service | FastAPI, LiteLLM SDK, SQLAlchemy 2.1, Alembic | `nexus_gateway` (providers, models, budgets, usage, outbox) | core | P2 | Implemented |
-| `knowledge-engine` + `knowledge-worker` | API + Celery worker | FastAPI, Celery | `nexus_knowledge` + Qdrant collections + object storage | core | P3 | Planned |
-| `rabbitmq` | Job broker | RabbitMQ | queue state | core | P3 | Planned |
-| `qdrant` | Vector store | Qdrant | derived vectors | core | P3 | Planned |
+| `knowledge-engine` + `knowledge-worker` | API + Celery worker | FastAPI, Celery, fastembed (ONNX), SQLAlchemy 2.1, Alembic | `nexus_knowledge` (knowledge bases, documents, versions, chunks, outbox) + Qdrant collections + object storage | core | P3 | Implemented |
+| `rabbitmq` | Job broker | RabbitMQ 4.4 | queue state | core | P3 | Implemented |
+| `qdrant` | Vector store | Qdrant 1.20 | derived vectors | core | P3 | Implemented |
+| `object-store` | Object storage (S3 API) | SeaweedFS 4.56 | uploaded originals | core | P3 | Implemented |
 | `agent-engine` | API + workers | FastAPI, LangGraph | `nexus_agents` (executions, checkpoints, tool invocations, memory) | core | P4 | Planned |
 | `mcp-hub` + `mcp-demo-server` | Integration service + MCP server | MCP SDK, FastAPI | `nexus_integrations` (servers, tools, credentials) | core | P5 | Planned |
 | `sandbox-runner` | Isolated execution | Ephemeral containers with an isolation boundary (decided in P6) | artifacts in object storage | core | P6 | Planned |
@@ -214,12 +215,12 @@ Full schema and ER diagrams: [docs/architecture/data-model.md](docs/architecture
 | MCP SDK | Standardized tool, resource, and prompt integration | Bypassing tool policy | core | P5 | planned |
 | PostgreSQL | Transactional source of truth for every service | Vector similarity search, event streaming | core | P1 | 0007 |
 | Redis | Caching, rate-limit counters, ephemeral coordination, SSE fan-out | Source of truth, job broker, sole idempotency guard | core | P1 | 0007 |
-| RabbitMQ + Celery | Background jobs: ingestion, embeddings, indexing, scheduled evaluations, reports | Durable domain event log | core | P3 | 0006 |
+| RabbitMQ + Celery | Background jobs: ingestion, embeddings, indexing, scheduled evaluations, reports | Durable domain event log | core | P3 | 0006, 0018 |
 | Kafka | Durable, replayable domain events between components | Task queues, request/response | enterprise | P8 | 0006 |
-| Qdrant | Vector retrieval | Source of truth | core | P3 | planned |
+| Qdrant | Vector retrieval with mandatory tenant filters | Source of truth | core | P3 | 0019 |
 | Elasticsearch | Lexical (BM25) retrieval for hybrid search | Source of truth, logs | enterprise | P7 | planned |
 | Neo4j | Relationship exploration for knowledge and code graphs | Source of truth | enterprise | P6/P7 | planned |
-| Sentence Transformers | Local embeddings and reranking | — | core | P3 | planned |
+| Sentence Transformers models on ONNX Runtime (fastembed) | Local embeddings (reranking in P7) | — | core | P3 | 0020 |
 | Tree-sitter | Language-aware code parsing | — | core | P6 | planned |
 | Pydantic | Schemas and validated configuration in Python services | — | core | P1 | — |
 | structlog | Structured JSON logging with context variables | — | core | P1 | — |
@@ -234,7 +235,7 @@ Full schema and ER diagrams: [docs/architecture/data-model.md](docs/architecture
 | NGINX | Edge routing (path-based) and static file serving | Application logic | core | P1 | 0011 |
 | OpenTelemetry, Prometheus, Grafana | Traces, metrics, dashboards | Business data | observability | P9 | planned |
 | Langfuse (default) / LangSmith (optional) | LLM traces, evaluations, prompt analytics | Source of truth for executions | observability | P9 | planned |
-| Object storage (MinIO / S3) | Documents, artifacts, sandbox outputs | Metadata (PostgreSQL) | core | P3 | planned |
+| Object storage (S3 API: SeaweedFS by default, AWS S3 or compatible) | Documents, artifacts, sandbox outputs | Metadata (PostgreSQL) | core | P3 | 0018 |
 | AWS Bedrock / AgentCore | Optional managed models and agent runtime | Default local execution | cloud | P10 | planned |
 | Testcontainers | Real PostgreSQL (and later Kafka, etc.) in integration tests | — | test | P1 | — |
 | Playwright, Vitest, Pytest, Hypothesis | End-to-end, component, backend, and property-based tests | — | test | P1 | — |
@@ -308,7 +309,9 @@ Host ports are configurable in `.env`. Defaults avoid common development ports; 
 | 55432 | postgres | `127.0.0.1` only |
 | 56379 | redis | `127.0.0.1` only |
 | 8302 | llm-gateway | Direct gateway access for development (`127.0.0.1`) |
-| 8303–8304, 563xx | reserved | Knowledge engine, agent engine, MCP hub, Qdrant (later phases) |
+| 8303 | knowledge-engine | Direct knowledge API access for development (`127.0.0.1`) |
+| 56372 / 56333 / 56390 | rabbitmq / qdrant / object-store (S3) | `127.0.0.1` only |
+| 8304, other 563xx | reserved | Agent engine, MCP hub (later phases) |
 
 **Resource note:** the enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) needs roughly 6–8 GB of
 memory available to Docker in addition to the core profile. See [ROADMAP.md](ROADMAP.md) for the hardware
@@ -368,7 +371,8 @@ security updates at build time and are scanned with Trivy in CI. Rationale: [ADR
 | Data | PostgreSQL 18.7, Redis 8.12.1 | PostgreSQL 19.0 is available but newly released |
 | Edge and dashboard | NGINX 1.31.7 mainline (`nginxinc/nginx-unprivileged`) | Non-root; the 1.30.6 stable image ships NGINX CVEs fixed in 1.30.7, which has no image yet ([ADR-0013](docs/adr/0013-dependency-version-policy.md)) |
 | LLM gateway (P2) | FastAPI 0.165.2, Starlette 1.10, SQLAlchemy 2.1.10, Alembic 1.20.1, LiteLLM 1.112.2 (SDK), httpx 0.29, uvicorn 0.55 | Verified at Phase 2 start; compromised LiteLLM 1.82.7/1.82.8 are absent from PyPI |
-| Later phases (re-verify at phase start) | LangGraph 1.2.x, LangChain 1.5.x, MCP SDK 2.3.x, Celery 5.7.x, Qdrant 1.20.x | |
+| Knowledge engine (P3) | Celery 5.7.0, qdrant-client 1.20.0, fastembed 0.9.1 (ONNX Runtime 1.32), pypdf 7.2.0, python-docx 1.2.0, boto3 1.44.19; images Qdrant 1.20.3, RabbitMQ 4.4.1, SeaweedFS 4.56 | Verified at Phase 3 start (2026-12-06); MinIO's community edition is archived (ADR-0018) |
+| Later phases (re-verify at phase start) | LangGraph 1.2.x, LangChain 1.5.x, MCP SDK 2.3.x | |
 
 ## 16. Constraints and open decisions
 

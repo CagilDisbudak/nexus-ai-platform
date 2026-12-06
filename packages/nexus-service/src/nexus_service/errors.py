@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from nexus_gateway.context import get_request_context
+from nexus_service.context import get_request_context
 
 logger = structlog.get_logger("nexus.errors")
 PROBLEM_CONTENT_TYPE = "application/problem+json"

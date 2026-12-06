@@ -5,9 +5,13 @@ description = "Shared pytest plugins for NexusAI services (real PostgreSQL via T
 requires-python = ">=3.13,<3.14"
 license = "MIT"
 dependencies = [
+  "nexus-service",
   "pytest==9.2.0",
   "testcontainers[postgres]==4.15.0",
 ]
+
+[tool.uv.sources]
+nexus-service = { workspace = true }
 
 [project.entry-points.pytest11]
 nexus_testing = "nexus_testing.plugin"

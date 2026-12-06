@@ -18,8 +18,8 @@ from typing import Any
 import httpx
 from fastapi import Request
 
-from nexus_gateway.context import get_request_context
-from nexus_gateway.errors import ProblemError
+from nexus_service.context import get_request_context
+from nexus_service.errors import ProblemError
 
 _MAX_CACHE_ENTRIES = 10_000
 
@@ -146,7 +146,7 @@ class ControlPlaneAuthorizer:
                 400, "validation_error", "Invalid organization or workspace identifier."
             )
         raise ProblemError(
-            503, "authorization_unavailable", "The authorization service rejected the gateway."
+            503, "authorization_unavailable", "The authorization service rejected this service."
         )
 
     def invalidate(self) -> None:

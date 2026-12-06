@@ -10,11 +10,11 @@ from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from nexus_gateway.api.deps import authorize, get_state
-from nexus_gateway.errors import ProblemError
 from nexus_gateway.providers.types import ChatRequest
 from nexus_gateway.routing import Requirements, RoutingSpec
 from nexus_gateway.schemas import ChatCompletionRequest
 from nexus_gateway.service import ChatCall, ChatService, Completion
+from nexus_service.errors import ProblemError
 
 router = APIRouter(prefix="/api/v1/llm", tags=["chat"])
 

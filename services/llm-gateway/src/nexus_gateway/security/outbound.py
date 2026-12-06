@@ -14,7 +14,7 @@ import ipaddress
 import socket
 from urllib.parse import urlsplit
 
-from nexus_gateway.errors import ProblemError
+from nexus_service.errors import ProblemError
 
 
 def _reject(detail: str) -> ProblemError:

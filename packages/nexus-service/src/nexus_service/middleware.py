@@ -12,7 +12,7 @@ from typing import Any
 import structlog
 
 from nexus_common.ids import uuid7
-from nexus_gateway.context import RequestContext, reset_request_context, set_request_context
+from nexus_service.context import RequestContext, reset_request_context, set_request_context
 
 Scope = MutableMapping[str, Any]
 Message = MutableMapping[str, Any]

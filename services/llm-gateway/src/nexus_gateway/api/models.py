@@ -15,7 +15,6 @@ from sqlalchemy.orm import joinedload
 from nexus_gateway.api.deps import authorize, get_session, require_org
 from nexus_gateway.api.providers import get_provider
 from nexus_gateway.audit import enqueue_audit_event
-from nexus_gateway.errors import ProblemError, not_found
 from nexus_gateway.models import ModelDeployment
 from nexus_gateway.providers.discovery import detect_capabilities
 from nexus_gateway.providers.registry import classification_permits
@@ -26,7 +25,8 @@ from nexus_gateway.schemas import (
     ModelUpdate,
     ProviderSummary,
 )
-from nexus_gateway.security.authz import AuthContext
+from nexus_service.authz import AuthContext
+from nexus_service.errors import ProblemError, not_found
 
 router = APIRouter(tags=["models"])
 Session = Annotated[AsyncSession, Depends(get_session)]

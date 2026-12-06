@@ -5,6 +5,7 @@ import { newRequestId } from "@/lib/utils";
 
 export interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+  /** JSON-serializable value, or `FormData` for multipart uploads. */
   body?: unknown;
   signal?: AbortSignal;
   /** Attach the access token and refresh it once on 401 (default true). */
@@ -31,13 +32,19 @@ async function send(
     Accept: options.accept ?? "application/json",
     "X-Request-ID": newRequestId(),
   };
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  // FormData (file uploads) is sent as-is so the browser sets the multipart boundary; the body can be
+  // re-sent unchanged after a token refresh.
+  const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
+  if (options.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
+  let body: BodyInit | undefined;
+  if (isForm) body = options.body as FormData;
+  else if (options.body !== undefined) body = JSON.stringify(options.body);
   try {
     return await fetch(toRequestPath(path), {
       method: options.method ?? "GET",
       headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body,
       credentials: "same-origin",
       signal: options.signal,
     });

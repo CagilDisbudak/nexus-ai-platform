@@ -110,8 +110,11 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
 | `model:configure` | organization | | ✓ | | ✓ | | | | |
 | `model:invoke` | workspace | | ✓ | ✓ | ✓ | | | | |
 | `usage:read` | organization | | ✓ | | ✓ | ✓ | ✓ | ✓ | |
+| `knowledge:read` | workspace | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `knowledge:manage` | workspace | | ✓ | | ✓ | | | | |
+| `knowledge:query` | workspace | | ✓ | ✓ | ✓ | | | | ✓ |
 
-Later phases extend the catalog (for example `agent:execute`, `knowledge:write`, `tool:execute_write`,
+Later phases extend the catalog (for example `agent:execute`, `tool:execute_write`,
 `approval:approve`) and update this table. `model:configure` is never grantable to API keys.
 
 ### 3.3 Rules

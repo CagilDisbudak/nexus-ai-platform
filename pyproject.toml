@@ -2,7 +2,14 @@
 # This root is virtual (no [project]); each member declares its own runtime dependencies.
 
 [tool.uv.workspace]
-members = ["apps/control-plane", "services/llm-gateway", "packages/nexus-common", "packages/nexus-testing"]
+members = [
+  "apps/control-plane",
+  "services/llm-gateway",
+  "services/knowledge-engine",
+  "packages/nexus-common",
+  "packages/nexus-service",
+  "packages/nexus-testing",
+]
 
 [tool.uv]
 required-version = ">=0.13.0"
@@ -10,6 +17,7 @@ required-version = ">=0.13.0"
 [tool.uv.sources]
 nexus-testing = { workspace = true }
 nexus-common = { workspace = true }
+nexus-service = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -53,7 +61,7 @@ ignore = [
 "services/*/src/*/api/*.py" = ["ARG001"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["nexus_control", "nexus_gateway", "nexus_common", "nexus_testing"]
+known-first-party = ["nexus_control", "nexus_gateway", "nexus_knowledge", "nexus_common", "nexus_service", "nexus_testing"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
@@ -66,12 +74,35 @@ python_version = "3.13"
 strict = true
 warn_unreachable = true
 plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
-mypy_path = ["apps/control-plane/src", "services/llm-gateway/src", "packages/nexus-common/src", "packages/nexus-testing/src"]
+mypy_path = [
+  "apps/control-plane/src",
+  "services/llm-gateway/src",
+  "services/knowledge-engine/src",
+  "packages/nexus-common/src",
+  "packages/nexus-service/src",
+  "packages/nexus-testing/src",
+]
 exclude = ["/migrations/"]
 
 [[tool.mypy.overrides]]
-module = ["testcontainers.*", "drf_spectacular_sidecar.*", "corsheaders.*", "whitenoise.*"]
+module = [
+  "testcontainers.*",
+  "drf_spectacular_sidecar.*",
+  "corsheaders.*",
+  "whitenoise.*",
+  "boto3",
+  "boto3.*",
+  "botocore.*",
+  "celery",
+  "celery.*",
+]
 ignore_missing_imports = true
+
+# Celery and kombu ship without type information; keep their untyped surface in these two modules.
+[[tool.mypy.overrides]]
+module = ["nexus_knowledge.jobs", "nexus_knowledge.worker"]
+disallow_untyped_calls = false
+disallow_untyped_decorators = false
 
 [tool.django-stubs]
 django_settings_module = "nexus_control.settings"
