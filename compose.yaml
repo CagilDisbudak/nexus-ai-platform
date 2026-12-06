@@ -278,8 +278,13 @@ services:
     image: nexus/knowledge-engine:local
     command: ["nexus-knowledge", "worker", "--concurrency", "1"]
     environment: *knowledge-env
+    # The worker serves no HTTP; it is healthy when it answers a ping through the broker.
     healthcheck:
-      disable: true
+      test: ["CMD-SHELL", "celery -A nexus_knowledge.worker inspect ping -d \"celery@$$HOSTNAME\" --timeout 10 >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 20s
+      start_period: 60s
+      retries: 3
     depends_on:
       knowledge-migrate:
         condition: service_completed_successfully
