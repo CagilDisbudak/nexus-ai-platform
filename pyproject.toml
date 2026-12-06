@@ -15,7 +15,7 @@ nexus-common = { workspace = true }
 dev = [
   "nexus-testing",
   "ruff==0.17.6",
-  "django-stubs[compatible-mypy]==5.2.9",
+  "django-stubs[compatible-mypy]==6.1.2",
   "djangorestframework-stubs[compatible-mypy]==3.16.9",
   "pytest==9.2.0",
   "pytest-django==4.14.0",
