@@ -85,7 +85,13 @@ class FakeControlPlane:
     issued: list[dict[str, Any]] = field(default_factory=list)
 
     async def delegate(
-        self, credential: str, *, workspace_id: uuid.UUID, scopes: list[str], ttl_seconds: int, reference: str
+        self,
+        credential: str,
+        *,
+        workspace_id: uuid.UUID,
+        scopes: list[str],
+        ttl_seconds: int,
+        reference: str,
     ) -> Delegation:
         caller = self.authorizer.principals[credential]
         token = f"delegation-{uuid.uuid4().hex}"
@@ -98,14 +104,23 @@ class FakeControlPlane:
             workspaces=dict(caller.workspaces),
             api_key_id=caller.api_key_id,
         )
-        self.issued.append({"token": token, "scopes": scopes, "reference": reference, "ttl": ttl_seconds})
-        return Delegation(token, str(uuid.uuid4()), datetime.now(UTC) + timedelta(seconds=ttl_seconds), sorted(scopes))
+        self.issued.append(
+            {"token": token, "scopes": scopes, "reference": reference, "ttl": ttl_seconds}
+        )
+        return Delegation(
+            token,
+            str(uuid.uuid4()),
+            datetime.now(UTC) + timedelta(seconds=ttl_seconds),
+            sorted(scopes),
+        )
 
 
 Responder = Callable[[dict[str, Any]], dict[str, Any]]
 
 
-def reply(content: str = "", tool_calls: list[dict[str, Any]] | None = None, tokens: int = 50) -> dict[str, Any]:
+def reply(
+    content: str = "", tool_calls: list[dict[str, Any]] | None = None, tokens: int = 50
+) -> dict[str, Any]:
     return {"content": content, "tool_calls": tool_calls or [], "tokens": tokens}
 
 
@@ -119,7 +134,13 @@ def call(name: str, arguments: dict[str, Any], call_id: str | None = None) -> di
 
 def agent_of(body: dict[str, Any]) -> str:
     system = body["messages"][0]["content"]
-    return "supervisor" if "Supervisor agent" in system else "research" if "Research agent" in system else "custom"
+    return (
+        "supervisor"
+        if "Supervisor agent" in system
+        else "research"
+        if "Research agent" in system
+        else "custom"
+    )
 
 
 def last_role(body: dict[str, Any]) -> str:
@@ -164,7 +185,15 @@ class FakeGateway:
 class FakeKnowledge:
     calls: list[dict[str, Any]] = field(default_factory=list)
 
-    async def search(self, token: str, *, workspace_id: uuid.UUID, query: str, top_k: int, knowledge_base_ids: list[uuid.UUID]) -> dict[str, Any]:
+    async def search(
+        self,
+        token: str,
+        *,
+        workspace_id: uuid.UUID,
+        query: str,
+        top_k: int,
+        knowledge_base_ids: list[uuid.UUID],
+    ) -> dict[str, Any]:
         self.calls.append({"token": token, "query": query, "kbs": knowledge_base_ids})
         return {
             "status": "answered",
@@ -205,7 +234,13 @@ class Env:
         return await run_execution(self.worker, uuid.UUID(str(execution_id)))
 
 
-def _wire(rt: Runtime, authorizer: FakeAuthorizer, control: FakeControlPlane, gateway: FakeGateway, knowledge: FakeKnowledge) -> None:
+def _wire(
+    rt: Runtime,
+    authorizer: FakeAuthorizer,
+    control: FakeControlPlane,
+    gateway: FakeGateway,
+    knowledge: FakeKnowledge,
+) -> None:
     rt.authorizer = authorizer  # type: ignore[assignment]
     rt.control_plane = control  # type: ignore[assignment]
     rt.gateway = gateway  # type: ignore[assignment]
@@ -220,7 +255,10 @@ async def env(settings: Settings) -> AsyncIterator[Env]:
     knowledge = FakeKnowledge()
     queue = RecordingQueue()
     app = create_app(settings, jobs=queue)
-    async with app.router.lifespan_context(app), runtime(settings, with_checkpointer=True) as worker:
+    async with (
+        app.router.lifespan_context(app),
+        runtime(settings, with_checkpointer=True) as worker,
+    ):
         state: AgentsState = app.state.agents
         _wire(state.rt, authorizer, control, gateway, knowledge)
         _wire(worker, authorizer, control, gateway, knowledge)
@@ -243,11 +281,16 @@ class Tenant:
         return {"Authorization": f"Bearer {self.token}"}
 
 
-def make_tenant(env: Env, permissions: frozenset[str] = ALL, *, like: Tenant | None = None) -> Tenant:
+def make_tenant(
+    env: Env, permissions: frozenset[str] = ALL, *, like: Tenant | None = None
+) -> Tenant:
     organization_id = like.organization_id if like else uuid.uuid4()
     workspace_id = like.workspace_id if like else uuid.uuid4()
     token, user_id = add_principal(
-        env.authorizer, organization_id=organization_id, workspaces={workspace_id: "internal"}, permissions=permissions
+        env.authorizer,
+        organization_id=organization_id,
+        workspaces={workspace_id: "internal"},
+        permissions=permissions,
     )
     return Tenant(organization_id, workspace_id, token, user_id)
 
@@ -259,13 +302,17 @@ def tenant(env: Env) -> Tenant:
 
 async def install_defaults(env: Env, tenant: Tenant) -> dict[str, dict[str, Any]]:
     response = await env.client.post(
-        "/api/v1/agents/defaults", params={"workspace_id": str(tenant.workspace_id)}, headers=tenant.headers
+        "/api/v1/agents/defaults",
+        params={"workspace_id": str(tenant.workspace_id)},
+        headers=tenant.headers,
     )
     assert response.status_code == 200, response.text
     return {agent["key"]: agent for agent in response.json()}
 
 
-async def submit(env: Env, tenant: Tenant, agent: str, task: str, *, key: str | None = None, **extra: Any) -> httpx.Response:
+async def submit(
+    env: Env, tenant: Tenant, agent: str, task: str, *, key: str | None = None, **extra: Any
+) -> httpx.Response:
     headers = dict(tenant.headers)
     if key:
         headers["Idempotency-Key"] = key
@@ -289,13 +336,17 @@ async def create_agent(env: Env, tenant: Tenant, key: str, **config: Any) -> dic
 
 
 async def detail(env: Env, tenant: Tenant, execution_id: str) -> dict[str, Any]:
-    response = await env.client.get(f"/api/v1/agents/executions/{execution_id}", headers=tenant.headers)
+    response = await env.client.get(
+        f"/api/v1/agents/executions/{execution_id}", headers=tenant.headers
+    )
     assert response.status_code == 200, response.text
     return dict(response.json())
 
 
 async def events(env: Env, tenant: Tenant, execution_id: str) -> list[dict[str, Any]]:
-    response = await env.client.get(f"/api/v1/agents/executions/{execution_id}/events", headers=tenant.headers)
+    response = await env.client.get(
+        f"/api/v1/agents/executions/{execution_id}/events", headers=tenant.headers
+    )
     return list(response.json())
 
 
@@ -306,16 +357,40 @@ def supervisor_research_responder(*, report: bool = True, parallel: bool = False
         agent, role = agent_of(body), last_role(body)
         if agent == "research":
             if role == "user":
-                return reply("I will search the knowledge base.", [call("knowledge_search", {"query": "refund duration"})])
+                return reply(
+                    "I will search the knowledge base.",
+                    [call("knowledge_search", {"query": "refund duration"})],
+                )
             return reply("Refunds take 14 days (Refund policy, v2).")
         tool_results = [m for m in body["messages"] if m["role"] == "tool"]
         if role == "user":
-            calls = [call("delegate_to_agent", {"agent": "research", "task": "How long do refunds take?"}, "c1")]
+            calls = [
+                call(
+                    "delegate_to_agent",
+                    {"agent": "research", "task": "How long do refunds take?"},
+                    "c1",
+                )
+            ]
             if parallel:
-                calls.append(call("delegate_to_agent", {"agent": "research", "task": "Are there exceptions?"}, "c2"))
+                calls.append(
+                    call(
+                        "delegate_to_agent",
+                        {"agent": "research", "task": "Are there exceptions?"},
+                        "c2",
+                    )
+                )
             return reply("I will ask the research agent.", calls)
         if report and not any('"saved": true' in m["content"] for m in tool_results):
-            return reply("Saving the report.", [call("create_report", {"title": "Refunds", "content": "# Refunds\n14 days."}, "r1")])
+            return reply(
+                "Saving the report.",
+                [
+                    call(
+                        "create_report",
+                        {"title": "Refunds", "content": "# Refunds\n14 days."},
+                        "r1",
+                    )
+                ],
+            )
         return reply("Refunds take 14 days (Refund policy, v2). The report is saved.")
 
     return respond

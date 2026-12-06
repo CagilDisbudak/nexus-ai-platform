@@ -12,6 +12,9 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
  *   NEXUS_SCREENSHOT_LM_STUDIO_URL=http://host.docker.internal:1234/v1
  *   NEXUS_SCREENSHOT_LM_STUDIO_MODEL=qwen/qwen3.6-35b-a3b
  * Without them it shows the deterministic provider, which is labeled as simulated.
+ *
+ * NEXUS_SCREENSHOT_ONLY=15-agents,16-skills refreshes only the named screenshots (the flow still runs), so
+ * screenshots taken with a real model are not replaced by simulated ones.
  */
 test.skip(
   !process.env.NEXUS_CAPTURE_SCREENSHOTS,
@@ -25,6 +28,12 @@ const OUTPUT_DIR = fileURLToPath(new URL("../../../docs/assets/screenshots/", im
 const PASSWORD = "Correct-Horse-Battery-Staple-2026";
 const LM_STUDIO_URL = process.env.NEXUS_SCREENSHOT_LM_STUDIO_URL ?? "";
 const LM_STUDIO_MODEL = process.env.NEXUS_SCREENSHOT_LM_STUDIO_MODEL ?? "";
+const ONLY = new Set(
+  (process.env.NEXUS_SCREENSHOT_ONLY ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean),
+);
 
 /** Synthetic policies for the knowledge screenshots: [filename, title, Markdown]. */
 const KNOWLEDGE_DOCUMENTS: [string, string, string][] = [
@@ -83,6 +92,9 @@ async function post<T>(
 }
 
 async function capture(page: Page, name: string): Promise<void> {
+  if (ONLY.size > 0 && !ONLY.has(name)) {
+    return;
+  }
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: `${OUTPUT_DIR}${name}.png` });
 }
@@ -188,7 +200,8 @@ test("capture README screenshots", async ({ page, baseURL }) => {
       provider_id: lmStudio.id,
       alias: playgroundModel,
       provider_model: LM_STUDIO_MODEL,
-      context_window: 4096,
+      supports_tools: true,
+      context_window: 8192,
       input_cost_per_million: "0.20",
       output_cost_per_million: "0.60",
       priority: 100,
@@ -288,6 +301,63 @@ test("capture README screenshots", async ({ page, baseURL }) => {
     timeout: 5 * 60_000,
   });
   await capture(page, "13-knowledge-answer");
+
+  // Phase 4: default agents, a skill, approved memory, and (with a real model) a multi-agent execution
+  // followed live in the dashboard.
+  const agentsApi = `/api/v1/agents`;
+  const workspaceQuery = `workspace_id=${defaultWorkspace?.id}`;
+  await post(page.request, token, `${agentsApi}/defaults?${workspaceQuery}`, {});
+  await post(
+    page.request,
+    token,
+    `${agentsApi}/skills/catalog/incident-analysis/install?${workspaceQuery}`,
+    {},
+  );
+  await post(
+    page.request,
+    token,
+    `${agentsApi}/skills/catalog/rest-api-design/install?${workspaceQuery}`,
+    {},
+  );
+  for (const [content, kind] of [
+    ["Support answers about refunds must name the policy document and its version.", "preference"],
+    ["Business card limit questions usually come from finance team leads.", "insight"],
+  ]) {
+    await post(page.request, token, `${agentsApi}/memory`, {
+      workspace_id: defaultWorkspace?.id,
+      content,
+      kind,
+    });
+  }
+  await page.goto(`/o/${org.slug}/w/default/agents`);
+  await expect(page.getByRole("button", { name: "Run Supervisor" })).toBeVisible();
+  await capture(page, "15-agents");
+
+  if (LM_STUDIO_URL && LM_STUDIO_MODEL) {
+    await page.getByRole("button", { name: "Run Supervisor" }).click();
+    const runDialog = page.getByRole("dialog", { name: "Run Supervisor" });
+    await runDialog
+      .getByLabel("Task")
+      .fill(
+        "How long does a refund take after the item arrives, and what happens without a receipt? " +
+          "Ask the research agent, then save a short report.",
+      );
+    await runDialog.getByRole("button", { name: "Run agent" }).click();
+    await expect(page).toHaveURL(/\/w\/default\/executions\/[0-9a-f-]{36}$/);
+    const timeline = page.getByRole("region", { name: "Execution timeline" });
+    await expect(timeline.getByText("Timeline ended · Completed")).toBeVisible({
+      timeout: 8 * 60_000,
+    });
+    await capture(page, "14-agent-execution");
+  }
+
+  await page.goto(`/o/${org.slug}/w/default/skills`);
+  await expect(page.getByRole("link", { name: "incident-analysis" })).toBeVisible();
+  await capture(page, "16-skills");
+
+  await page.goto(`/o/${org.slug}/w/default/memory`);
+  await expect(page.getByText(/finance team leads/)).toBeVisible();
+  await capture(page, "17-memory");
 
   // Captured last so the overview shows the gateway's models, requests, and cost.
   await page.goto(`/o/${org.slug}/w/default/overview`);

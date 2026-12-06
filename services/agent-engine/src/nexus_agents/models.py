@@ -26,6 +26,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -194,10 +195,18 @@ class Execution(TimestampMixin, Base):
 
 
 class ExecutionEvent(Base):
-    """Timeline entries for an execution tree; `id` orders events and is the SSE event ID."""
+    """Timeline entries for an execution tree.
+
+    `tx_id` is the ID of the inserting transaction. Concurrent transactions (parallel sub-agents) commit in a
+    different order than they draw IDs, so live readers order by `(tx_id, id)` and only read transactions
+    older than every transaction still in progress (see `api.executions.committed_events`).
+    """
 
     __tablename__ = "execution_events"
-    __table_args__ = (Index("ix_execution_events_root_id", "root_execution_id", "id"),)
+    __table_args__ = (
+        Index("ix_execution_events_root_id", "root_execution_id", "id"),
+        Index("ix_execution_events_root_tx", "root_execution_id", "tx_id", "id"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     organization_id: Mapped[uuid.UUID] = _uuid()
@@ -206,6 +215,9 @@ class ExecutionEvent(Base):
     execution_id: Mapped[uuid.UUID] = _uuid(ForeignKey("executions.id", ondelete="CASCADE"))
     type: Mapped[str] = mapped_column(String(48))
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    tx_id: Mapped[int] = mapped_column(
+        BigInteger, server_default=text("(pg_current_xact_id()::text)::bigint")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

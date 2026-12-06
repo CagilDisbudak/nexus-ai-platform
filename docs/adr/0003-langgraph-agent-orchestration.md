@@ -39,4 +39,8 @@ idempotency keys so a resumed graph never repeats them.
 
 ## Current implementation status
 
-Planned for Phase 4.
+Implemented in Phase 4 as described in [ADR-0023](0023-agent-execution-engine.md). LangChain turned out
+to be unnecessary: models are reached through the NexusAI LLM gateway's OpenAI-compatible API and tools are
+NexusAI functions. Checkpoints are tenant-scoped through their execution and are not encrypted separately;
+the delegation token, the only credential an execution holds, is encrypted
+([ADR-0022](0022-agent-engine-ownership-and-delegated-authorization.md)).

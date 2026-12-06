@@ -193,10 +193,17 @@ class SkillVersionOut(BaseModel):
     input_schema: dict[str, Any] | None
     output_schema: dict[str, Any] | None
     instructions: str
+    skill_md: str = Field(description="The SKILL.md text exactly as submitted.")
     files: list[str]
     warnings: list[str]
     content_hash: str
     created_at: datetime
+
+
+class SkillVersionDetail(SkillVersionOut):
+    file_contents: dict[str, str] = Field(
+        description="Extra package files by path (stored, never executed)."
+    )
 
 
 class SkillOut(BaseModel):
@@ -280,11 +287,21 @@ class ArtifactOut(BaseModel):
     created_at: datetime
 
 
+class SkillSnapshot(BaseModel):
+    """The skill versions an execution ran with (pinned by its agent version)."""
+
+    id: uuid.UUID
+    name: str
+    version: str
+    allowed_tools: list[str]
+    content_hash: str | None = None
+
+
 class ExecutionDetail(ExecutionSummary):
     children: list[ExecutionSummary]
     tool_invocations: list[ToolInvocationOut]
     artifacts: list[ArtifactOut]
-    skills: list[dict[str, Any]]
+    skills: list[SkillSnapshot]
     granted_permissions: list[str]
 
 
@@ -333,6 +350,12 @@ class MemoryOut(BaseModel):
 class MemoryPage(BaseModel):
     count: int
     results: list[MemoryOut]
+
+
+class MemoryExport(BaseModel):
+    workspace_id: uuid.UUID
+    exported_at: datetime
+    memories: list[MemoryOut]
 
 
 class MemoryReview(Strict):

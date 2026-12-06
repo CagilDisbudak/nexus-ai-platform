@@ -31,13 +31,35 @@ from nexus_service.outbox import enqueue_audit_event
 
 _RESULT_LIMIT = 8000
 _CHILD_NAMESPACE = uuid.UUID("2b3f7f1e-58b4-4b8e-9f43-7a0e1c9d5a21")
-# Personal data that must never be promoted to long-term memory automatically (MEM-004).
-_PII = {
-    "an email address": re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),
-    "a phone number": re.compile(r"(?<!\w)\+?\d[\d ()-]{8,}\d(?!\w)"),
-    "an IBAN": re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b"),
-    "a card number": re.compile(r"\b(?:\d[ -]?){13,19}\b"),
-}
+# Personal data that must never be promoted to long-term memory automatically (MEM-004). Heuristics: a
+# guard against obvious leaks, not a guarantee (ADR-0025). Long plain numbers (order IDs, timestamps) are
+# not treated as phone or card numbers unless they look like one.
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
+_PHONE = re.compile(r"(?<![\w+])\+?\(?\d[\d ().-]{7,}\d(?!\w)")
+_CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
+
+
+def _luhn(digits: str) -> bool:
+    total = 0
+    for index, char in enumerate(reversed(digits)):
+        value = int(char)
+        if index % 2:
+            value = value * 2 - 9 if value > 4 else value * 2
+        total += value
+    return total % 10 == 0
+
+
+def _looks_like_phone(candidate: str) -> bool:
+    """International prefix or grouped digits (`+49 170 1234567`, `(415) 555-0100`), 9 to 15 digits."""
+    digits = re.sub(r"\D", "", candidate)
+    grouped = candidate.startswith("+") or any(sep in candidate for sep in " ().-")
+    return grouped and 9 <= len(digits) <= 15
+
+
+def _looks_like_card(candidate: str) -> bool:
+    digits = re.sub(r"\D", "", candidate)
+    return 13 <= len(digits) <= 19 and _luhn(digits)
 
 
 @dataclass(slots=True)
@@ -62,7 +84,16 @@ def _truncate(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def find_pii(content: str) -> list[str]:
-    return [label for label, pattern in _PII.items() if pattern.search(content)]
+    found = []
+    if _EMAIL.search(content):
+        found.append("an email address")
+    if any(_looks_like_phone(m.group()) for m in _PHONE.finditer(content)):
+        found.append("a phone number")
+    if _IBAN.search(content):
+        found.append("an IBAN")
+    if any(_looks_like_card(m.group()) for m in _CARD.finditer(content)):
+        found.append("a card number")
+    return found
 
 
 async def _knowledge_search(
@@ -206,7 +237,8 @@ async def _delegate(
     await ctx.run_child(child_id)
     async with ctx.rt.sessions() as session:
         child = await session.get(Execution, child_id)
-    assert child is not None  # noqa: S101 - created above
+    if child is None:  # created above
+        raise RuntimeError("The child execution is missing after it was created.")
     return {
         "agent": agent_key,
         "execution_id": str(child.id),

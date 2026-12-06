@@ -29,6 +29,10 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | [0019](0019-qdrant-vector-retrieval.md) | Qdrant for vector retrieval, with mandatory tenant filters | Accepted |
 | [0020](0020-local-embeddings.md) | Local embeddings with sentence-transformers models on ONNX Runtime | Accepted |
 | [0021](0021-grounded-answers-and-citations.md) | Grounded answers, citations, and insufficient evidence | Accepted |
+| [0022](0022-agent-engine-ownership-and-delegated-authorization.md) | Agent engine data ownership and delegated authorization | Accepted |
+| [0023](0023-agent-execution-engine.md) | Agent execution engine: graph, checkpoints, tools, and recovery | Accepted |
+| [0024](0024-skills-framework.md) | Skills as versioned instruction packages that cannot grant permissions | Accepted |
+| [0025](0025-agent-memory.md) | Agent memory: short-term state and approved long-term memory | Accepted |
 
 ## Coverage of the brief's required ADR topics (brief §32)
 

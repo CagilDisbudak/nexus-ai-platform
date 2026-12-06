@@ -42,7 +42,7 @@ ps: ## Show service status
 	$(COMPOSE) ps
 
 restart: ## Rebuild and restart application services
-	$(COMPOSE) up -d --build --wait control-plane dashboard edge
+	$(COMPOSE) up -d --build --wait control-plane llm-gateway knowledge-engine knowledge-worker agent-engine agent-worker dashboard edge
 
 ## --- Quality ----------------------------------------------------------------------------------
 .PHONY: lint lint-backend lint-frontend format typecheck typecheck-backend typecheck-frontend
@@ -64,7 +64,7 @@ format: ## Apply formatters (Ruff, Prettier)
 typecheck: typecheck-backend typecheck-frontend ## Run all type checkers
 
 typecheck-backend: ## Mypy (strict) for Python code
-	NEXUS_ENVIRONMENT=test NEXUS_GATEWAY_ENVIRONMENT=test NEXUS_KNOWLEDGE_ENVIRONMENT=test uv run mypy apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src packages/nexus-common/src packages/nexus-service/src packages/nexus-testing/src
+	NEXUS_ENVIRONMENT=test NEXUS_GATEWAY_ENVIRONMENT=test NEXUS_KNOWLEDGE_ENVIRONMENT=test NEXUS_AGENTS_ENVIRONMENT=test uv run mypy apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src packages/nexus-common/src packages/nexus-service/src packages/nexus-testing/src
 
 typecheck-frontend: ## TypeScript compiler check
 	$(PNPM) typecheck
@@ -77,6 +77,7 @@ test-backend: ## Backend tests on real PostgreSQL (Testcontainers unless databas
 	cd $(CONTROL_PLANE) && uv run pytest --cov=nexus_control --cov-config=../../pyproject.toml --cov-report=term-missing:skip-covered
 	cd services/llm-gateway && uv run pytest --cov=nexus_gateway --cov-report=term-missing:skip-covered
 	cd services/knowledge-engine && uv run pytest --cov=nexus_knowledge --cov-report=term-missing:skip-covered
+	cd services/agent-engine && uv run pytest --cov=nexus_agents --cov-report=term-missing:skip-covered
 
 test-frontend: ## Dashboard unit and component tests (Vitest)
 	$(PNPM) test
@@ -91,10 +92,11 @@ check: lint typecheck test build-frontend openapi-check ## Everything CI runs lo
 
 ## --- API and security -------------------------------------------------------------------------
 .PHONY: openapi openapi-check security
-openapi: ## Export the control-plane, gateway, and knowledge engine OpenAPI schemas to docs/api/openapi
+openapi: ## Export the control-plane, gateway, knowledge, and agent engine OpenAPI schemas to docs/api/openapi
 	cd $(CONTROL_PLANE) && NEXUS_ENVIRONMENT=test uv run python manage.py spectacular --validate --fail-on-warn --file ../../docs/api/openapi/control-plane.yaml
 	NEXUS_GATEWAY_ENVIRONMENT=test uv run nexus-llm-gateway openapi --output docs/api/openapi/llm-gateway.json
 	NEXUS_KNOWLEDGE_ENVIRONMENT=test uv run nexus-knowledge openapi --output docs/api/openapi/knowledge-engine.json
+	NEXUS_AGENTS_ENVIRONMENT=test uv run nexus-agents openapi --output docs/api/openapi/agent-engine.json
 
 openapi-check: ## Fail if the committed OpenAPI schema is out of date
 	cd $(CONTROL_PLANE) && NEXUS_ENVIRONMENT=test uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/nexus-openapi-check.yaml
@@ -103,13 +105,15 @@ openapi-check: ## Fail if the committed OpenAPI schema is out of date
 	diff -u docs/api/openapi/llm-gateway.json /tmp/nexus-gateway-openapi-check.json
 	NEXUS_KNOWLEDGE_ENVIRONMENT=test uv run nexus-knowledge openapi --output /tmp/nexus-knowledge-openapi-check.json
 	diff -u docs/api/openapi/knowledge-engine.json /tmp/nexus-knowledge-openapi-check.json
+	NEXUS_AGENTS_ENVIRONMENT=test uv run nexus-agents openapi --output /tmp/nexus-agents-openapi-check.json
+	diff -u docs/api/openapi/agent-engine.json /tmp/nexus-agents-openapi-check.json
 
 security: ## Bandit (Python) and Trivy filesystem scan (via Docker)
-	uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src packages -q
+	uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src packages -q
 	docker run --rm -v "$(CURDIR):/src:ro" aquasec/trivy:0.77.0 fs --scanners vuln,secret,misconfig --exit-code 1 --severity HIGH,CRITICAL --skip-dirs node_modules --skip-dirs .venv /src
 
 ## --- Host-side development --------------------------------------------------------------------
-.PHONY: dev-api dev-gateway dev-knowledge dev-knowledge-worker dev-web
+.PHONY: dev-api dev-gateway dev-knowledge dev-knowledge-worker dev-agents dev-agents-worker dev-web
 dev-api: ## Run Django on the host (port 8301) against the Compose PostgreSQL and Redis
 	$(COMPOSE) up -d --wait postgres redis db-provision
 	cd $(CONTROL_PLANE) && \
@@ -143,6 +147,22 @@ dev-knowledge: ## Run the knowledge engine API on the host (port 8303) against t
 dev-knowledge-worker: ## Run the knowledge ingestion worker on the host against the Compose services
 	$(COMPOSE) up -d --wait postgres db-provision rabbitmq qdrant object-store
 	$(KNOWLEDGE_ENV) uv run nexus-knowledge worker
+
+AGENTS_ENV = NEXUS_AGENTS_DATABASE_URL="postgresql://nexus_agents:$(NEXUS_AGENTS_DB_PASSWORD)@127.0.0.1:$(NEXUS_POSTGRES_PORT)/nexus_agents" \
+	NEXUS_AGENTS_SERVICE_TOKEN="$(NEXUS_AGENTS_SERVICE_TOKEN)" NEXUS_AGENTS_ENCRYPTION_KEY="$(NEXUS_AGENTS_ENCRYPTION_KEY)" \
+	NEXUS_AGENTS_CONTROL_PLANE_URL="http://127.0.0.1:$(NEXUS_API_PORT)" \
+	NEXUS_AGENTS_LLM_GATEWAY_URL="http://127.0.0.1:$(NEXUS_GATEWAY_PORT)" \
+	NEXUS_AGENTS_KNOWLEDGE_URL="http://127.0.0.1:$(NEXUS_KNOWLEDGE_PORT)" \
+	NEXUS_AGENTS_BROKER_URL="amqp://nexus:$(NEXUS_RABBITMQ_PASSWORD)@127.0.0.1:$(NEXUS_RABBITMQ_PORT)/nexus" \
+	NEXUS_AGENTS_LOG_FORMAT=console
+
+dev-agents: ## Run the agent engine API on the host (port 8304) against the Compose services
+	$(COMPOSE) up -d --wait postgres db-provision control-plane rabbitmq
+	$(AGENTS_ENV) sh -c 'uv run nexus-agents migrate && uv run nexus-agents serve --host 127.0.0.1 --port 8304'
+
+dev-agents-worker: ## Run the agent execution worker on the host against the Compose services
+	$(COMPOSE) up -d --wait postgres db-provision rabbitmq llm-gateway knowledge-engine
+	$(AGENTS_ENV) uv run nexus-agents worker
 
 dev-web: ## Run the dashboard dev server (port 8305, proxies /api to the control plane)
 	$(PNPM) dev

@@ -149,7 +149,8 @@ async def check_controls(rt: Runtime, execution_id: uuid.UUID) -> Execution:
     """Stop the run for cancellation, pause, deadline, or exhausted budgets (AGT-004)."""
     async with rt.sessions() as session, session.begin():
         execution = await session.get(Execution, execution_id)
-        assert execution is not None  # noqa: S101 - the row exists while its run is active
+        if execution is None:  # the row exists while its run is active
+            raise RuntimeError("The execution row disappeared while it was running.")
         execution.heartbeat_at = datetime.now(UTC)
         root = (
             execution

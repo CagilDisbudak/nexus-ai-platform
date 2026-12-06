@@ -27,7 +27,7 @@ _CONNECT_ARGS = {"application_name": "nexus-agents", "options": "-c timezone=UTC
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
     # Fetch server-generated values (timestamps) with RETURNING, so async code never lazy-loads them.
-    __mapper_args__ = {"eager_defaults": True}  # noqa: RUF012 - SQLAlchemy reads this class attribute
+    __mapper_args__ = {"eager_defaults": True}
 
 
 def create_async(url: str) -> AsyncEngine:
