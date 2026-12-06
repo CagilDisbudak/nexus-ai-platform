@@ -47,6 +47,19 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: "w/:workspaceSlug/knowledge",
+                lazy: async () => ({
+                  Component: (await import("@/features/knowledge/knowledge-page")).KnowledgePage,
+                }),
+              },
+              {
+                path: "w/:workspaceSlug/knowledge/:knowledgeBaseId",
+                lazy: async () => ({
+                  Component: (await import("@/features/knowledge/knowledge-base-page"))
+                    .KnowledgeBasePage,
+                }),
+              },
+              {
                 path: "model-providers",
                 lazy: async () => ({
                   Component: (await import("@/features/models/model-providers-page"))
