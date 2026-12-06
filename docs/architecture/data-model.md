@@ -512,15 +512,140 @@ erDiagram
   request and purged after `expires_at`; executions, events, and checkpoints are kept until retention
   policies arrive (Phase 11).
 
+## Phase 5 schema (`nexus_control` additions, implemented)
+
+```mermaid
+erDiagram
+    approval_requests ||--o{ approval_decisions : "append-only history"
+    service_accounts ||--o{ role_assignments : "holds (or a user)"
+    service_accounts ||--o{ api_keys : "owns (or a user)"
+    organizations ||--o{ invitations : issues
+    approval_requests {
+        uuid id PK
+        uuid organization_id
+        uuid workspace_id
+        string status "pending | approved | rejected | changes_requested | expired | cancelled"
+        jsonb action "canonical action"
+        string action_hash "SHA-256, recomputed"
+        string tool
+        jsonb arguments
+        string risk_category
+        text evidence
+        uuid execution_id
+        uuid requested_by_user
+        uuid requested_by_service_account
+        string idempotency_key "unique per organization"
+        bool separation_of_duties
+        timestamptz expires_at
+        timestamptz consumed_at "set once"
+    }
+    approval_decisions {
+        uuid id PK
+        uuid request_id FK
+        string decision "requested | approve | reject | request_changes | expire | cancel | consume"
+        string actor_type
+        string comment
+    }
+    service_accounts {
+        uuid id PK
+        uuid organization_id
+        string name "unique per organization, case-insensitive"
+        timestamptz disabled_at
+    }
+    invitations {
+        uuid id PK
+        uuid organization_id
+        string email "normalized"
+        jsonb role_assignments
+        string token_hash "keyed hash"
+        timestamptz expires_at
+        timestamptz accepted_at
+        timestamptz revoked_at
+    }
+```
+
+- **Triggers:** decisions reject `UPDATE`/`DELETE`; requests reject `DELETE`, payload changes, invalid status
+  transitions, and a second consumption (ADR-0028).
+- **Ownership:** `role_assignments` and `api_keys` reference exactly one of `user` or `service_account` (check
+  constraints, ADR-0029).
+
+## Phase 5 schema (`nexus_integrations`, MCP hub, implemented)
+
+Every table carries `organization_id` and `workspace_id`. Credentials are AES-256-GCM ciphertext bound to the server
+ID and never returned (ADR-0026). Tool outputs are not stored; invocations keep the arguments, the action hash, and
+the outcome.
+
+```mermaid
+erDiagram
+    mcp_servers ||--o{ mcp_tools : offers
+    mcp_tools ||--o{ tool_invocations : "called as"
+    mcp_servers {
+        uuid id PK
+        string key "unique per workspace among active"
+        string transport "streamable_http | stdio"
+        string url "HTTP only"
+        string stdio_server "operator allowlist key"
+        string credential_header
+        text credential_ciphertext
+        string credential_hint
+        int timeout_seconds
+        bool enabled
+        string status "unknown | healthy | unhealthy"
+        text last_error
+        jsonb server_info
+        timestamptz discovered_at
+        timestamptz deleted_at
+    }
+    mcp_tools {
+        uuid id PK
+        uuid server_id FK
+        string name "unique per server"
+        text description "untrusted"
+        jsonb input_schema
+        jsonb annotations "untrusted hints"
+        string definition_hash "what was reviewed"
+        string suggested_risk
+        string risk_category "confirmed by an administrator"
+        bool approval_required "internal writes"
+        bool enabled "only when reviewed"
+        string review_state "new | reviewed | changed"
+        bool missing
+        int max_output_bytes
+        int timeout_seconds
+    }
+    tool_invocations {
+        uuid id PK
+        uuid tool_id FK
+        string tool "server/tool"
+        string risk_category
+        string principal_type
+        uuid principal_id
+        string acting_service "delegation"
+        uuid execution_id
+        jsonb arguments
+        string action_hash
+        uuid approval_id
+        string status "completed | tool_error | failed | denied | approval_required"
+        string error_code
+        int duration_ms
+        int output_bytes
+    }
+```
+
+- **Constraints:** transport, status, risk categories, review state, and invocation status are checked; HTTP servers
+  have a URL and no stdio key, stdio servers the reverse; a tool can be enabled only when reviewed.
+- **Agent engine changes (migration 0002):** `tool_invocations.approval_id` and the `waiting_approval` status (partial
+  index for the approval poller), `executions.approval_wait_started_at` (the wait is credited to the deadline).
+
 ## Planned entities by owner
 
 | Owner (database) | Entities | Phase |
 |---|---|---|
-| Control plane (`nexus_control`) | ServiceAccount, Invitation, IntegrationCredential metadata, FeatureFlag, Workflow, WorkflowVersion (`version` for optimistic locking), ApprovalRequest, ApprovalDecision, Repository | P5–P8 |
+| Control plane (`nexus_control`) | Implemented in P5: ApprovalRequest, ApprovalDecision, ServiceAccount, Invitation; planned: FeatureFlag, Workflow, WorkflowVersion (`version` for optimistic locking), Repository | P6–P8 |
 | LLM gateway (`nexus_gateway`) | Implemented in P2 (see above); planned: response cache entries, stored routing policies | P2+ |
 | Knowledge engine (`nexus_knowledge`) | Implemented in P3 (see above); planned: RepositoryIndex, EvaluationDataset, EvaluationCase, EvaluationRun, EvaluationResult | P6/P7 |
 | Agent engine (`nexus_agents`) | Implemented in P4 (see above; agents and skills moved here, ADR-0022); planned: WorkflowExecution, approval wait states, artifact files in object storage | P5–P8 |
-| Integration hub (`nexus_integrations`) | MCPServer, MCPTool, ToolPolicy, IntegrationCredential (encrypted), WebhookSubscription | P5 |
+| Integration hub (`nexus_integrations`) | Implemented in P5 (servers with encrypted credentials, tools with policies, invocations); planned: WebhookSubscription | P8 |
 | Every owner | OutboxEvent, ProcessedEvent, IdempotencyRecord (where it accepts idempotent commands) | P4/P8 |
 | Workflow bridge (`flowable`) | Flowable engine tables (managed by Flowable) | P8 |
 

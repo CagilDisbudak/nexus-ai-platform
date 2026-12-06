@@ -33,6 +33,10 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | [0023](0023-agent-execution-engine.md) | Agent execution engine: graph, checkpoints, tools, and recovery | Accepted |
 | [0024](0024-skills-framework.md) | Skills as versioned instruction packages that cannot grant permissions | Accepted |
 | [0025](0025-agent-memory.md) | Agent memory: short-term state and approved long-term memory | Accepted |
+| [0026](0026-mcp-integration-hub.md) | MCP integration hub | Accepted |
+| [0027](0027-tool-risk-categories-and-policy.md) | Tool risk categories and the policy check | Accepted |
+| [0028](0028-approval-center.md) | Approval center bound to exact actions | Accepted |
+| [0029](0029-service-accounts-and-invitations.md) | Service accounts and invitation links | Accepted |
 
 ## Coverage of the brief's required ADR topics (brief §32)
 

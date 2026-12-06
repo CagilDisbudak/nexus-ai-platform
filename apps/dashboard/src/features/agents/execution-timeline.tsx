@@ -6,11 +6,14 @@ import {
   FlagIcon,
   HistoryIcon,
   RefreshCwIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
   SparklesIcon,
   WorkflowIcon,
   WrenchIcon,
 } from "lucide-react";
 import type * as React from "react";
+import { Link } from "react-router";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -53,7 +56,34 @@ interface Rendered {
   tone?: "error" | "warning" | "success";
 }
 
-function renderEntry(entry: TimelineEntry): Rendered {
+/** The tool's display name: MCP tools carry their qualified `<server>/<tool>` name. */
+function toolName(p: Record<string, unknown>): string {
+  return text(p.mcp_tool) || TOOL_LABELS[text(p.tool)] || text(p.tool);
+}
+
+function ApprovalLinks({
+  ids,
+  approvalHref,
+}: {
+  ids: string[];
+  approvalHref?: (approvalId: string) => string;
+}) {
+  if (ids.length === 0 || !approvalHref) return null;
+  return (
+    <p className="flex flex-wrap gap-x-3 text-xs">
+      {ids.map((id) => (
+        <Link key={id} to={approvalHref(id)} className="underline-offset-2 hover:underline">
+          Open approval request {shortId(id)}
+        </Link>
+      ))}
+    </p>
+  );
+}
+
+function renderEntry(
+  entry: TimelineEntry,
+  approvalHref?: (approvalId: string) => string,
+): Rendered {
   const p = entry.payload;
   switch (entry.type) {
     case "created":
@@ -133,7 +163,7 @@ function renderEntry(entry: TimelineEntry): Rendered {
         icon: WrenchIcon,
         title: (
           <>
-            Calls {TOOL_LABELS[text(p.tool)] ?? text(p.tool)}
+            Calls {toolName(p)}
             {p.side_effect === true && (
               <Badge variant="outline" className="ml-2">
                 Side effect
@@ -150,7 +180,7 @@ function renderEntry(entry: TimelineEntry): Rendered {
         tone: status === "denied" || status === "failed" ? "error" : undefined,
         title: (
           <>
-            {TOOL_LABELS[text(p.tool)] ?? text(p.tool)} · {status}
+            {toolName(p)} · {status}
             {p.replayed === true && " (replayed after resume)"}
           </>
         ),
@@ -158,6 +188,50 @@ function renderEntry(entry: TimelineEntry): Rendered {
           <>
             {p.error ? <p className="text-destructive">{text(p.error)}</p> : null}
             <Details summary="Result" value={p.result} />
+          </>
+        ),
+      };
+    }
+    case "approval_requested":
+      return {
+        icon: ShieldAlertIcon,
+        tone: "warning",
+        title: (
+          <>
+            Approval requested to call <span className="font-mono">{text(p.tool)}</span>
+            {p.risk_category ? (
+              <Badge variant="warning" className="ml-2">
+                {text(p.risk_category).replaceAll("_", " ")}
+              </Badge>
+            ) : null}
+          </>
+        ),
+        body: (
+          <>
+            <p className="text-muted-foreground">
+              The run stopped before this call and continues once an approver decides
+              {p.expires_at ? ` (expires ${formatDateTime(text(p.expires_at))})` : ""}.
+            </p>
+            <ApprovalLinks
+              ids={typeof p.approval_id === "string" ? [p.approval_id] : []}
+              approvalHref={approvalHref}
+            />
+          </>
+        ),
+      };
+    case "approval_decided": {
+      const ids = Array.isArray(p.approvals)
+        ? p.approvals.filter((id): id is string => typeof id === "string")
+        : [];
+      return {
+        icon: ShieldCheckIcon,
+        title: "Approval decided — the run continues",
+        body: (
+          <>
+            <p className="text-muted-foreground">
+              The tool call is sent again; the hub reports whether it was approved.
+            </p>
+            <ApprovalLinks ids={ids} approvalHref={approvalHref} />
           </>
         ),
       };
@@ -230,9 +304,12 @@ function ConnectionIndicator({ state }: { state: TimelineState }) {
 export function ExecutionTimeline({
   state,
   rootExecutionId,
+  approvalHref,
 }: {
   state: TimelineState;
   rootExecutionId: string;
+  /** Link target of an approval request (the approval center's detail page). */
+  approvalHref?: (approvalId: string) => string;
 }) {
   const labels = agentLabels(state.entries);
   const { title, description } = describeError(state.error);
@@ -265,7 +342,7 @@ export function ExecutionTimeline({
       ) : (
         <ol className="space-y-0">
           {state.entries.map((entry) => {
-            const rendered = renderEntry(entry);
+            const rendered = renderEntry(entry, approvalHref);
             const Icon = rendered.icon;
             const subAgent = entry.executionId !== rootExecutionId;
             return (

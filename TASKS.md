@@ -2,21 +2,17 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 4 — Agent engine: **implemented and verified locally**; pull request from
-`feat/phase-4-agent-engine` pending CI and merge. Next: Phase 5 (MCP hub and approvals). The user asked to complete
-Phases 4–11 one after another.
+**Current phase:** Phase 5 — MCP integration hub and approvals: **in progress** (branch `feat/phase-5-mcp-approvals`).
+Phase 4 merged to `main` as `8ccc6b7` (PR #6, CI green except the known dependency-review 403). The user asked to
+complete Phases 4–11 one after another.
 **Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private).
 **Last updated:** 2026-12-06
 
 ## Next steps
 
-1. Open the Phase 4 pull request, wait for CI (the new `Agent engine tests` step and the `agent-engine` image build run
-   there for the first time), fix failures, merge.
-2. Phase 5 (MCP integration hub and approvals): read ROADMAP Phase 5, REQUIREMENTS MCP-*/APR-*, ADR-0014/0022/0023.
-   Plan: `services/mcp-hub` + demo MCP server, tool registry and policies, approval requests in the control plane,
-   `WAITING_FOR_APPROVAL` in the agent engine (state already in the lifecycle table), MCP tools offered to agents
-   through the same per-call authorization as built-in tools.
-3. Pending user decision: `Security / Dependency review` — the auto-mode classifier blocks editing the workflow; the user
+1. Phase 5 in this order: control plane (permissions, approvals, service accounts, invitations) → `services/mcp-demo-server`
+   → `services/mcp-hub` → agent engine integration → Compose/CI → dashboard → ADRs 0026–0029 and docs → verification.
+2. Pending user decision: `Security / Dependency review` — the auto-mode classifier blocks editing the workflow; the user
    can edit `.github/workflows/security.yml` (add `&& !github.event.repository.private` to the job condition), allow it,
    or make the repository public. Dependabot PRs #1/#3/#4 were closed (2026-12-06); Django major/minor updates ignored.
 
@@ -190,7 +186,128 @@ Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active p
 (passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
 of OpenAI/Anthropic/Gemini/Bedrock (no credentials), context summarization and memory selection (Phase 4).
 
-## Phase 4 — Agent engine (Implemented 2026-12-06; PR and CI pending)
+## Phase 5 — MCP integration hub and approvals (In progress)
+
+Design (to be recorded in ADRs 0026–0029):
+
+### Ownership
+- `services/mcp-hub` (package `nexus_hub`, database `nexus_integrations`): MCP server registrations (workspace-scoped),
+  encrypted integration credentials (AES-256-GCM, `NEXUS_HUB_ENCRYPTION_KEY`), discovered tools (schema, schema hash,
+  suggested and effective risk category, enabled), tool policies, invocation records, audit outbox. It is the policy
+  enforcement point for every MCP tool call (MCP-003, MCP-006, MCP-007).
+- `services/mcp-demo-server` (package `nexus_mcp_demo`): credential-free "service desk" MCP server (MCP-005), served over
+  Streamable HTTP in Compose and launchable over stdio by the hub (operator allowlist).
+- Control plane: approval center (ApprovalRequest + append-only ApprovalDecision), service accounts, invitation links,
+  new permissions.
+
+### Permissions (control plane catalog)
+| Permission | Scope | Roles |
+|---|---|---|
+| `integration:read` | workspace | org_admin, developer, ai_engineer, operator, security_reviewer, auditor, viewer |
+| `integration:manage` | workspace | org_admin, ai_engineer |
+| `tool:execute_read` | workspace | org_admin, developer, ai_engineer, operator |
+| `tool:execute_write` | workspace | org_admin, developer, ai_engineer, operator |
+| `approval:read` | workspace | org_admin, developer, ai_engineer, operator, security_reviewer, auditor |
+| `approval:approve` | workspace | org_admin, security_reviewer |
+| `service_account:read` | organization | org_admin, security_reviewer, auditor |
+| `service_account:manage` | organization | org_admin |
+Invitations use `member:manage`. Approval decisions are human-only: a session-authenticated user (not an API key, a
+service account, or a delegation).
+
+### Risk categories and policy (hub)
+- Categories: `read_only`, `internal_write`, `external_write`, `privileged`, `destructive`.
+- Discovered tools start **disabled** with a suggested category from MCP annotations (untrusted hints, conservative:
+  destructiveHint → destructive, openWorldHint → external_write, readOnlyHint → read_only, else internal_write). An
+  administrator (`integration:manage`) enables a tool and confirms its category.
+- Permission: read_only → `tool:execute_read`; everything else → `tool:execute_write`.
+- Approval: external_write, privileged, destructive always; internal_write when the tool policy says so; read_only never.
+- Re-discovery that changes a tool's description or schema disables it until reviewed again (rug-pull protection).
+- Arguments validated against the tool's JSON Schema (Draft 2020-12); output truncated to the tool limit
+  (default 16 KiB text); per-call deadline (default 30 s, max 120 s); stdio only from the operator allowlist
+  (`NEXUS_HUB_STDIO_SERVERS`), never tenant-supplied commands; HTTP URLs checked with the gateway's SSRF rules.
+
+### Action hash
+`sha256(canonical_json({"organization_id", "workspace_id", "server": key, "tool": name, "arguments": validated args}))`
+with sorted keys, no whitespace, UTF-8. Any argument change → different hash → new approval.
+
+### Approval flow
+1. Caller (agent via delegation token, or a person) → hub `POST /api/v1/integrations/tools/invoke`
+   `{workspace_id, tool: "<server_key>/<tool_name>", arguments, approval_id?, context: {execution_id, call_key,
+   agent_key, evidence}}`.
+2. Hub authorizes via control plane, validates, computes the hash. If approval is needed and no `approval_id`: hub calls
+   control plane `POST /internal/v1/approvals` (service token, caller credential in body, idempotency key
+   `<execution_id>:<call_key>:<hash>` or caller-provided) and answers `409 approval_required` with
+   `{approval_id, action_hash, status, expires_at}`.
+3. Agent engine: tool invocation `waiting_approval` with the approval ID; execution → `WAITING_FOR_APPROVAL`; the run
+   stops (worker released). The sweeper polls `GET /internal/v1/approvals/{id}` for waiting executions and re-enqueues
+   them once decided; on resume the same tool call is sent again with `approval_id`.
+4. Hub with `approval_id` → control plane `POST /internal/v1/approvals/{id}/consume` `{action_hash, token}`: atomic
+   (row lock): approved, not expired, not consumed, same hash, same organization/workspace and requester → consumed.
+   Then the tool runs. Errors: `409 approval_pending | approval_rejected | approval_changes_requested |
+   approval_expired | approval_cancelled | approval_already_used | approval_mismatch` (decision comment included).
+5. Rejected / changes requested / expired: the tool result tells the model (with the approver's comment); a changed call
+   needs a new approval. Cancelling an execution cancels its pending approvals.
+- Separation of duties: on by default; the requester cannot decide their own request.
+- Immutability: decisions append-only (PostgreSQL trigger blocks UPDATE/DELETE); request payload columns immutable and
+  status transitions checked by a trigger.
+- Expiry: default 24 h (max 7 days); lazy on read plus `expire_approvals` management command.
+
+### Service accounts (IAM-015)
+ServiceAccount (organization, name, description, disabled_at); role assignments and API keys owned by a user OR a service
+account (exactly one). Service-account keys authenticate as `principal_type: "service_account"`; `user_id` in the
+internal principal is the service account ID. They cannot approve. Delegations work for their keys.
+
+### Invitations (IAM-016)
+Invitation (organization, email, role assignments, keyed token hash, expiry 7 days, accepted/revoked). Creating one
+returns the same response whether or not the email is registered; the link token is shown once. Accepting requires a
+signed-in user with the same email; `invite_only` registration accepts a valid invitation token.
+
+### Agent engine
+- Agent config `mcp_tools: ["<server_key>/<tool_name>", …]`, validated against the hub catalog when a version is created;
+  offered to the model as `mcp__<server>__<tool>` with descriptions marked as untrusted and truncated.
+- New permissions in delegation scopes: `tool:execute_read`/`tool:execute_write` per the tools' categories.
+- `WAITING_FOR_APPROVAL` state (already in the lifecycle table), sweeper polling, approval link on the execution page.
+
+### Progress (2026-12-06)
+- [x] Control plane (subagent): `nexus_control.approvals` (internal + public APIs, triggers, `expire_approvals`),
+      service accounts (iam), invitations (tenancy), permissions; 216 tests (95%). Deviations: problem member
+      `approval_status`; delegation tokens get 401 on public decision endpoints; consume checks identity, permission,
+      status, then hash; approved-but-expired → `approval_expired`. `nexus_service.AuthContext` gained
+      `subject_type` (service accounts audited as `service_account`).
+- [x] `services/mcp-demo-server` (`nexus_mcp_demo`): SQLite store partitioned by workspace (header
+      `X-NexusAI-Workspace-Id` over HTTP, `NEXUS_MCP_DEMO_PARTITION` over stdio), 7 tools across risk categories, a
+      resource and a prompt, DNS-rebinding protection; 3 tests (90%).
+- [x] `services/mcp-hub` (`nexus_hub`, DB `nexus_integrations`, migration 0001): registry, encrypted credentials, SSRF
+      guard (copy of the gateway's rules), stdio allowlist, discovery with rug-pull protection, tool review, catalog,
+      policy-enforcing invoke with approvals via the control plane, invocation records, audit outbox, health checks
+      (`list_tools`; MCP `ping` is gone in protocol 2026-07-28); 13 tests (88%) incl. real stdio and Streamable HTTP.
+- [x] Agent engine: `mcp_tools` in agent config (checked against the hub catalog), MCP tools offered as
+      `mcp__<server>__<tool>` with untrusted-description notes, `_call_mcp` with `WAITING_FOR_APPROVAL`, approval poller
+      (5 s), wait time credited to deadlines, `PAUSED`/`resume_required` when the delegation expired, cancel withdraws
+      approvals, migration 0002; 51 tests (87%).
+- [x] Compose (`hub-migrate`, `mcp-hub` 8306, `mcp-demo-server` 8307), `.env.example`, provisioning, edge route
+      `/api/v1/integrations/`, Dockerfiles, Makefile (`dev-hub`), CI steps and image matrix, OpenAPI `mcp-hub.json`.
+- [ ] Dashboard (integrations, tools review, approval center, service accounts, invitations, waiting state).
+- [x] ADRs 0026–0029; ARCHITECTURE, data model, API conventions, identity and access, event catalog.
+- [x] Live (Compose, through the edge): demo server over Streamable HTTP, read-only call, external write blocked,
+      requester cannot approve (SoD), approver approves, modified args → mismatch, approved call once, replay →
+      `approval_already_used`, audit events delivered (`/private/.../hub_live.py` flow).
+- [x] Dashboard (subagent): Integrations, tool review, try tool, invocation history, Approval center, Service accounts,
+      invitations (+ public accept page), MCP tools in the agent form, waiting-for-approval states; 117 Vitest tests;
+      Playwright `integrations.spec.ts` passes live.
+- [x] Agent engine clears the previous pause/failure code when an execution runs again (dashboard finding).
+- [x] Live with LM Studio: Support agent → search (read-only) → notify waits for approval → security reviewer approves →
+      resumed (attempt 2) → sent once → COMPLETED; README screenshots 18–20 (`capture(…, { live: true })` for pages
+      with an open SSE stream).
+- [x] README, CHANGELOG, ROADMAP verification.
+- [ ] PR, CI, merge, Phase 5 report.
+
+### Dashboard
+Integrations (servers, credential write-only, discovery, health, tools with risk/enable/approval policy), Approval center
+(queue, detail with exact arguments and hash, decision history, approve/reject/request changes, SoD hint), Service
+accounts (roles, keys), Invitations (create link, list, revoke; accept page), execution page waiting-for-approval state.
+
+## Phase 4 — Agent engine (Done, 2026-12-06)
 
 Decisions are recorded in ADRs 0022 (data ownership, delegation tokens), 0023 (execution engine), 0024 (skills), and
 0025 (memory). Verification evidence: ROADMAP.md, Phase 4.
@@ -234,7 +351,7 @@ Decisions are recorded in ADRs 0022 (data ownership, delegation tokens), 0023 (e
       README, CHANGELOG, ROADMAP verification
 - [x] Live run with LM Studio (Supervisor → 2 × Research → report) and worker `SIGKILL` → resumed without repeating
       `create_report`
-- [ ] GitHub Actions on the Phase 4 pull request
+- [x] GitHub Actions on PR #6: all jobs green except the known dependency-review 403; merged as `8ccc6b7`
 
 ## Phase 3 — Knowledge engine (Done, 2026-12-06)
 

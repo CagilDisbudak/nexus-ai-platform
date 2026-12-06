@@ -23,9 +23,14 @@ TRANSITIONS: dict[str, frozenset[str]] = {
             "TIMED_OUT",
         }
     ),
-    "WAITING_FOR_TOOL": frozenset({"RUNNING", "RETRYING", "FAILED", "CANCELLED", "TIMED_OUT"}),
-    # Approvals arrive with Phase 5; the state exists so the contract does not change then.
-    "WAITING_FOR_APPROVAL": frozenset({"RUNNING", "FAILED", "CANCELLED", "TIMED_OUT"}),
+    "WAITING_FOR_TOOL": frozenset(
+        {"RUNNING", "WAITING_FOR_APPROVAL", "RETRYING", "FAILED", "CANCELLED", "TIMED_OUT"}
+    ),
+    # A tool call needs a human approval (ADR-0028): no worker is held while waiting. A decision re-queues the
+    # root (sub-agents resume inside it), or pauses it when its delegation expired and the requester must resume.
+    "WAITING_FOR_APPROVAL": frozenset(
+        {"QUEUED", "RUNNING", "PAUSED", "FAILED", "CANCELLED", "TIMED_OUT"}
+    ),
     "PAUSED": frozenset({"QUEUED", "CANCELLED", "TIMED_OUT"}),
     "RETRYING": frozenset({"RUNNING", "FAILED", "CANCELLED", "TIMED_OUT"}),
     "COMPLETED": frozenset(),

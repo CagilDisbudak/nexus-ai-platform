@@ -28,7 +28,7 @@ x-control-plane-env: &control-plane-env
   NEXUS_LOG_FORMAT: json
   # Development signing keys persist in the control-plane-keys volume (production mounts a key file).
   NEXUS_JWT_KEY_DIR: /var/lib/nexus/keys
-  NEXUS_INTERNAL_SERVICE_TOKENS: llm-gateway:${NEXUS_LLM_GATEWAY_SERVICE_TOKEN:?missing},knowledge-engine:${NEXUS_KNOWLEDGE_SERVICE_TOKEN:?Run `make env` to add the knowledge engine settings},agent-engine:${NEXUS_AGENTS_SERVICE_TOKEN:?Run `make env` to add the agent engine settings}
+  NEXUS_INTERNAL_SERVICE_TOKENS: llm-gateway:${NEXUS_LLM_GATEWAY_SERVICE_TOKEN:?missing},knowledge-engine:${NEXUS_KNOWLEDGE_SERVICE_TOKEN:?Run `make env` to add the knowledge engine settings},agent-engine:${NEXUS_AGENTS_SERVICE_TOKEN:?Run `make env` to add the agent engine settings},mcp-hub:${NEXUS_HUB_SERVICE_TOKEN:?Run `make env` to add the MCP hub settings}
   GUNICORN_FORWARDED_ALLOW_IPS: "*"
 
 x-llm-gateway-env: &llm-gateway-env
@@ -66,10 +66,23 @@ x-agents-env: &agents-env
   NEXUS_AGENTS_CONTROL_PLANE_URL: http://control-plane:8000
   NEXUS_AGENTS_LLM_GATEWAY_URL: http://llm-gateway:8000
   NEXUS_AGENTS_KNOWLEDGE_URL: http://knowledge-engine:8000
+  NEXUS_AGENTS_HUB_URL: http://mcp-hub:8000
   NEXUS_AGENTS_BROKER_URL: amqp://nexus:${NEXUS_RABBITMQ_PASSWORD:?missing}@rabbitmq:5672/nexus
   NEXUS_AGENTS_TRUSTED_PROXY_COUNT: "1"
   NEXUS_AGENTS_LOG_LEVEL: ${NEXUS_LOG_LEVEL:-INFO}
   NEXUS_AGENTS_LOG_FORMAT: json
+
+x-hub-env: &hub-env
+  NEXUS_HUB_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
+  NEXUS_HUB_DATABASE_URL: postgresql://nexus_integrations:${NEXUS_HUB_DB_PASSWORD:?Run `make env` to add the MCP hub settings}@postgres:5432/nexus_integrations
+  NEXUS_HUB_ENCRYPTION_KEY: ${NEXUS_HUB_ENCRYPTION_KEY:?missing}
+  NEXUS_HUB_SERVICE_TOKEN: ${NEXUS_HUB_SERVICE_TOKEN:?missing}
+  NEXUS_HUB_CONTROL_PLANE_URL: http://control-plane:8000
+  # Operator allowlist of stdio servers. Tenants can register only these commands (MCP-007).
+  NEXUS_HUB_STDIO_SERVERS: '{"demo-stdio": {"command": "nexus-mcp-demo", "args": ["--transport", "stdio", "--database", "/tmp/nexus-mcp-demo.sqlite"], "description": "Demo service desk launched over stdio"}}'
+  NEXUS_HUB_TRUSTED_PROXY_COUNT: "1"
+  NEXUS_HUB_LOG_LEVEL: ${NEXUS_LOG_LEVEL:-INFO}
+  NEXUS_HUB_LOG_FORMAT: json
 
 services:
   postgres:
@@ -101,6 +114,7 @@ services:
       NEXUS_GATEWAY_DB_PASSWORD: ${NEXUS_GATEWAY_DB_PASSWORD:?missing}
       NEXUS_KNOWLEDGE_DB_PASSWORD: ${NEXUS_KNOWLEDGE_DB_PASSWORD:?missing}
       NEXUS_AGENTS_DB_PASSWORD: ${NEXUS_AGENTS_DB_PASSWORD:?missing}
+      NEXUS_HUB_DB_PASSWORD: ${NEXUS_HUB_DB_PASSWORD:?missing}
     volumes:
       - ./infrastructure/docker/postgres/provision.sh:/opt/nexus/provision.sh:ro
     depends_on:
@@ -366,6 +380,50 @@ services:
     mem_limit: 768m
     restart: unless-stopped
 
+  # Credential-free demonstration MCP server (MCP-005), reached by the hub at http://mcp-demo-server:8000/mcp.
+  mcp-demo-server:
+    image: nexus/mcp-demo-server:local
+    build:
+      context: .
+      dockerfile: services/mcp-demo-server/Dockerfile
+    ports:
+      - "127.0.0.1:${NEXUS_MCP_DEMO_PORT:-8307}:8000"
+    environment:
+      NEXUS_MCP_DEMO_ALLOWED_HOSTS: "mcp-demo-server:*,127.0.0.1:*,localhost:*"
+    <<: *hardening
+    mem_limit: 128m
+    restart: unless-stopped
+
+  hub-migrate:
+    image: nexus/mcp-hub:local
+    build:
+      context: .
+      dockerfile: services/mcp-hub/Dockerfile
+    command: ["nexus-mcp-hub", "migrate"]
+    environment: *hub-env
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    <<: *hardening
+    mem_limit: 256m
+    restart: "no"
+
+  mcp-hub:
+    image: nexus/mcp-hub:local
+    environment: *hub-env
+    ports:
+      - "127.0.0.1:${NEXUS_HUB_PORT:-8306}:8000"
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+      control-plane:
+        condition: service_healthy
+      mcp-demo-server:
+        condition: service_healthy
+    <<: *hardening
+    mem_limit: 384m
+    restart: unless-stopped
+
   dashboard:
     image: nexus/dashboard:local
     build:
@@ -388,6 +446,8 @@ services:
       knowledge-engine:
         condition: service_healthy
       agent-engine:
+        condition: service_healthy
+      mcp-hub:
         condition: service_healthy
       dashboard:
         condition: service_healthy

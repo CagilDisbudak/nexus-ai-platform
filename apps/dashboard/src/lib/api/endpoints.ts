@@ -44,8 +44,13 @@ function query(params: Record<string, string | number | undefined>): string {
 
 export const api = {
   // --- Authentication -------------------------------------------------------------------------
-  register: (body: { email: string; password: string; display_name: string }) =>
-    apiRequest<TokenResponse>(`${v1}/auth/register`, { method: "POST", body, auth: false }),
+  /** `invitation_token` joins the inviting organization (required when registration is invite-only). */
+  register: (body: {
+    email: string;
+    password: string;
+    display_name: string;
+    invitation_token?: string;
+  }) => apiRequest<TokenResponse>(`${v1}/auth/register`, { method: "POST", body, auth: false }),
   login: (body: { email: string; password: string }) =>
     apiRequest<TokenResponse>(`${v1}/auth/login`, { method: "POST", body, auth: false }),
   logout: () => apiRequest<void>(`${v1}/auth/logout`, { method: "POST", body: {} }),

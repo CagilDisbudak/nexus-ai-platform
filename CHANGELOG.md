@@ -52,6 +52,33 @@ All notable changes to this project are documented here. The format follows
   scans, end-to-end tests, dependency review, and filesystem scanning (actions pinned to commit SHAs);
   Dependabot configuration; pre-commit hooks.
 
+### Added — Phase 5 (MCP integration hub and approvals)
+- `services/mcp-hub` (FastAPI, MCP Python SDK 2.3) owning `nexus_integrations`: MCP servers over Streamable HTTP or
+  operator-approved stdio commands, write-only encrypted credentials, SSRF checks before every connection, tool
+  discovery, review before use, and rug-pull protection (a changed tool is disabled until reviewed again) (ADR-0026).
+- Tool risk categories (read-only, internal write, external write, privileged, destructive) with a policy check on
+  every call: category permission, JSON Schema validation, approval, deadline, and output limit; invocations audited
+  without storing outputs (ADR-0027).
+- Approval center in the control plane: requests bound to the SHA-256 hash of the exact action, single use, bound to
+  the requester, decided only by signed-in people with `approval:approve`, separation of duties by default,
+  approve / reject / request changes / expire / cancel, and an append-only history enforced by PostgreSQL triggers
+  (ADR-0028).
+- Agents use MCP tools: assigned per agent version, offered with untrusted-description notes; calls that need approval
+  move the execution to `WAITING_FOR_APPROVAL` without holding a worker and resume once a person decides; rejections
+  and requested changes reach the model with the approver's comment.
+- `services/mcp-demo-server`: a credential-free service desk MCP server with tools in every category, partitioned by
+  workspace.
+- Service accounts with role assignments and their own API keys, and invitation links that do not reveal whether an
+  email is registered; `invite_only` registration works with invitations (ADR-0029).
+- Control plane permissions `integration:read|manage`, `tool:execute_read|execute_write`, `approval:read|approve`,
+  `service_account:read|manage`.
+- Dashboard: Integrations (servers, tool review, try a tool, invocation history), Approval center, Service accounts,
+  invitations (create, revoke, public accept page), MCP tools in the agent form, and waiting-for-approval states in
+  executions.
+- Compose services `hub-migrate`, `mcp-hub` (8306), and `mcp-demo-server` (8307); edge route `/api/v1/integrations/`;
+  CI tests, images, and Trivy scans for both services.
+- ADRs 0026–0029; OpenAPI schema `docs/api/openapi/mcp-hub.json`.
+
 ### Added — Phase 4 (agent engine)
 - `services/agent-engine` (FastAPI API, Celery execution worker, migration job) owning the `nexus_agents`
   database: agents and immutable versions, skills and versions, executions, timeline events, tool invocations,
@@ -176,6 +203,8 @@ All notable changes to this project are documented here. The format follows
   - README screenshots for the new pages, including a real LM Studio answer.
 
 ### Changed
+- Agent executions clear their previous pause or failure code when they run again.
+- `nexus_service.AuthContext` carries the delegation's acting service and the subject type (user or service account).
 - Agent and skill definitions are owned by the agent engine instead of the control plane (ADR-0022).
 - Coverage for the agent engine traces SQLAlchemy's greenlets, so lines after `await` are measured.
 - A workspace is addressable with any workspace-level permission instead of only `workspace:read`, so API

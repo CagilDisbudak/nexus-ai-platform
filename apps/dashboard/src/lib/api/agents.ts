@@ -35,6 +35,8 @@ export interface AgentConfig {
   max_iterations?: number;
   timeout_seconds?: number;
   tools?: ToolName[];
+  /** MCP tools as `<server key>/<tool name>`; they must be enabled in the MCP hub. */
+  mcp_tools?: string[];
   sub_agents?: string[];
   /** Skill version IDs. */
   skills?: UUID[];
@@ -182,9 +184,12 @@ export interface ToolInvocation {
   tool: string;
   arguments: Record<string, unknown>;
   side_effect: boolean;
+  /** started, completed, failed, denied, or waiting_approval. */
   status: string;
   result: Record<string, unknown> | null;
   error: string | null;
+  /** The approval request this call waits for or was approved by. */
+  approval_id?: UUID | null;
   started_at: ISODateTime;
   completed_at: ISODateTime | null;
 }

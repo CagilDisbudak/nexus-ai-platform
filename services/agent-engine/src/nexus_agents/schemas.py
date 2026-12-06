@@ -22,6 +22,7 @@ from nexus_agents.tool_catalog import TOOLS
 from nexus_service.schemas import PartialUpdate, Strict
 
 AgentKey = Annotated[str, StringConstraints(pattern=r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")]
+McpToolName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]{1,48}/[A-Za-z0-9_.-]{1,128}$")]
 ModelAlias = Annotated[str, StringConstraints(pattern=r"^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$")]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 ReasoningEffort = Literal["none", "low", "medium", "high"]
@@ -61,6 +62,11 @@ class AgentConfig(Strict):
     max_iterations: int = Field(default=8, ge=1, le=50)
     timeout_seconds: int = Field(default=300, ge=10, le=3600)
     tools: list[str] = Field(default_factory=list, max_length=20)
+    mcp_tools: list[McpToolName] = Field(
+        default_factory=list,
+        max_length=20,
+        description="MCP tools as `<server key>/<tool name>`; they must be enabled in the MCP hub.",
+    )
     sub_agents: list[AgentKey] = Field(default_factory=list, max_length=10)
     skills: list[uuid.UUID] = Field(
         default_factory=list, max_length=10, description="Skill version IDs."
@@ -82,6 +88,13 @@ class AgentConfig(Strict):
             )
         if len(set(value)) != len(value):
             raise ValueError("Tools must not repeat.")
+        return value
+
+    @field_validator("mcp_tools")
+    @classmethod
+    def _unique_mcp_tools(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("MCP tools must not repeat.")
         return value
 
     @field_validator("output_schema")
@@ -270,6 +283,9 @@ class ToolInvocationOut(BaseModel):
     arguments: dict[str, Any]
     side_effect: bool
     status: str
+    approval_id: uuid.UUID | None = Field(
+        default=None, description="The approval request this call waits for or was approved by."
+    )
     result: dict[str, Any] | None
     error: str | None
     started_at: datetime

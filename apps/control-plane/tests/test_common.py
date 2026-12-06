@@ -63,6 +63,16 @@ class TestConfiguration:
         assert settings.database.port == 5432
         assert settings.database.name == "nexus_control"
 
+    def test_approval_service_lists(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        defaults = Settings(environment="test")
+        assert defaults.approval_services == ["mcp-hub"]
+        assert defaults.approval_readers == ["mcp-hub", "agent-engine"]
+        monkeypatch.setenv("NEXUS_APPROVAL_SERVICES", "mcp-hub, workflow-worker")
+        monkeypatch.setenv("NEXUS_APPROVAL_READERS", "agent-engine,")
+        configured = Settings(environment="test")
+        assert configured.approval_services == ["mcp-hub", "workflow-worker"]
+        assert configured.approval_readers == ["agent-engine"]
+
     def test_database_url_must_be_postgres(self) -> None:
         settings = Settings(environment="test", database_url="mysql://u:p@h/db")
         with pytest.raises(ConfigurationError):

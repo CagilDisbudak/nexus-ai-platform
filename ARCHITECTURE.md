@@ -86,7 +86,7 @@ planned additions; a unit is created only in the phase that gives it real behavi
 | `qdrant` | Vector store | Qdrant 1.20 | derived vectors | core | P3 | Implemented |
 | `object-store` | Object storage (S3 API) | SeaweedFS 4.56 | uploaded originals | core | P3 | Implemented |
 | `agent-engine` + `agent-worker` | API + Celery worker | FastAPI, LangGraph 1.2 (PostgreSQL checkpointer), Celery, SQLAlchemy 2.1, Alembic | `nexus_agents` (agents, skills, executions, events, tool invocations, artifacts, memory, checkpoints, outbox) | core | P4 | Implemented |
-| `mcp-hub` + `mcp-demo-server` | Integration service + MCP server | MCP SDK, FastAPI | `nexus_integrations` (servers, tools, credentials) | core | P5 | Planned |
+| `mcp-hub` + `mcp-demo-server` | Integration service + MCP server | FastAPI, MCP Python SDK 2.3 (Streamable HTTP, stdio), SQLAlchemy 2.1, Alembic | `nexus_integrations` (servers, encrypted credentials, tools and policies, invocations, outbox); the demo server keeps its own SQLite state | core | P5 | Implemented |
 | `sandbox-runner` | Isolated execution | Ephemeral containers with an isolation boundary (decided in P6) | artifacts in object storage | core | P6 | Planned |
 | `kafka` | Event log | Apache Kafka (KRaft) | derived event stream | enterprise | P8 | Planned |
 | `elasticsearch` | Lexical index | Elasticsearch | derived index | enterprise | P7 | Planned |
@@ -183,7 +183,23 @@ sequenceDiagram
    the control plane. A crashed worker's execution is taken over after its heartbeat goes stale and resumes
    from the last checkpoint (ADR-0023).
 
-MCP tools and approvals for sensitive actions join this flow in Phase 5.
+MCP tools join this flow through the hub (5.4).
+
+### 5.4 Tool call with approval (implemented in P5)
+
+1. An agent (with its delegation token), a person, or an API key calls `POST /api/v1/integrations/tools/invoke`. The
+   hub authorizes the caller through the control plane, resolves the reviewed and enabled tool, checks the category's
+   permission (`tool:execute_read` or `tool:execute_write`), validates the arguments, and computes the SHA-256 hash
+   of the canonical action (ADR-0026, ADR-0027).
+2. If the category needs approval and no approval is given, the hub creates an approval request in the control plane
+   (idempotent per agent step) and answers `409 approval_required`. The agent engine marks the call
+   `waiting_approval`, moves the execution to `WAITING_FOR_APPROVAL`, and releases the worker.
+3. A person with `approval:approve` (not the requester) approves in the approval center. The agent engine's poller
+   sees the decision and re-queues the execution; the same call is repeated with the approval.
+4. The hub consumes the approval (single use, same hash, same requester) and only then calls the MCP server over
+   Streamable HTTP or an operator-approved stdio command, under a deadline and an output limit (ADR-0028).
+5. The invocation and every decision are audited; outputs return to the model as untrusted data.
+
 
 ## 6. Identity, tenancy, and authorization
 
@@ -205,7 +221,8 @@ MCP tools and approvals for sensitive actions join this flow in Phase 5.
 | Data | Source of truth | Derived copies | Consistency |
 |---|---|---|---|
 | Users, sessions, organizations, memberships, workspaces, roles, API keys, audit events | `nexus_control` (PostgreSQL) | Redis throttle counters (ephemeral) | Strong (ACID) |
-| Workflow definitions, approvals, feature flags (P5–P8) | `nexus_control` | — | Strong |
+| Approval requests and decisions (append-only), service accounts, invitations (P5); workflow definitions, feature flags (P8) | `nexus_control` | — | Strong; decisions immutable (triggers) |
+| MCP servers, encrypted credentials, tools and policies, invocation records (P5) | `nexus_integrations` | audit events (outbox) | Strong |
 | Model providers (encrypted credentials), models, budgets, usage records, outbox (P2) | `nexus_gateway` | aggregated summaries | Strong for budgets (row locks); audit delivery eventually consistent (outbox) |
 | Documents, versions, chunks, ingestion jobs (P3) | `nexus_knowledge` + object storage | Qdrant vectors, Elasticsearch index, Neo4j graph | Eventual for indexes (rebuildable) |
 | Agents, skills, executions, checkpoints, events, tool invocations, artifacts, memory (P4) | `nexus_agents` | audit events (outbox), Langfuse traces (P9) | Strong for state transitions and side effects; audit delivery eventually consistent |
@@ -323,7 +340,7 @@ Host ports are configurable in `.env`. Defaults avoid common development ports; 
 | 8303 | knowledge-engine | Direct knowledge API access for development (`127.0.0.1`) |
 | 56372 / 56333 / 56390 | rabbitmq / qdrant / object-store (S3) | `127.0.0.1` only |
 | 8304 | agent-engine | Direct agent API access for development (`127.0.0.1`) |
-| other 563xx | reserved | MCP hub (later phases) |
+| 8306 / 8307 | mcp-hub / mcp-demo-server | Direct MCP hub API and demo MCP server access for development (`127.0.0.1`) |
 
 **Resource note:** the enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) needs roughly 6–8 GB of
 memory available to Docker in addition to the core profile. See [ROADMAP.md](ROADMAP.md) for the hardware
@@ -385,7 +402,7 @@ security updates at build time and are scanned with Trivy in CI. Rationale: [ADR
 | LLM gateway (P2) | FastAPI 0.165.2, Starlette 1.10, SQLAlchemy 2.1.10, Alembic 1.20.1, LiteLLM 1.112.2 (SDK), httpx 0.29, uvicorn 0.55 | Verified at Phase 2 start; compromised LiteLLM 1.82.7/1.82.8 are absent from PyPI |
 | Knowledge engine (P3) | Celery 5.7.0, qdrant-client 1.20.0, fastembed 0.9.1 (ONNX Runtime 1.32), pypdf 7.2.0, python-docx 1.2.0, boto3 1.44.19; images Qdrant 1.20.3, RabbitMQ 4.4.1, SeaweedFS 4.56 | Verified at Phase 3 start (2026-12-06); MinIO's community edition is archived (ADR-0018) |
 | Agent engine (P4) | LangGraph 1.2.25, langgraph-checkpoint-postgres 3.2.1, psycopg 3.3.9, psycopg-pool 3.3.3, jsonschema 4.26.0, PyYAML 6.0.4, Celery 5.7.0 | Verified at Phase 4 start (2026-12-06) |
-| Later phases (re-verify at phase start) | MCP SDK 2.3.x | |
+| MCP hub (P5) | MCP Python SDK 2.3.0 (`mcp`, `mcp-types`, `httpx2`), protocol 2026-07-28 with fallback to the initialize handshake | Verified at Phase 5 start (2026-12-06); `ping` is no longer part of the protocol |
 
 ## 16. Constraints and open decisions
 

@@ -1,0 +1,55 @@
+[project]
+name = "nexus-mcp-hub"
+version = "0.1.0"
+description = "NexusAI MCP integration hub: MCP server registry, tool discovery, risk policies, approvals, and audited tool calls."
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+dependencies = [
+  "alembic==1.20.1",
+  "cryptography==51.0.1",
+  "fastapi==0.165.2",
+  "httptools==0.9.0",
+  "httpx==0.29.0",
+  "jsonschema==4.26.0",
+  "mcp==2.3.0",
+  "nexus-common",
+  "nexus-mcp-demo",
+  "nexus-service",
+  "psycopg[binary]==3.3.9",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.4",
+  "sqlalchemy[asyncio]==2.1.10",
+  "structlog==26.1.0",
+  "uvicorn==0.55.0",
+  "uvloop==0.23.0",
+]
+
+[project.scripts]
+nexus-mcp-hub = "nexus_hub.cli:main"
+
+[tool.uv.sources]
+nexus-common = { workspace = true }
+nexus-mcp-demo = { workspace = true }
+nexus-service = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "nexus_hub"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+nexus_postgres = "auto"
+nexus_postgres_url_env = "NEXUS_HUB_DATABASE_URL"
+nexus_env = [
+  "NEXUS_HUB_ENVIRONMENT=test",
+]
+
+[tool.coverage.run]
+branch = true
+# SQLAlchemy's asyncio layer runs ORM code in greenlets; without this, lines after awaits are not traced.
+concurrency = ["greenlet", "thread"]
+omit = ["*/migrations/*"]

@@ -1,4 +1,4 @@
-"""Organization, workspace, member, and role-assignment endpoints."""
+"""Organization, workspace, member, role-assignment, and invitation endpoints."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -20,6 +20,8 @@ from nexus_control.common.pagination import StandardLimitOffsetPagination
 from nexus_control.iam.authorization import (
     accessible_workspaces,
     request_api_key,
+    request_service_account,
+    request_user_id,
     resolve_permissions,
 )
 from nexus_control.iam.models import RoleAssignment
@@ -30,9 +32,18 @@ from nexus_control.iam.permissions import (
 )
 from nexus_control.iam.services import RoleGrant, create_role_assignment, delete_role_assignment
 from nexus_control.tenancy import selectors, services
-from nexus_control.tenancy.models import Organization, OrganizationMembership, Workspace
+from nexus_control.tenancy.models import (
+    Invitation,
+    Organization,
+    OrganizationMembership,
+    Workspace,
+)
 from nexus_control.tenancy.serializers import (
     AddMemberSerializer,
+    InvitationCreatedSerializer,
+    InvitationCreateSerializer,
+    InvitationPreviewSerializer,
+    InvitationSerializer,
     MemberSerializer,
     OrganizationCreateSerializer,
     OrganizationDetailSerializer,
@@ -76,7 +87,12 @@ class OrganizationListCreateView(APIView):
         tags=["organizations"],
     )
     def get(self, request: Request) -> Response:
-        queryset = selectors.organizations_for_user(current_user(request))
+        service_account = request_service_account(request)
+        queryset = (
+            selectors.organizations_for_service_account(service_account)
+            if service_account is not None
+            else selectors.organizations_for_user(current_user(request))
+        )
         key = request_api_key(request)
         if key is not None:
             queryset = queryset.filter(pk=key.organization_id)
@@ -113,7 +129,8 @@ class OrganizationDetailView(OrganizationScopedView):
 
     def _render(self, request: Request) -> Response:
         access = self.get_access()
-        detailed = selectors.organization_with_counts(access.organization, current_user(request))
+        principal = request_service_account(request) or current_user(request)
+        detailed = selectors.organization_with_counts(access.organization, principal)
         return Response(
             OrganizationDetailSerializer(detailed, context={"permissions": access.permissions}).data
         )
@@ -215,7 +232,7 @@ class MemberDetailView(OrganizationScopedView):
     def delete(self, request: Request, organization_id: Any, membership_id: Any) -> Response:
         membership = self._membership(membership_id)
         # Leaving an organization is a lifecycle operation: API keys never qualify for self-removal.
-        is_self_removal = membership.user_id == current_user(request).pk
+        is_self_removal = membership.user_id == request_user_id(request)
         if not is_self_removal or request_api_key(request) is not None:
             self.require("member:manage")
         services.remove_member(
@@ -242,8 +259,11 @@ class RoleAssignmentListCreateView(OrganizationScopedView):
         tags=["members"],
     )
     def get(self, request: Request, organization_id: Any) -> Response:
+        # People's assignments; service-account assignments are listed under the service account.
         queryset = (
-            RoleAssignment.objects.filter(organization=self.get_access().organization)
+            RoleAssignment.objects.filter(
+                organization=self.get_access().organization, user__isnull=False
+            )
             .select_related("role", "user", "workspace")
             .order_by("user__email", "scope_type", "role__key")
         )
@@ -298,7 +318,7 @@ class RoleAssignmentDetailView(OrganizationScopedView):
         organization = self.get_access().organization
         assignment = (
             RoleAssignment.objects.select_related("role", "workspace")
-            .filter(pk=assignment_id, organization=organization)
+            .filter(pk=assignment_id, organization=organization, user__isnull=False)
             .first()
         )
         if assignment is None:
@@ -342,7 +362,7 @@ class WorkspaceListCreateView(OrganizationScopedView):
         data = serializer.validated_data
         workspace = services.create_workspace(
             actor=Actor.from_request(request),
-            user=current_user(request),
+            user=None if request_service_account(request) else current_user(request),
             organization=self.get_access().organization,
             name=data["name"],
             slug=data.get("slug"),
@@ -391,3 +411,147 @@ class WorkspaceDetailView(WorkspaceScopedView):
             actor=Actor.from_request(request), workspace=workspace, changes=changes
         )
         return self._render()
+
+
+# ---------------------------------------------------------------------------------------------
+# Invitations (IAM-016)
+# ---------------------------------------------------------------------------------------------
+
+
+class InvitationListCreateView(OrganizationScopedView):
+    pagination_class = StandardLimitOffsetPagination
+    required_permissions: ClassVar[dict[str, str | None]] = {
+        "GET": "member:manage",
+        "POST": "member:manage",
+    }
+
+    @extend_schema(
+        operation_id="invitations_list",
+        description="Invitations of the organization, newest first (link tokens are never returned).",
+        parameters=[
+            OpenApiParameter(
+                "status", OpenApiTypes.STR, enum=[choice.value for choice in Invitation.Status]
+            )
+        ],
+        responses=InvitationSerializer(many=True),
+        tags=["members"],
+    )
+    def get(self, request: Request, organization_id: Any) -> Response:
+        queryset = selectors.invitations_of(self.get_access().organization)
+        wanted = request.query_params.get("status")
+        if wanted:
+            if wanted not in Invitation.Status.values:
+                raise ValidationError(
+                    {"status": [f"Must be one of {', '.join(Invitation.Status.values)}."]}
+                )
+            queryset = selectors.with_invitation_status(queryset, wanted)
+        return _paginate(self, request, queryset, InvitationSerializer)
+
+    @extend_schema(
+        operation_id="invitations_create",
+        request=InvitationCreateSerializer,
+        responses={201: InvitationCreatedSerializer},
+        tags=["members"],
+        description=(
+            "Creates an invitation link valid for 7 days. The response is the same whether or not the "
+            "email belongs to a registered account or a member; the token is shown only once."
+        ),
+    )
+    def post(self, request: Request, organization_id: Any) -> Response:
+        organization = self.get_access().organization
+        serializer = InvitationCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        grants = [
+            RoleGrant(
+                role_key=item["role"],
+                workspace=_workspace_in(organization, item.get("workspace_id")),
+            )
+            for item in serializer.validated_data["role_assignments"]
+        ]
+        created = services.create_invitation(
+            request=request,
+            actor=Actor.from_request(request),
+            organization=organization,
+            inviter=current_user(request),
+            email=serializer.validated_data["email"],
+            grants=grants,
+        )
+        invitation = selectors.invitations_of(organization).get(pk=created.invitation.pk)
+        response = Response(
+            {
+                "invitation": InvitationSerializer(invitation).data,
+                "token": created.token,
+                "accept_path": f"/invitations/{created.token}",
+            },
+            status=status.HTTP_201_CREATED,
+        )
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class InvitationRevokeView(OrganizationScopedView):
+    required_permissions: ClassVar[dict[str, str | None]] = {"POST": "member:manage"}
+
+    @extend_schema(
+        operation_id="invitations_revoke",
+        request=None,
+        responses=InvitationSerializer,
+        tags=["members"],
+        description="Revokes an invitation that was not accepted yet (idempotent).",
+    )
+    def post(self, request: Request, organization_id: Any, invitation_id: Any) -> Response:
+        organization = self.get_access().organization
+        invitation = selectors.invitations_of(organization).filter(pk=invitation_id).first()
+        if invitation is None:
+            raise NotFound()
+        services.revoke_invitation(actor=Actor.from_request(request), invitation=invitation)
+        refreshed = selectors.invitations_of(organization).get(pk=invitation.pk)
+        return Response(InvitationSerializer(refreshed).data)
+
+
+class InvitationPreviewView(APIView):
+    """Public: what an invitation link is for, without revealing anything else."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        operation_id="invitations_preview",
+        description=(
+            "Public: the organization name, masked email, expiry, and status of an invitation link. "
+            "Nothing else is revealed."
+        ),
+        responses=InvitationPreviewSerializer,
+        tags=["invitations"],
+        auth=[],
+    )
+    def get(self, request: Request, token: str) -> Response:
+        invitation = services.invitation_by_token(token)
+        if invitation is None:
+            raise NotFound()
+        response = Response(InvitationPreviewSerializer(invitation).data)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class InvitationAcceptView(APIView):
+    permission_classes = [IsAuthenticated, RequiresInteractiveSession]
+
+    @extend_schema(
+        operation_id="invitations_accept",
+        request=None,
+        responses=OrganizationSerializer,
+        tags=["invitations"],
+        description=(
+            "Joins the organization with the invited roles. The signed-in account's email must match the "
+            "invitation; an invitation can be used once."
+        ),
+    )
+    def post(self, request: Request, token: str) -> Response:
+        invitation = services.invitation_by_token(token)
+        if invitation is None:
+            raise NotFound()
+        user = current_user(request)
+        membership = services.accept_invitation(invitation_id=invitation.pk, user=user)
+        organization = selectors.organizations_for_user(user).get(pk=membership.organization_id)
+        return Response(OrganizationSerializer(organization).data)

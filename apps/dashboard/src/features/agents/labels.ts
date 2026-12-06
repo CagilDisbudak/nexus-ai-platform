@@ -89,6 +89,16 @@ export function isTerminal(status: ExecutionStatus): boolean {
   return TERMINAL.has(status);
 }
 
+// Codes that describe waiting (for an approval, or for a resume after one); the engine keeps the last
+// code on the execution, so they linger after the run continues.
+const WAITING_CODES = new Set(["approval_required", "resume_required"]);
+
+/** Whether an execution's error code should be shown as a failure. */
+export function isFailureCode(status: ExecutionStatus, code: string | null): code is string {
+  if (code === null) return false;
+  return !WAITING_CODES.has(code) || status === "FAILED" || status === "TIMED_OUT";
+}
+
 /** Commands the engine accepts for a top-level execution in this state (mirrors the API's rules). */
 export function availableCommands(status: ExecutionStatus): ExecutionCommand[] {
   const commands: ExecutionCommand[] = [];

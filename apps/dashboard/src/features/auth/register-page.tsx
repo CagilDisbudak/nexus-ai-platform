@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { FormField } from "@/components/common/form-field";
 import { Alert } from "@/components/ui/alert";
@@ -16,6 +16,9 @@ const MIN_PASSWORD_LENGTH = 12;
 
 export function RegisterPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  // An invitation link token: the new account joins the inviting organization (IAM-016).
+  const invitationToken = params.get("invitation")?.trim() || undefined;
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -24,7 +27,7 @@ export function RegisterPage() {
     mutationFn: api.register,
     onSuccess: (tokens) => {
       acceptTokens(tokens);
-      void navigate("/onboarding", { replace: true });
+      void navigate(invitationToken ? "/" : "/onboarding", { replace: true });
     },
   });
 
@@ -42,7 +45,12 @@ export function RegisterPage() {
       next.password = [`Use at least ${MIN_PASSWORD_LENGTH} characters.`];
     setClientErrors(next);
     if (Object.keys(next).length > 0) return;
-    register.mutate({ email: email.trim(), password, display_name: displayName.trim() });
+    register.mutate({
+      email: email.trim(),
+      password,
+      display_name: displayName.trim(),
+      ...(invitationToken ? { invitation_token: invitationToken } : {}),
+    });
   }
 
   return (
@@ -52,13 +60,28 @@ export function RegisterPage() {
       footer={
         <>
           Already have an account?{" "}
-          <Link to="/login" className="font-medium text-primary hover:underline">
+          <Link
+            to={
+              invitationToken
+                ? `/login?next=${encodeURIComponent(`/invitations/${invitationToken}`)}`
+                : "/login"
+            }
+            className="font-medium text-primary hover:underline"
+          >
             Sign in
           </Link>
         </>
       }
     >
       <form onSubmit={submit} className="grid gap-4" noValidate>
+        {invitationToken && (
+          <Alert variant="info" data-testid="invitation-notice">
+            <p>
+              You are registering with an invitation. Use the email address it was sent to; you join
+              the inviting organization right away.
+            </p>
+          </Alert>
+        )}
         {failure && (
           <Alert variant="destructive">
             <div>
