@@ -127,6 +127,8 @@ async def test_reaper_fails_sandboxes_whose_container_stopped(env: Env, tenant: 
     sandbox = await ready_sandbox(env, tenant)
     containers = env.docker.containers.list(filters={"label": f"nexus.sandbox.id={sandbox['id']}"})
     containers[0].kill()
+    # `kill` returns once the signal is sent; wait until Docker reports the container as stopped.
+    containers[0].wait(condition="not-running", timeout=30)
     await _age(env, sandbox["id"], created_at=datetime.now(UTC) - timedelta(minutes=5))
     original = services.ORPHAN_GRACE
     services.ORPHAN_GRACE = timedelta(seconds=-60)
