@@ -19,12 +19,12 @@ from nexus_gateway.api import chat, health, models, providers
 from nexus_gateway.audit import OutboxRelay
 from nexus_gateway.config import Settings, get_settings
 from nexus_gateway.db import create_engine, create_sessionmaker
-from nexus_gateway.errors import install_exception_handlers
-from nexus_gateway.middleware import RequestContextMiddleware
 from nexus_gateway.resilience import CircuitBreakerRegistry
-from nexus_gateway.security.authz import ControlPlaneAuthorizer
 from nexus_gateway.security.crypto import CredentialCipher
 from nexus_gateway.service import GatewayState
+from nexus_service.authz import ControlPlaneAuthorizer
+from nexus_service.errors import install_exception_handlers
+from nexus_service.middleware import RequestContextMiddleware
 
 logger = structlog.get_logger("nexus.gateway")
 _SWEEP_INTERVAL_SECONDS = 60.0

@@ -128,6 +128,24 @@ PERMISSIONS: tuple[PermissionDefinition, ...] = (
     PermissionDefinition(
         "usage:read", ScopeLevel.ORGANIZATION, "models", "View token usage and cost."
     ),
+    PermissionDefinition(
+        "knowledge:read",
+        ScopeLevel.WORKSPACE,
+        "knowledge",
+        "View knowledge bases, documents, ingestion status, and chunks.",
+    ),
+    PermissionDefinition(
+        "knowledge:manage",
+        ScopeLevel.WORKSPACE,
+        "knowledge",
+        "Create knowledge bases; upload, version, retry, and delete documents.",
+    ),
+    PermissionDefinition(
+        "knowledge:query",
+        ScopeLevel.WORKSPACE,
+        "knowledge",
+        "Ask questions answered from knowledge bases (generative answers also need model:invoke).",
+    ),
 )
 
 PERMISSIONS_BY_CODE: dict[str, PermissionDefinition] = {p.code: p for p in PERMISSIONS}
@@ -160,7 +178,10 @@ ROLES: tuple[RoleDefinition, ...] = (
         "Developer",
         "Builds and runs agents and workflows in assigned workspaces.",
         ScopeLevel.ORGANIZATION,
-        _READ_COMMON | {"api_key:create"} | {"model:read", "model:invoke"},
+        _READ_COMMON
+        | {"api_key:create"}
+        | {"model:read", "model:invoke"}
+        | {"knowledge:read", "knowledge:query"},
     ),
     RoleDefinition(
         "ai_engineer",
@@ -169,14 +190,15 @@ ROLES: tuple[RoleDefinition, ...] = (
         ScopeLevel.ORGANIZATION,
         _READ_COMMON
         | {"api_key:create"}
-        | {"model:read", "model:configure", "model:invoke", "usage:read"},
+        | {"model:read", "model:configure", "model:invoke", "usage:read"}
+        | {"knowledge:read", "knowledge:manage", "knowledge:query"},
     ),
     RoleDefinition(
         "operator",
         "Operator",
         "Operates executions, queues, and integrations.",
         ScopeLevel.ORGANIZATION,
-        _READ_COMMON | {"api_key:create"} | {"model:read", "usage:read"},
+        _READ_COMMON | {"api_key:create"} | {"model:read", "usage:read", "knowledge:read"},
     ),
     RoleDefinition(
         "security_reviewer",
@@ -185,7 +207,7 @@ ROLES: tuple[RoleDefinition, ...] = (
         ScopeLevel.ORGANIZATION,
         _READ_COMMON
         | {"api_key:create", "api_key:read", "audit:read"}
-        | {"model:read", "usage:read"},
+        | {"model:read", "usage:read", "knowledge:read"},
     ),
     RoleDefinition(
         "auditor",
@@ -194,14 +216,14 @@ ROLES: tuple[RoleDefinition, ...] = (
         ScopeLevel.ORGANIZATION,
         _READ_COMMON
         | {"api_key:create", "api_key:read", "audit:read"}
-        | {"model:read", "usage:read"},
+        | {"model:read", "usage:read", "knowledge:read"},
     ),
     RoleDefinition(
         "viewer",
         "Viewer",
         "Read-only access to workspaces and their resources.",
         ScopeLevel.ORGANIZATION,
-        _READ_COMMON | frozenset({"model:read"}),
+        _READ_COMMON | frozenset({"model:read", "knowledge:read", "knowledge:query"}),
     ),
 )
 

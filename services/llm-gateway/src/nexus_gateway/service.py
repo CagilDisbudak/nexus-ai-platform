@@ -25,8 +25,6 @@ from nexus_common.ids import uuid7
 from nexus_gateway import budgets
 from nexus_gateway.audit import enqueue_audit_event
 from nexus_gateway.config import Settings
-from nexus_gateway.context import get_request_context
-from nexus_gateway.errors import ProblemError
 from nexus_gateway.models import ModelDeployment, Provider, UsageRecord
 from nexus_gateway.providers.litellm_provider import REASONING_EXHAUSTED
 from nexus_gateway.providers.registry import build_provider
@@ -50,10 +48,12 @@ from nexus_gateway.resilience import (
     RetryPolicy,
 )
 from nexus_gateway.routing import Exclusion, Requirements, RoutingSpec, plan_route
-from nexus_gateway.security.authz import AuthContext, ControlPlaneAuthorizer
 from nexus_gateway.security.crypto import CredentialCipher, CredentialDecryptionError
 from nexus_gateway.security.outbound import ensure_destination_allowed
 from nexus_gateway.tokens import count_message_tokens, count_text_tokens
+from nexus_service.authz import AuthContext, ControlPlaneAuthorizer
+from nexus_service.context import get_request_context
+from nexus_service.errors import ProblemError
 
 logger = structlog.get_logger("nexus.chat")
 ProviderFactory = Callable[[Provider, ModelDeployment, str | None], ChatProvider]

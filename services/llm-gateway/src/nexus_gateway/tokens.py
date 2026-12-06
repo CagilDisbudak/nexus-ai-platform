@@ -10,7 +10,7 @@ from typing import Any, cast
 
 import litellm
 
-from nexus_gateway.errors import ProblemError
+from nexus_service.errors import ProblemError
 
 _DEFAULT_TOKENIZER_MODEL = "gpt-4o"
 

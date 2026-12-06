@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Any, ClassVar, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -13,10 +13,11 @@ from pydantic import (
     Field,
     SecretStr,
     StringConstraints,
-    ValidationInfo,
     field_validator,
     model_validator,
 )
+
+from nexus_service.schemas import PartialUpdate, Strict
 
 ProviderKind = Literal[
     "openai",
@@ -49,31 +50,6 @@ _ALLOWED_SETTINGS = {
     },
 }
 _COMMON_SETTINGS = {"circuit_failure_threshold", "circuit_reset_seconds"}
-
-
-class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class PartialUpdate(Strict):
-    """Base of PATCH bodies: omitted fields keep their value and ``null`` clears a field.
-
-    ``null`` is accepted only for the fields in ``nullable_fields``. Elsewhere it is a validation error
-    naming the field, instead of being silently ignored.
-    """
-
-    nullable_fields: ClassVar[frozenset[str]] = frozenset()
-
-    @field_validator("*")
-    @classmethod
-    def _null_only_where_clearable(cls, value: Any, info: ValidationInfo) -> Any:
-        if value is None and info.field_name not in cls.nullable_fields:
-            raise ValueError("This field cannot be null; omit it to keep the current value.")
-        return value
-
-    def changes(self, *, exclude: set[str] | None = None) -> dict[str, Any]:
-        """The fields present in the request body, including explicit nulls."""
-        return self.model_dump(exclude_unset=True, exclude=exclude)
 
 
 def validate_provider_settings(kind: str, settings: dict[str, Any]) -> dict[str, Any]:

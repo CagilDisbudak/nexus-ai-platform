@@ -64,7 +64,7 @@ format: ## Apply formatters (Ruff, Prettier)
 typecheck: typecheck-backend typecheck-frontend ## Run all type checkers
 
 typecheck-backend: ## Mypy (strict) for Python code
-	NEXUS_ENVIRONMENT=test NEXUS_GATEWAY_ENVIRONMENT=test uv run mypy apps/control-plane/src services/llm-gateway/src packages/nexus-common/src packages/nexus-testing/src
+	NEXUS_ENVIRONMENT=test NEXUS_GATEWAY_ENVIRONMENT=test NEXUS_KNOWLEDGE_ENVIRONMENT=test uv run mypy apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src packages/nexus-common/src packages/nexus-service/src packages/nexus-testing/src
 
 typecheck-frontend: ## TypeScript compiler check
 	$(PNPM) typecheck
@@ -76,6 +76,7 @@ test: test-backend test-frontend ## Run backend and frontend tests
 test-backend: ## Backend tests on real PostgreSQL (Testcontainers unless database URLs are set)
 	cd $(CONTROL_PLANE) && uv run pytest --cov=nexus_control --cov-config=../../pyproject.toml --cov-report=term-missing:skip-covered
 	cd services/llm-gateway && uv run pytest --cov=nexus_gateway --cov-report=term-missing:skip-covered
+	cd services/knowledge-engine && uv run pytest --cov=nexus_knowledge --cov-report=term-missing:skip-covered
 
 test-frontend: ## Dashboard unit and component tests (Vitest)
 	$(PNPM) test
@@ -90,22 +91,25 @@ check: lint typecheck test build-frontend openapi-check ## Everything CI runs lo
 
 ## --- API and security -------------------------------------------------------------------------
 .PHONY: openapi openapi-check security
-openapi: ## Export the control-plane and gateway OpenAPI schemas to docs/api/openapi
+openapi: ## Export the control-plane, gateway, and knowledge engine OpenAPI schemas to docs/api/openapi
 	cd $(CONTROL_PLANE) && NEXUS_ENVIRONMENT=test uv run python manage.py spectacular --validate --fail-on-warn --file ../../docs/api/openapi/control-plane.yaml
 	NEXUS_GATEWAY_ENVIRONMENT=test uv run nexus-llm-gateway openapi --output docs/api/openapi/llm-gateway.json
+	NEXUS_KNOWLEDGE_ENVIRONMENT=test uv run nexus-knowledge openapi --output docs/api/openapi/knowledge-engine.json
 
 openapi-check: ## Fail if the committed OpenAPI schema is out of date
 	cd $(CONTROL_PLANE) && NEXUS_ENVIRONMENT=test uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/nexus-openapi-check.yaml
 	diff -u docs/api/openapi/control-plane.yaml /tmp/nexus-openapi-check.yaml
 	NEXUS_GATEWAY_ENVIRONMENT=test uv run nexus-llm-gateway openapi --output /tmp/nexus-gateway-openapi-check.json
 	diff -u docs/api/openapi/llm-gateway.json /tmp/nexus-gateway-openapi-check.json
+	NEXUS_KNOWLEDGE_ENVIRONMENT=test uv run nexus-knowledge openapi --output /tmp/nexus-knowledge-openapi-check.json
+	diff -u docs/api/openapi/knowledge-engine.json /tmp/nexus-knowledge-openapi-check.json
 
 security: ## Bandit (Python) and Trivy filesystem scan (via Docker)
-	uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src packages -q
+	uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src packages -q
 	docker run --rm -v "$(CURDIR):/src:ro" aquasec/trivy:0.77.0 fs --scanners vuln,secret,misconfig --exit-code 1 --severity HIGH,CRITICAL --skip-dirs node_modules --skip-dirs .venv /src
 
 ## --- Host-side development --------------------------------------------------------------------
-.PHONY: dev-api dev-gateway dev-web
+.PHONY: dev-api dev-gateway dev-knowledge dev-knowledge-worker dev-web
 dev-api: ## Run Django on the host (port 8301) against the Compose PostgreSQL and Redis
 	$(COMPOSE) up -d --wait postgres redis db-provision
 	cd $(CONTROL_PLANE) && \
@@ -114,6 +118,16 @@ dev-api: ## Run Django on the host (port 8301) against the Compose PostgreSQL an
 	NEXUS_LOG_FORMAT=console NEXUS_DEBUG=true \
 	sh -c 'uv run python manage.py migrate --noinput && uv run python manage.py runserver 127.0.0.1:$(NEXUS_API_PORT)'
 
+KNOWLEDGE_ENV = NEXUS_KNOWLEDGE_DATABASE_URL="postgresql://nexus_knowledge:$(NEXUS_KNOWLEDGE_DB_PASSWORD)@127.0.0.1:$(NEXUS_POSTGRES_PORT)/nexus_knowledge" \
+	NEXUS_KNOWLEDGE_SERVICE_TOKEN="$(NEXUS_KNOWLEDGE_SERVICE_TOKEN)" \
+	NEXUS_KNOWLEDGE_CONTROL_PLANE_URL="http://127.0.0.1:$(NEXUS_API_PORT)" \
+	NEXUS_KNOWLEDGE_LLM_GATEWAY_URL="http://127.0.0.1:$(NEXUS_GATEWAY_PORT)" \
+	NEXUS_KNOWLEDGE_BROKER_URL="amqp://nexus:$(NEXUS_RABBITMQ_PASSWORD)@127.0.0.1:$(NEXUS_RABBITMQ_PORT)/nexus" \
+	NEXUS_KNOWLEDGE_QDRANT_URL="http://127.0.0.1:$(NEXUS_QDRANT_PORT)" NEXUS_KNOWLEDGE_QDRANT_API_KEY="$(NEXUS_QDRANT_API_KEY)" \
+	NEXUS_KNOWLEDGE_S3_ENDPOINT_URL="http://127.0.0.1:$(NEXUS_S3_PORT)" \
+	NEXUS_KNOWLEDGE_S3_ACCESS_KEY="$(NEXUS_S3_ACCESS_KEY)" NEXUS_KNOWLEDGE_S3_SECRET_KEY="$(NEXUS_S3_SECRET_KEY)" \
+	NEXUS_KNOWLEDGE_LOG_FORMAT=console
+
 dev-gateway: ## Run the LLM gateway on the host (port 8302) against the Compose PostgreSQL
 	$(COMPOSE) up -d --wait postgres db-provision control-plane
 	NEXUS_GATEWAY_DATABASE_URL="postgresql://nexus_gateway:$(NEXUS_GATEWAY_DB_PASSWORD)@127.0.0.1:$(NEXUS_POSTGRES_PORT)/nexus_gateway" \
@@ -121,6 +135,14 @@ dev-gateway: ## Run the LLM gateway on the host (port 8302) against the Compose 
 	NEXUS_GATEWAY_CONTROL_PLANE_URL="http://127.0.0.1:$(NEXUS_API_PORT)" NEXUS_GATEWAY_LOG_FORMAT=console \
 	NEXUS_GATEWAY_ALLOW_LOOPBACK_PROVIDERS=true \
 	sh -c 'uv run nexus-llm-gateway migrate && uv run nexus-llm-gateway serve --host 127.0.0.1 --port 8302'
+
+dev-knowledge: ## Run the knowledge engine API on the host (port 8303) against the Compose services
+	$(COMPOSE) up -d --wait postgres db-provision control-plane rabbitmq qdrant object-store
+	$(KNOWLEDGE_ENV) sh -c 'uv run nexus-knowledge migrate && uv run nexus-knowledge serve --host 127.0.0.1 --port 8303'
+
+dev-knowledge-worker: ## Run the knowledge ingestion worker on the host against the Compose services
+	$(COMPOSE) up -d --wait postgres db-provision rabbitmq qdrant object-store
+	$(KNOWLEDGE_ENV) uv run nexus-knowledge worker
 
 dev-web: ## Run the dashboard dev server (port 8305, proxies /api to the control plane)
 	$(PNPM) dev
