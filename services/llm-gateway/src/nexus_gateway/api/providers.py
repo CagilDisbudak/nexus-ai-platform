@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nexus_common.ids import uuid7
 from nexus_gateway.api.deps import get_session, get_state, require_org
 from nexus_gateway.audit import enqueue_audit_event
-from nexus_gateway.errors import ProblemError, not_found
 from nexus_gateway.models import ModelDeployment, Provider
 from nexus_gateway.providers.discovery import discover_models
 from nexus_gateway.providers.registry import KIND_DEFAULTS
@@ -27,10 +26,11 @@ from nexus_gateway.schemas import (
     ProviderUpdate,
     validate_provider_settings,
 )
-from nexus_gateway.security.authz import AuthContext
 from nexus_gateway.security.crypto import credential_hint
 from nexus_gateway.security.outbound import ensure_destination_allowed, validate_url_syntax
 from nexus_gateway.service import GatewayState
+from nexus_service.authz import AuthContext
+from nexus_service.errors import ProblemError, not_found
 
 router = APIRouter(
     prefix="/api/v1/organizations/{organization_id}/model-providers", tags=["model-providers"]

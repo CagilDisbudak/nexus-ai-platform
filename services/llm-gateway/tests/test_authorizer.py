@@ -9,8 +9,8 @@ import httpx
 import pytest
 
 from nexus_gateway.config import ConfigurationError, Settings
-from nexus_gateway.errors import ProblemError
-from nexus_gateway.security.authz import ControlPlaneAuthorizer
+from nexus_service.authz import ControlPlaneAuthorizer
+from nexus_service.errors import ProblemError
 
 pytestmark = pytest.mark.anyio
 ORG, WORKSPACE, USER = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()

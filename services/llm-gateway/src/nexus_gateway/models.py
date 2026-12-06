@@ -25,6 +25,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from nexus_common.ids import uuid7
 from nexus_gateway.db import Base
+from nexus_service.outbox import OutboxEventMixin
 
 PROVIDER_KINDS = (
     "openai",
@@ -230,7 +231,7 @@ class UsageRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class OutboxEvent(Base):
+class OutboxEvent(OutboxEventMixin, Base):
     """Transactional outbox: rows are written with the state change and relayed asynchronously."""
 
     __tablename__ = "outbox_events"
@@ -239,14 +240,3 @@ class OutboxEvent(Base):
             "ix_outbox_events_pending", "next_attempt_at", postgresql_where="published_at IS NULL"
         ),
     )
-
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
-    topic: Mapped[str] = mapped_column(String(64))
-    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    next_attempt_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    attempts: Mapped[int] = mapped_column(Integer, default=0)
-    last_error: Mapped[str | None] = mapped_column(String(500))
-    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

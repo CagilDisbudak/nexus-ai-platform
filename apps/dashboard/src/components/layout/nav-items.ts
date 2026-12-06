@@ -4,6 +4,7 @@ import {
   BoxesIcon,
   CpuIcon,
   KeyRoundIcon,
+  LibraryBigIcon,
   LayoutDashboardIcon,
   LockKeyholeIcon,
   type LucideIcon,
@@ -49,6 +50,17 @@ export function buildNavigation(
       label: "Playground",
       icon: MessageSquareTextIcon,
       to: org.orgPath(`w/${workspace.slug}/playground`),
+    });
+  if (
+    workspace &&
+    (workspacePermissions.has("knowledge:read") ||
+      workspacePermissions.has("knowledge:query") ||
+      org.can("knowledge:read"))
+  )
+    intelligence.push({
+      label: "Knowledge",
+      icon: LibraryBigIcon,
+      to: org.orgPath(`w/${workspace.slug}/knowledge`),
     });
   const monitoring: NavItem[] = [
     { label: "Audit log", icon: ScrollTextIcon, to: org.orgPath("audit") },

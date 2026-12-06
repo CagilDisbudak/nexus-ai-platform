@@ -14,8 +14,8 @@ from sqlalchemy.orm import joinedload
 from nexus_gateway import __version__
 from nexus_gateway.api.deps import get_session, get_state, require_org
 from nexus_gateway.models import ModelDeployment, Provider
-from nexus_gateway.security.authz import AuthContext
 from nexus_gateway.service import GatewayState
+from nexus_service.authz import AuthContext
 
 router = APIRouter(tags=["health"])
 Session = Annotated[AsyncSession, Depends(get_session)]

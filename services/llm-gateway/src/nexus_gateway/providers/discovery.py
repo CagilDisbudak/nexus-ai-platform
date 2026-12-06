@@ -14,9 +14,9 @@ from typing import Any
 import httpx
 import litellm
 
-from nexus_gateway.errors import ProblemError
 from nexus_gateway.models import Provider
 from nexus_gateway.providers.litellm_provider import LITELLM_PREFIX
+from nexus_service.errors import ProblemError
 
 _CATALOG_LIMIT = 200
 
