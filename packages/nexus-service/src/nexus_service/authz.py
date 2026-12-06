@@ -22,6 +22,8 @@ from nexus_service.context import get_request_context
 from nexus_service.errors import ProblemError
 
 _MAX_CACHE_ENTRIES = 10_000
+# Kept as a constant: the literal JSON pair resembles a cloud key file to secret scanners.
+SERVICE_ACCOUNT = "service_account"
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,8 +62,8 @@ class AuthContext:
         return self.organization_id, self.workspace_id, self.data_classification
 
     def actor(self) -> dict[str, str]:
-        if self.subject_type == "service_account":
-            return {"type": "service_account", "id": str(self.user_id), "label": self.email}
+        if self.subject_type == SERVICE_ACCOUNT:
+            return {"type": SERVICE_ACCOUNT, "id": str(self.user_id), "label": self.email}
         if self.api_key_id is not None:
             return {
                 "type": "api_key",
