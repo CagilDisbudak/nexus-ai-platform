@@ -52,7 +52,72 @@ All notable changes to this project are documented here. The format follows
   scans, end-to-end tests, dependency review, and filesystem scanning (actions pinned to commit SHAs);
   Dependabot configuration; pre-commit hooks.
 
+### Added — Phase 2 (LLM gateway)
+- `services/llm-gateway`: FastAPI service with SQLAlchemy 2.1 (async, psycopg 3) and Alembic migrations
+  shipped in the package, owning the `nexus_gateway` database. It uses the LiteLLM 1.112.2 SDK; the LiteLLM
+  Proxy is not deployed. The bundled cost map and offline token counting mean nothing is downloaded at
+  import (ADR-0015).
+- Providers: deterministic (in-process, labeled `simulated`, with fault injection), LM Studio, Ollama,
+  OpenAI-compatible, OpenAI, Anthropic, Gemini, and Bedrock. The cloud kinds are configured but not
+  live-verified. Model discovery, capability detection, and connection tests are included.
+- Routing by model alias with fallbacks, or by strategy: priority, lowest latency, lowest cost, or highest
+  quality, with `local_only` and `approved_only` constraints. Data classification is enforced before
+  routing and before every fallback; an explicitly requested model that is not permitted returns
+  `403 data_classification_violation`.
+- Resilience:
+  - Retries with exponential backoff and full jitter that honor `Retry-After`.
+  - Per-provider circuit breakers with half-open recovery.
+  - Per-model RPM limits and latency tracking.
+  - Fallback only before the first streamed event.
+- Chat completions as JSON or SSE streams (`nexus.route`, OpenAI-style chunks, `nexus.reasoning`,
+  `nexus.usage`, `[DONE]`), with structured output and tool definitions passed to capable models.
+- Reasoning control: `reasoning_effort` on requests, with a per-model default. Reasoning tokens are
+  reported, and a warning is returned when hidden reasoning uses up `max_tokens`. Reasoning text is never
+  returned.
+- Budgets per organization or user (daily, monthly, total), reserved under `SELECT … FOR UPDATE`, then
+  settled or released, with a sweeper for stale reservations (ADR-0017).
+- Usage records with tokens, cost, cost basis (`provider_price` or `operational_estimate`), latency, and
+  time to first token, plus a usage summary API and a model health API.
+- Control plane:
+  - Permissions `model:read`, `model:configure`, `model:invoke`, and `usage:read`.
+  - Internal API authenticated with service tokens: `POST /internal/v1/authorize` and the idempotent
+    `POST /internal/v1/audit-events`.
+  - Gateway audit events delivered through a transactional outbox (ADR-0014).
+- Shared `packages/nexus-common` (UUIDv7, structured logging, redaction).
+- Compose:
+  - Gateway service and migration job.
+  - Gateway database provisioning.
+  - Host access to LM Studio and Ollama through `host.docker.internal`.
+  - Edge routes for the gateway APIs with unbuffered SSE.
+- CI: lint, type checks, tests with a coverage gate, OpenAPI drift, and an image scan for the gateway.
+- OpenAPI schema for the gateway (`docs/api/openapi/llm-gateway.json`). ADRs 0014–0017.
+- Gateway API conventions:
+  - In PATCH bodies, `null` clears fields that may be empty (for example a model's RPM limit or a
+    provider's custom endpoint) and is rejected with `400` for every other field.
+  - Usage listings accept `?days=`.
+  - Daily usage buckets are UTC calendar days whatever the database time zone.
+  - The model catalog reports `approved`.
+- Dashboard:
+  - Model providers: write-only API keys, connection tests, model discovery, circuit state.
+  - Models: capabilities, pricing and cost basis, priority, approval, RPM limit, default reasoning effort.
+  - A streaming Playground: a chosen model or automatic routing, fallbacks, reasoning control, labeled
+    simulated output, route attempts, tokens, cost, latency, and time to first token.
+  - LLM usage: summary, requests per UTC day, per-model table, request list, and budgets.
+  - An AI gateway card on the overview.
+- Playwright:
+  - The gateway flow through the edge (simulated provider → model → streamed answer → usage).
+  - An opt-in spec that runs it against a real LM Studio model.
+  - README screenshots for the new pages, including a real LM Studio answer.
+
+### Changed
+- A workspace is addressable with any workspace-level permission instead of only `workspace:read`, so API
+  keys scoped to `model:invoke` can call the gateway.
+
 ### Security
+- Provider credentials are encrypted with AES-256-GCM, bound to their organization and provider, and
+  accepted write-only (ADR-0016).
+- Provider URLs are checked before configuration and before every call. Link-local, metadata, and
+  unspecified addresses are always rejected. Loopback is rejected by default and in production.
 - API keys can no longer remove their owner from an organization through the self-removal path.
 - Container images apply OS security updates at build time; the control-plane runtime image no longer
   contains pip; base images updated to `python:3.13.18-slim-trixie`, `node:26.14.0-alpine`, and

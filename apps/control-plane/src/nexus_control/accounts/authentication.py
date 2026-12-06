@@ -53,23 +53,28 @@ def bearer_token(request: Request) -> str | None:
         ) from exc
 
 
+def authenticate_access_token(token: str) -> tuple[User, SessionAuth]:
+    """Validate an access token and its session; raises ``AuthenticationFailed``."""
+    claims = decode_token(token, expected_type=ACCESS)
+    # One query loads the session and the user; revoked or expired sessions fail immediately.
+    session = (
+        AuthSession.objects.select_related("user")
+        .filter(pk=claims.session_id, user_id=claims.user_id)
+        .first()
+    )
+    if session is None or not session.is_active:
+        raise AuthenticationFailed("The session is no longer valid.", code="session_revoked")
+    if not session.user.is_active:
+        raise AuthenticationFailed("The account is disabled.", code="authentication_failed")
+    return session.user, SessionAuth(session=session, claims=claims)
+
+
 class AccessTokenAuthentication(BaseAuthentication):
     def authenticate(self, request: Request) -> tuple[User, SessionAuth] | None:
         token = bearer_token(request)
         if token is None or token.startswith(KEY_PREFIX):
             return None
-        claims = decode_token(token, expected_type=ACCESS)
-        # One query loads the session and the user; revoked or expired sessions fail immediately.
-        session = (
-            AuthSession.objects.select_related("user")
-            .filter(pk=claims.session_id, user_id=claims.user_id)
-            .first()
-        )
-        if session is None or not session.is_active:
-            raise AuthenticationFailed("The session is no longer valid.", code="session_revoked")
-        if not session.user.is_active:
-            raise AuthenticationFailed("The account is disabled.", code="authentication_failed")
-        return session.user, SessionAuth(session=session, claims=claims)
+        return authenticate_access_token(token)
 
     def authenticate_header(self, request: Request) -> str:
         return 'Bearer realm="nexus"'

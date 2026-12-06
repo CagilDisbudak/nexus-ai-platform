@@ -6,10 +6,18 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 const apiTarget = process.env.NEXUS_API_PROXY_TARGET ?? "http://127.0.0.1:8301";
+const gatewayTarget = process.env.NEXUS_GATEWAY_PROXY_TARGET ?? "http://127.0.0.1:8302";
 
-// The proxy keeps the browser's Host header (changeOrigin: false) so the control plane's same-origin
-// check for the refresh-token cookie endpoints sees the dashboard origin.
+// Mirrors the edge routing (infrastructure/docker/edge/nginx.conf). The proxy keeps the browser's Host
+// header (changeOrigin: false) so the control plane's same-origin check for the refresh-token cookie
+// endpoints sees the dashboard origin. Gateway keys come first: Vite matches proxy keys in order, and keys
+// starting with "^" are regular expressions. Responses are streamed, so SSE stays unbuffered.
 const proxy = {
+  "/api/v1/llm": { target: gatewayTarget, changeOrigin: false },
+  "^/api/v1/organizations/[^/]+/(model-providers|models|budgets|llm-usage|model-health)(/|\\?|$)": {
+    target: gatewayTarget,
+    changeOrigin: false,
+  },
   "/api": { target: apiTarget, changeOrigin: false },
   "/.well-known": { target: apiTarget, changeOrigin: false },
 };

@@ -49,22 +49,22 @@ restart: ## Rebuild and restart application services
 lint: lint-backend lint-frontend ## Run all linters
 
 lint-backend: ## Ruff lint and format check
-	uv run ruff check apps packages
-	uv run ruff format --check apps packages
+	uv run ruff check apps services packages
+	uv run ruff format --check apps services packages
 
 lint-frontend: ## ESLint and Prettier check
 	$(PNPM) lint
 	$(PNPM) format:check
 
 format: ## Apply formatters (Ruff, Prettier)
-	uv run ruff format apps packages
-	uv run ruff check --fix apps packages
+	uv run ruff format apps services packages
+	uv run ruff check --fix apps services packages
 	$(PNPM) format
 
 typecheck: typecheck-backend typecheck-frontend ## Run all type checkers
 
 typecheck-backend: ## Mypy (strict) for Python code
-	NEXUS_ENVIRONMENT=test uv run mypy apps/control-plane/src packages/nexus-testing/src
+	NEXUS_ENVIRONMENT=test NEXUS_GATEWAY_ENVIRONMENT=test uv run mypy apps/control-plane/src services/llm-gateway/src packages/nexus-common/src packages/nexus-testing/src
 
 typecheck-frontend: ## TypeScript compiler check
 	$(PNPM) typecheck
@@ -73,8 +73,9 @@ typecheck-frontend: ## TypeScript compiler check
 .PHONY: test test-backend test-frontend test-e2e build-frontend check
 test: test-backend test-frontend ## Run backend and frontend tests
 
-test-backend: ## Backend tests on real PostgreSQL (Testcontainers unless NEXUS_DATABASE_URL is set)
+test-backend: ## Backend tests on real PostgreSQL (Testcontainers unless database URLs are set)
 	cd $(CONTROL_PLANE) && uv run pytest --cov=nexus_control --cov-config=../../pyproject.toml --cov-report=term-missing:skip-covered
+	cd services/llm-gateway && uv run pytest --cov=nexus_gateway --cov-report=term-missing:skip-covered
 
 test-frontend: ## Dashboard unit and component tests (Vitest)
 	$(PNPM) test
@@ -89,19 +90,22 @@ check: lint typecheck test build-frontend openapi-check ## Everything CI runs lo
 
 ## --- API and security -------------------------------------------------------------------------
 .PHONY: openapi openapi-check security
-openapi: ## Export the control-plane OpenAPI schema to docs/api/openapi
+openapi: ## Export the control-plane and gateway OpenAPI schemas to docs/api/openapi
 	cd $(CONTROL_PLANE) && NEXUS_ENVIRONMENT=test uv run python manage.py spectacular --validate --fail-on-warn --file ../../docs/api/openapi/control-plane.yaml
+	NEXUS_GATEWAY_ENVIRONMENT=test uv run nexus-llm-gateway openapi --output docs/api/openapi/llm-gateway.json
 
 openapi-check: ## Fail if the committed OpenAPI schema is out of date
 	cd $(CONTROL_PLANE) && NEXUS_ENVIRONMENT=test uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/nexus-openapi-check.yaml
 	diff -u docs/api/openapi/control-plane.yaml /tmp/nexus-openapi-check.yaml
+	NEXUS_GATEWAY_ENVIRONMENT=test uv run nexus-llm-gateway openapi --output /tmp/nexus-gateway-openapi-check.json
+	diff -u docs/api/openapi/llm-gateway.json /tmp/nexus-gateway-openapi-check.json
 
 security: ## Bandit (Python) and Trivy filesystem scan (via Docker)
-	uv run bandit -c pyproject.toml -r apps/control-plane/src packages/nexus-testing/src -q
+	uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src packages -q
 	docker run --rm -v "$(CURDIR):/src:ro" aquasec/trivy:0.77.0 fs --scanners vuln,secret,misconfig --exit-code 1 --severity HIGH,CRITICAL --skip-dirs node_modules --skip-dirs .venv /src
 
 ## --- Host-side development --------------------------------------------------------------------
-.PHONY: dev-api dev-web
+.PHONY: dev-api dev-gateway dev-web
 dev-api: ## Run Django on the host (port 8301) against the Compose PostgreSQL and Redis
 	$(COMPOSE) up -d --wait postgres redis db-provision
 	cd $(CONTROL_PLANE) && \
@@ -109,6 +113,14 @@ dev-api: ## Run Django on the host (port 8301) against the Compose PostgreSQL an
 	NEXUS_REDIS_URL="redis://:$(NEXUS_REDIS_PASSWORD)@127.0.0.1:$(NEXUS_REDIS_PORT)/0" \
 	NEXUS_LOG_FORMAT=console NEXUS_DEBUG=true \
 	sh -c 'uv run python manage.py migrate --noinput && uv run python manage.py runserver 127.0.0.1:$(NEXUS_API_PORT)'
+
+dev-gateway: ## Run the LLM gateway on the host (port 8302) against the Compose PostgreSQL
+	$(COMPOSE) up -d --wait postgres db-provision control-plane
+	NEXUS_GATEWAY_DATABASE_URL="postgresql://nexus_gateway:$(NEXUS_GATEWAY_DB_PASSWORD)@127.0.0.1:$(NEXUS_POSTGRES_PORT)/nexus_gateway" \
+	NEXUS_GATEWAY_ENCRYPTION_KEY="$(NEXUS_GATEWAY_ENCRYPTION_KEY)" NEXUS_GATEWAY_SERVICE_TOKEN="$(NEXUS_LLM_GATEWAY_SERVICE_TOKEN)" \
+	NEXUS_GATEWAY_CONTROL_PLANE_URL="http://127.0.0.1:$(NEXUS_API_PORT)" NEXUS_GATEWAY_LOG_FORMAT=console \
+	NEXUS_GATEWAY_ALLOW_LOOPBACK_PROVIDERS=true \
+	sh -c 'uv run nexus-llm-gateway migrate && uv run nexus-llm-gateway serve --host 127.0.0.1 --port 8302'
 
 dev-web: ## Run the dashboard dev server (port 8305, proxies /api to the control plane)
 	$(PNPM) dev

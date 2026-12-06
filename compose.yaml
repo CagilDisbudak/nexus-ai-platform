@@ -28,7 +28,18 @@ x-control-plane-env: &control-plane-env
   NEXUS_LOG_FORMAT: json
   # Development signing keys persist in the control-plane-keys volume (production mounts a key file).
   NEXUS_JWT_KEY_DIR: /var/lib/nexus/keys
+  NEXUS_INTERNAL_SERVICE_TOKENS: llm-gateway:${NEXUS_LLM_GATEWAY_SERVICE_TOKEN:?missing}
   GUNICORN_FORWARDED_ALLOW_IPS: "*"
+
+x-llm-gateway-env: &llm-gateway-env
+  NEXUS_GATEWAY_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
+  NEXUS_GATEWAY_DATABASE_URL: postgresql://nexus_gateway:${NEXUS_GATEWAY_DB_PASSWORD:?missing}@postgres:5432/nexus_gateway
+  NEXUS_GATEWAY_ENCRYPTION_KEY: ${NEXUS_GATEWAY_ENCRYPTION_KEY:?Run `make env` to add the gateway settings}
+  NEXUS_GATEWAY_SERVICE_TOKEN: ${NEXUS_LLM_GATEWAY_SERVICE_TOKEN:?missing}
+  NEXUS_GATEWAY_CONTROL_PLANE_URL: http://control-plane:8000
+  NEXUS_GATEWAY_TRUSTED_PROXY_COUNT: "1"
+  NEXUS_GATEWAY_LOG_LEVEL: ${NEXUS_LOG_LEVEL:-INFO}
+  NEXUS_GATEWAY_LOG_FORMAT: json
 
 services:
   postgres:
@@ -57,6 +68,7 @@ services:
       PGUSER: nexus_admin
       PGPASSWORD: ${NEXUS_POSTGRES_ADMIN_PASSWORD:?missing}
       NEXUS_CONTROL_DB_PASSWORD: ${NEXUS_CONTROL_DB_PASSWORD:?missing}
+      NEXUS_GATEWAY_DB_PASSWORD: ${NEXUS_GATEWAY_DB_PASSWORD:?missing}
     volumes:
       - ./infrastructure/docker/postgres/provision.sh:/opt/nexus/provision.sh:ro
     depends_on:
@@ -115,6 +127,37 @@ services:
     mem_limit: 512m
     restart: unless-stopped
 
+  llm-gateway-migrate:
+    image: nexus/llm-gateway:local
+    build:
+      context: .
+      dockerfile: services/llm-gateway/Dockerfile
+    command: ["nexus-llm-gateway", "migrate"]
+    environment: *llm-gateway-env
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    <<: *hardening
+    mem_limit: 512m
+    restart: "no"
+
+  llm-gateway:
+    image: nexus/llm-gateway:local
+    environment: *llm-gateway-env
+    # Reach model servers on the host (LM Studio, Ollama); Docker Desktop provides this name natively.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${NEXUS_GATEWAY_PORT:-8302}:8000"
+    depends_on:
+      llm-gateway-migrate:
+        condition: service_completed_successfully
+      control-plane:
+        condition: service_healthy
+    <<: *hardening
+    mem_limit: 768m
+    restart: unless-stopped
+
   dashboard:
     image: nexus/dashboard:local
     build:
@@ -131,6 +174,8 @@ services:
       - "${NEXUS_HTTP_BIND:-127.0.0.1}:${NEXUS_HTTP_PORT:-8300}:8080"
     depends_on:
       control-plane:
+        condition: service_healthy
+      llm-gateway:
         condition: service_healthy
       dashboard:
         condition: service_healthy

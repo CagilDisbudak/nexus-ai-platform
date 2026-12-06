@@ -199,12 +199,113 @@ erDiagram
 - `AuthSession`: `active → revoked` (terminal) or `active → expired` (time-based).
 - `APIKey`: `active → revoked` (terminal) or `active → expired` (time-based).
 
+## Phase 2 schema (`nexus_gateway`, implemented)
+
+Owned by the LLM gateway; migrations live in `services/llm-gateway/src/nexus_gateway/migrations`.
+
+```mermaid
+erDiagram
+    providers ||--o{ models : offers
+    budgets ||--o{ budget_periods : "tracks per period"
+    budget_periods ||--o{ budget_reservations : locks
+    providers {
+        uuid id PK
+        uuid organization_id
+        varchar name "unique per organization"
+        varchar kind
+        varchar base_url
+        text credential_ciphertext "AES-256-GCM, never returned"
+        varchar credential_hint
+        boolean is_local
+        varchar max_data_classification
+        int timeout_seconds
+        jsonb settings "fault injection, circuit overrides"
+        boolean enabled
+    }
+    models {
+        uuid id PK
+        uuid organization_id
+        uuid provider_id FK
+        varchar alias "unique per organization"
+        varchar provider_model
+        boolean supports_streaming
+        boolean supports_tools
+        boolean supports_structured_output
+        int context_window
+        int max_output_tokens
+        numeric input_cost_per_million
+        numeric output_cost_per_million
+        varchar cost_basis "provider_price | operational_estimate | none"
+        varchar default_reasoning_effort
+        int quality_score
+        int priority
+        boolean approved
+        int rpm_limit
+        int max_retries
+    }
+    budgets {
+        uuid id PK
+        uuid organization_id
+        varchar scope "organization | user"
+        uuid user_id
+        varchar period "daily | monthly | total"
+        numeric limit_usd
+    }
+    budget_periods {
+        uuid id PK
+        uuid budget_id FK
+        timestamptz period_start
+        numeric spent_usd
+        numeric reserved_usd
+    }
+    budget_reservations {
+        uuid id PK
+        uuid request_id
+        uuid budget_period_id FK
+        numeric amount_usd
+        numeric actual_usd
+        varchar status "reserved | settled | released"
+    }
+    usage_records {
+        uuid id PK "request ID"
+        uuid organization_id
+        uuid workspace_id
+        uuid user_id
+        uuid api_key_id
+        varchar model_alias
+        varchar provider_kind
+        varchar status
+        int input_tokens
+        int output_tokens
+        numeric cost_usd
+        varchar cost_basis
+        int latency_ms
+        int time_to_first_token_ms
+        int attempts
+        varchar fallback_from
+        boolean simulated
+    }
+    outbox_events {
+        uuid id PK "event ID (dedup key)"
+        varchar topic
+        jsonb payload
+        int attempts
+        timestamptz next_attempt_at
+        timestamptz published_at
+    }
+```
+
+Key constraints: unique `(organization_id, name)` on providers and `(organization_id, alias)` on models; unique
+`(organization_id, scope, user_id, period)` with `NULLS NOT DISTINCT` on budgets; unique
+`(budget_id, period_start)` on periods; non-negative money checks; partial indexes on open reservations and
+unpublished outbox rows. Usage records never store prompts or completions.
+
 ## Planned entities by owner
 
 | Owner (database) | Entities | Phase |
 |---|---|---|
 | Control plane (`nexus_control`) | ServiceAccount, Invitation, IntegrationCredential metadata, FeatureFlag, Agent, AgentVersion, Skill, SkillVersion, Workflow, WorkflowVersion (`version` for optimistic locking), ApprovalRequest, ApprovalDecision, Repository | P4–P8 |
-| LLM gateway (`nexus_gateway`) | ModelProvider (encrypted credentials), ModelConfiguration, RoutingPolicy, Budget, BudgetReservation, TokenUsage, ProviderHealth | P2 |
+| LLM gateway (`nexus_gateway`) | Implemented in P2 (see above); planned: response cache entries, stored routing policies | P2+ |
 | Knowledge engine (`nexus_knowledge`) | KnowledgeBase, Document, DocumentVersion, DocumentChunk, IngestionJob, RepositoryIndex, EvaluationDataset, EvaluationCase, EvaluationRun, EvaluationResult | P3/P6/P7 |
 | Agent engine (`nexus_agents`) | WorkflowExecution, AgentExecution, ExecutionCheckpoint (LangGraph), ExecutionEvent, ToolInvocation, MemoryRecord, Artifact metadata, IdempotencyRecord | P4 |
 | Integration hub (`nexus_integrations`) | MCPServer, MCPTool, ToolPolicy, IntegrationCredential (encrypted), WebhookSubscription | P5 |

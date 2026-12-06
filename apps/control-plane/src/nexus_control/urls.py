@@ -93,4 +93,5 @@ urlpatterns = [
     path("health/ready", health.readiness, name="health-ready"),
     path(".well-known/jwks.json", accounts.jwks, name="jwks"),
     path("api/v1/", include(api_v1_patterns)),
+    path("internal/v1/", include("nexus_control.internal.urls")),
 ]
