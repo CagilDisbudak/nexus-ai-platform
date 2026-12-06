@@ -25,6 +25,10 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | [0015](0015-llm-gateway-routing-and-resilience.md) | LLM gateway routing, resilience, and labeling | Accepted |
 | [0016](0016-provider-credential-encryption.md) | Encryption of provider credentials | Accepted |
 | [0017](0017-budget-reservations.md) | Budget reservations with pessimistic locking | Accepted |
+| [0018](0018-knowledge-ingestion-pipeline.md) | Knowledge engine and the ingestion pipeline | Accepted |
+| [0019](0019-qdrant-vector-retrieval.md) | Qdrant for vector retrieval, with mandatory tenant filters | Accepted |
+| [0020](0020-local-embeddings.md) | Local embeddings with sentence-transformers models on ONNX Runtime | Accepted |
+| [0021](0021-grounded-answers-and-citations.md) | Grounded answers, citations, and insufficient evidence | Accepted |
 
 ## Coverage of the brief's required ADR topics (brief §32)
 
@@ -37,14 +41,14 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | 5 | Why LiteLLM for model abstraction | 0005, 0015 |
 | 6 | Why Kafka and RabbitMQ have different responsibilities | 0006 |
 | 7 | Why PostgreSQL is the source of truth | 0007 |
-| 8 | Why Qdrant for vector retrieval | Planned (P3) |
+| 8 | Why Qdrant for vector retrieval | 0019 |
 | 9 | Why Elasticsearch for lexical retrieval | Planned (P7) |
 | 10 | Why Neo4j for relationship exploration | Planned (P6) |
 | 11 | Why Langfuse is the default observability platform | Planned (P9) |
 | 12 | Why LangSmith is optional | Planned (P9) |
 | 13 | How local runtime and AgentCore differ | Planned (P10) |
 | 14 | How MCP differs from direct tool calling | Planned (P5) |
-| 15 | How tenant isolation is enforced | 0008 (+ 0010, 0014) |
+| 15 | How tenant isolation is enforced | 0008 (+ 0010, 0014, 0019) |
 | 16 | How agent execution is sandboxed | Planned (P6) |
 | 17 | How human approval is bound to specific actions | Planned (P5) |
 | 18 | How idempotency protects side effects | Planned (P4) |

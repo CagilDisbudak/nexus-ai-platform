@@ -2,16 +2,19 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 2 — LLM gateway: **Done** (2026-12-06); branch `feat/phase-2-llm-gateway`, PR #2 to `main`
-(merge awaits the user's confirmation). Next: Phase 3 (knowledge engine).
-**Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private). First GitHub Actions run on `main`: all jobs green (2026-12-05).
+**Current phase:** Phase 3 — Knowledge engine: **in progress** (branch `feat/phase-3-knowledge-engine`; Phase 2 merged to
+`main` as `1852d98` on 2026-12-06).
+**Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private).
 **Last updated:** 2026-12-06
 
 ## Next steps
 
-1. With the user's confirmation: mark PR #2 ready and merge it to `main` once CI is green.
-2. User decision on `Security / Dependency review` (see Known issues).
-3. Phase 3 (knowledge engine): read ROADMAP Phase 3, write the ADRs (Qdrant, ingestion), then implement.
+1. Verify Phase 3 end to end: Compose stack with the knowledge services, Playwright `onboarding`, `llm-gateway`, and
+   `knowledge` specs through the edge (locally, or in GitHub Actions on the Phase 3 pull request), then a generative
+   answer with citations from LM Studio.
+2. Regenerate README screenshots (`12-knowledge-base`, `13-knowledge-answer`), finish README/CHANGELOG/ROADMAP.
+3. Open the Phase 3 pull request; merge only with the user's confirmation.
+4. User decisions pending: `Security / Dependency review` on a private repository; Docker memory (see Known issues).
 
 ---
 
@@ -183,6 +186,46 @@ Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active p
 (passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
 of OpenAI/Anthropic/Gemini/Bedrock (no credentials), context summarization and memory selection (Phase 4).
 
+## Phase 3 — Knowledge engine (In progress)
+
+Design decisions: ADR-0018 (service, ingestion pipeline, Celery/RabbitMQ, SeaweedFS object storage), ADR-0019
+(Qdrant, mandatory tenant filters), ADR-0020 (local embeddings: sentence-transformers models on ONNX Runtime, MiniLM
+default, measured threshold 0.35), ADR-0021 (grounded answers, citation validation, insufficient evidence).
+
+### A. Shared code
+- [x] `packages/nexus-service`: request context, middleware, problem details, control-plane authorizer, audit outbox
+      (model-agnostic, sync or async sessions, system actor), PATCH base classes; the gateway moved onto it (72 tests pass)
+- [x] `nexus_testing.service_auth.FakeAuthorizer` shared by service test suites
+
+### B. Knowledge engine (`services/knowledge-engine`, package `nexus_knowledge`)
+- [x] Config, UTC database engines (async API, sync worker), models, migration `0001` (upgrade/downgrade/check verified)
+- [x] Extraction with content-based type detection and unsafe-input rejection (PDF, DOCX, Markdown, text, HTML, CSV)
+- [x] Chunking: fixed, recursive, token (model tokenizer), Markdown heading; exact offsets, sections, pages
+- [x] Embeddings: fastembed (MiniLM default, baked into the image) and the labeled deterministic test embedder
+- [x] Qdrant index with mandatory `TenantScope`; PostgreSQL re-check of every hit
+- [x] Ingestion pipeline: idempotent claim, deterministic chunk IDs, transient vs permanent failures, retries,
+      versions, deduplication (advisory lock), purge jobs, stale-job sweeper
+- [x] Celery on RabbitMQ: acks late, reject on worker loss, prefetch 1, dead-letter queue
+- [x] Object storage: S3 (SeaweedFS) and filesystem stores
+- [x] API: knowledge bases, documents, versions, retry, chunks, query (generative via the LLM gateway, extractive)
+- [x] Tests on real PostgreSQL and Qdrant (+ SeaweedFS for S3): 54 tests incl. cross-tenant isolation and the real
+      embedding model; coverage 83%
+- [x] Control plane: `knowledge:read|manage|query` permissions and role mapping (127 tests pass)
+
+### C. Platform
+- [x] Image (`services/knowledge-engine/Dockerfile`, ~930 MB, model included, offline at runtime)
+- [x] Compose: rabbitmq, qdrant (API key, telemetry off), object-store (SeaweedFS, generated identity, telemetry off),
+      knowledge-migrate, knowledge-engine, knowledge-worker; provisioning, `.env.example`, edge route (25 MiB uploads)
+- [x] CI (Qdrant service, coverage gate, model cache, image scan), Makefile (`dev-knowledge`, `dev-knowledge-worker`),
+      pre-commit, Dependabot
+- [x] Dashboard (fork): Knowledge page, create/edit, detail with uploads and progress, document sheet (versions, retry,
+      chunks), Ask panel with citations; 68 Vitest tests; Playwright `knowledge.spec.ts`; screenshot spec extended
+- [ ] Compose end-to-end: Playwright specs through the edge; API smoke test (first attempt reached ingestion, then the
+      Docker VM ran out of memory — see Known issues)
+- [ ] Generative answer with citations from a real model (LM Studio)
+- [x] ADRs 0018–0021, ARCHITECTURE, API conventions, data model, identity and access updated
+- [ ] README, CHANGELOG, ROADMAP verification table
+
 ## Later phases
 
 See [ROADMAP.md](ROADMAP.md) for scope and acceptance criteria of Phases 2–11. Deferred items noted during
@@ -190,6 +233,13 @@ Phase 1: service accounts and invitations (P5), feature flags (P8), PostgreSQL r
 evaluation (P11), audit export to write-once storage (P11).
 
 ## Known issues and notes
+
+- Docker memory (2026-12-06): after the host restarted, the `agentops` and `finflow` stacks run together and use
+  about 6.5 GB of the 7.9 GB Docker VM. Adding the NexusAI core stack (about 1.5–2 GB with the knowledge services)
+  overloaded the VM (host load average above 150, Docker unresponsive, SeaweedFS heartbeats timing out), so the
+  NexusAI stack was stopped. Local end-to-end runs need more Docker memory or the other stacks stopped — the user's
+  decision; other projects' containers are never touched.
+- SeaweedFS server mode takes `-master.telemetry=false` (plain `-telemetry=false` makes it print usage and exit).
 
 - `Security / Dependency review` fails with HTTP 403 on every pull request: the dependency review API needs a
   public repository or GitHub Advanced Security, and the repository is private. Restricting the job to public

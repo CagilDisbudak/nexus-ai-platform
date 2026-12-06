@@ -9,7 +9,7 @@ implementation, and [TASKS.md](TASKS.md) and [CHANGELOG.md](CHANGELOG.md) are up
 | 0 | Architecture and planning | Done |
 | 1 | Foundation: control plane, identity, tenancy, RBAC, audit, dashboard shell, CI | Done |
 | 2 | LLM gateway | Done |
-| 3 | Knowledge engine (classic RAG) | Not started |
+| 3 | Knowledge engine (classic RAG) | In progress (backend, dashboard, Compose done; end-to-end verification pending) |
 | 4 | Agent engine | Not started |
 | 5 | MCP and approvals | Not started |
 | 6 | Code intelligence and Agentic SDLC | Not started |
