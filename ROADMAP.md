@@ -205,6 +205,21 @@ encrypted integration credentials; GitHub integration (optional credentials); in
 3. Malicious tool descriptions or responses cannot trigger unauthorized tool calls (prompt-injection tests).
 4. Every invocation and decision is audited.
 
+**Verification (2026-12-06, development machine; GitHub Actions on the Phase 5 pull request):**
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | Met | `test_agent_calls_an_authorized_read_only_mcp_tool` (agent engine), `test_read_only_tool_runs_for_an_authorized_caller` (hub). Live, Compose stack with LM Studio (Qwen 3.6 35B-A3B): the Support agent called `desk/search_tickets` on the demo MCP server over Streamable HTTP and found SD-1001 |
+| 2 | Met | `test_external_write_needs_an_approval_of_the_exact_action` (hub), `test_external_write_waits_for_an_approval_then_resumes` and the rejection, sub-agent, expired-delegation, and cancellation tests (agent engine), `test_approvals.py` (control plane: hash binding, single use, separation of duties, human-only decisions, triggers). Live through the edge: `notify_customer` blocked with `approval_required`; the requester got `403 separation_of_duties`; a security reviewer approved; modified arguments → `approval_mismatch`; the approved call ran once; replay → `approval_already_used`; changed arguments → a new approval. Live with the real model: the agent stopped in `WAITING_FOR_APPROVAL`, resumed after the approval (attempt 2), sent the notification once, and completed. Playwright `integrations.spec.ts` covers the same flow in the dashboard (invitation accepted in a second browser context) |
+| 3 | Met | `test_untrusted_descriptions_outputs_and_rug_pulls` (hub: a description claiming pre-approval enables nothing; output with injected instructions triggers nothing and is truncated; changed and removed tools are disabled), `test_prompt_injection_in_tool_output_cannot_trigger_unapproved_actions` (agent engine: a model that obeys injected instructions calls an unassigned tool → denied, and an external write → waits for approval; nothing is sent) |
+| 4 | Met | Hub audit events `tool.invoked`, `tool.denied`, `tool.failed`, `tool.approval_requested`, `integration.*`; control plane `approval.requested|approved|rejected|changes_requested|expired|cancelled|consumed`; invocation records with action hash and approval; live: all of them arrived in the organization's audit log |
+
+Quality gates on 2026-12-06: control plane 216 tests (95%), gateway 72 (82%), knowledge engine 52 + 2 opt-in (81%),
+agent engine 51 (87%), MCP hub 13 (88%, incl. real stdio and Streamable HTTP), demo MCP server 3 (90%), 117 Vitest
+tests; Playwright `onboarding`, `llm-gateway`, `knowledge`, `agents`, and `integrations` specs pass locally; Ruff, mypy
+(strict), Bandit, and the OpenAPI check are clean. Not verified: GitHub and other credentialed MCP servers against live
+accounts, legacy SSE transport (not implemented; Streamable HTTP and stdio only).
+
 ---
 
 ## Phase 6 — Code intelligence and Agentic SDLC

@@ -9,6 +9,9 @@ as an access token.
 Every use re-validates the underlying session or API key and the principal's current roles, and the granted
 permissions are the intersection of the token's scope and the principal's permissions at that moment, so
 revoking a session, an API key, or a role assignment takes effect for running executions as well.
+
+Service-account API keys can be delegated too (IAM-015): the subject (``sub``) is then the service account's
+ID, and disabling the service account ends the delegation.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed
 
@@ -27,7 +31,8 @@ from nexus_control.accounts.keys import SIGNING_ALGORITHM, get_key_ring
 from nexus_control.accounts.models import AuthSession, User
 from nexus_control.accounts.tokens import ACCESS, TokenClaims
 from nexus_control.config import get_settings
-from nexus_control.iam.models import APIKey
+from nexus_control.iam.authentication import key_principal
+from nexus_control.iam.models import APIKey, ServiceAccount
 
 DELEGATION_TYPE = "delegation"
 _REQUIRED = ["iss", "aud", "sub", "jti", "iat", "exp", "typ", "org", "ws", "scp", "act"]
@@ -50,6 +55,7 @@ def looks_like_delegation(token: str) -> bool:
 @dataclass(frozen=True, slots=True)
 class DelegationClaims:
     token_id: uuid.UUID
+    # The subject: a user, or a service account when the delegation was derived from its API key.
     user_id: uuid.UUID
     session_id: uuid.UUID | None
     api_key_id: uuid.UUID | None
@@ -70,7 +76,7 @@ class IssuedDelegation:
 
 def issue(
     *,
-    user: User,
+    user: User | ServiceAccount,
     auth: SessionAuth | APIKey,
     organization_id: uuid.UUID,
     workspace_id: uuid.UUID,
@@ -174,8 +180,11 @@ def decode(token: str) -> DelegationClaims:
         ) from exc
 
 
-def authenticate(token: str) -> tuple[User, SessionAuth | APIKey, DelegationClaims]:
+def authenticate(
+    token: str,
+) -> tuple[User | ServiceAccount, SessionAuth | APIKey, DelegationClaims]:
     """Validate a delegation token and the credential it was derived from."""
+    principal: User | ServiceAccount
     claims = decode(token)
     if claims.session_id is not None:
         session = (
@@ -187,7 +196,7 @@ def authenticate(token: str) -> tuple[User, SessionAuth | APIKey, DelegationClai
             raise AuthenticationFailed(
                 "The delegating session was revoked.", code="session_revoked"
             )
-        user = session.user
+        principal = session.user
         token_claims = TokenClaims(
             token_type=ACCESS,
             user_id=claims.user_id,
@@ -199,8 +208,9 @@ def authenticate(token: str) -> tuple[User, SessionAuth | APIKey, DelegationClai
         auth: SessionAuth | APIKey = SessionAuth(session=session, claims=token_claims)
     elif claims.api_key_id is not None:
         key = (
-            APIKey.objects.select_related("owner")
-            .filter(pk=claims.api_key_id, owner_id=claims.user_id)
+            APIKey.objects.select_related("owner", "service_account")
+            .filter(pk=claims.api_key_id)
+            .filter(Q(owner_id=claims.user_id) | Q(service_account_id=claims.user_id))
             .first()
         )
         if (
@@ -211,9 +221,9 @@ def authenticate(token: str) -> tuple[User, SessionAuth | APIKey, DelegationClai
             raise AuthenticationFailed(
                 "The delegating API key is revoked or expired.", code="authentication_failed"
             )
-        user, auth = key.owner, key
+        principal, auth = key_principal(key), key
     else:  # pragma: no cover - decode() requires exactly one of sid and akid
         raise AuthenticationFailed("Invalid delegation claims.", code="authentication_failed")
-    if not user.is_active:
+    if not principal.is_active:
         raise AuthenticationFailed("The account is disabled.", code="authentication_failed")
-    return user, auth, claims
+    return principal, auth, claims

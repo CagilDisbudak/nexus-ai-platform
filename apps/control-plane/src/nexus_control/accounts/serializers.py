@@ -35,6 +35,16 @@ class RegisterSerializer(serializers.Serializer[Any]):
     password = serializers.CharField(write_only=True, max_length=256, trim_whitespace=False)
     display_name = serializers.CharField(min_length=1, max_length=150)
     refresh_token_transport = serializers.ChoiceField(choices=TRANSPORT_CHOICES, default="cookie")
+    invitation_token = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=128,
+        write_only=True,
+        help_text=(
+            "Invitation link token. Required when registration is invite-only; when present, the new "
+            "account joins the inviting organization (the email must match the invitation)."
+        ),
+    )
 
 
 class LoginSerializer(serializers.Serializer[Any]):

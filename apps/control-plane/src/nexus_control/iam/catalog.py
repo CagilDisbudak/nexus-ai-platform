@@ -173,6 +173,56 @@ PERMISSIONS: tuple[PermissionDefinition, ...] = (
         "agents",
         "Approve, reject, add, export, and delete long-term agent memory.",
     ),
+    PermissionDefinition(
+        "integration:read",
+        ScopeLevel.WORKSPACE,
+        "integrations",
+        "View MCP servers, their health, and discovered tools with their policies.",
+    ),
+    PermissionDefinition(
+        "integration:manage",
+        ScopeLevel.WORKSPACE,
+        "integrations",
+        "Register MCP servers, set integration credentials, run discovery, and configure tool policies.",
+    ),
+    PermissionDefinition(
+        "tool:execute_read",
+        ScopeLevel.WORKSPACE,
+        "integrations",
+        "Invoke enabled read-only tools.",
+    ),
+    PermissionDefinition(
+        "tool:execute_write",
+        ScopeLevel.WORKSPACE,
+        "integrations",
+        "Invoke enabled state-changing tools (subject to approval policies) and request approvals.",
+    ),
+    PermissionDefinition(
+        "approval:read",
+        ScopeLevel.WORKSPACE,
+        "approvals",
+        "View approval requests, their exact actions, and decision history.",
+    ),
+    PermissionDefinition(
+        "approval:approve",
+        ScopeLevel.WORKSPACE,
+        "approvals",
+        "Approve, reject, or request changes to approval requests (signed-in people only).",
+        grantable_to_api_keys=False,
+    ),
+    PermissionDefinition(
+        "service_account:read",
+        ScopeLevel.ORGANIZATION,
+        "service_accounts",
+        "View service accounts, their role assignments, and API key metadata.",
+    ),
+    PermissionDefinition(
+        "service_account:manage",
+        ScopeLevel.ORGANIZATION,
+        "service_accounts",
+        "Create, update, disable service accounts and manage their roles and API keys.",
+        grantable_to_api_keys=False,
+    ),
 )
 
 PERMISSIONS_BY_CODE: dict[str, PermissionDefinition] = {p.code: p for p in PERMISSIONS}
@@ -209,7 +259,8 @@ ROLES: tuple[RoleDefinition, ...] = (
         | {"api_key:create"}
         | {"model:read", "model:invoke"}
         | {"knowledge:read", "knowledge:query"}
-        | {"agent:read", "agent:execute", "memory:read"},
+        | {"agent:read", "agent:execute", "memory:read"}
+        | {"integration:read", "tool:execute_read", "tool:execute_write", "approval:read"},
     ),
     RoleDefinition(
         "ai_engineer",
@@ -220,7 +271,9 @@ ROLES: tuple[RoleDefinition, ...] = (
         | {"api_key:create"}
         | {"model:read", "model:configure", "model:invoke", "usage:read"}
         | {"knowledge:read", "knowledge:manage", "knowledge:query"}
-        | {"agent:read", "agent:configure", "agent:execute", "memory:read", "memory:manage"},
+        | {"agent:read", "agent:configure", "agent:execute", "memory:read", "memory:manage"}
+        | {"integration:read", "integration:manage", "tool:execute_read", "tool:execute_write"}
+        | {"approval:read"},
     ),
     RoleDefinition(
         "operator",
@@ -230,7 +283,8 @@ ROLES: tuple[RoleDefinition, ...] = (
         _READ_COMMON
         | {"api_key:create"}
         | {"model:read", "usage:read", "knowledge:read"}
-        | {"agent:read", "agent:execute", "memory:read"},
+        | {"agent:read", "agent:execute", "memory:read"}
+        | {"integration:read", "tool:execute_read", "tool:execute_write", "approval:read"},
     ),
     RoleDefinition(
         "security_reviewer",
@@ -240,7 +294,8 @@ ROLES: tuple[RoleDefinition, ...] = (
         _READ_COMMON
         | {"api_key:create", "api_key:read", "audit:read"}
         | {"model:read", "usage:read", "knowledge:read"}
-        | {"agent:read", "memory:read"},
+        | {"agent:read", "memory:read"}
+        | {"integration:read", "approval:read", "approval:approve", "service_account:read"},
     ),
     RoleDefinition(
         "auditor",
@@ -250,14 +305,18 @@ ROLES: tuple[RoleDefinition, ...] = (
         _READ_COMMON
         | {"api_key:create", "api_key:read", "audit:read"}
         | {"model:read", "usage:read", "knowledge:read"}
-        | {"agent:read", "memory:read"},
+        | {"agent:read", "memory:read"}
+        | {"integration:read", "approval:read", "service_account:read"},
     ),
     RoleDefinition(
         "viewer",
         "Viewer",
         "Read-only access to workspaces and their resources.",
         ScopeLevel.ORGANIZATION,
-        _READ_COMMON | frozenset({"model:read", "knowledge:read", "knowledge:query", "agent:read"}),
+        _READ_COMMON
+        | frozenset(
+            {"model:read", "knowledge:read", "knowledge:query", "agent:read", "integration:read"}
+        ),
     ),
 )
 
