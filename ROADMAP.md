@@ -9,7 +9,7 @@ implementation, and [TASKS.md](TASKS.md) and [CHANGELOG.md](CHANGELOG.md) are up
 | 0 | Architecture and planning | Done |
 | 1 | Foundation: control plane, identity, tenancy, RBAC, audit, dashboard shell, CI | Done |
 | 2 | LLM gateway | Done |
-| 3 | Knowledge engine (classic RAG) | In progress (backend, dashboard, Compose done; end-to-end verification pending) |
+| 3 | Knowledge engine (classic RAG) | Done |
 | 4 | Agent engine | Not started |
 | 5 | MCP and approvals | Not started |
 | 6 | Code intelligence and Agentic SDLC | Not started |
@@ -139,6 +139,20 @@ classic RAG with citations; document versioning, hashing, deduplication, retries
    chunks or embeddings (DEMO-007 knowledge portion).
 4. Re-uploading identical content is deduplicated; a changed document creates a new version; failed
    ingestion can be retried.
+
+**Verification (2026-12-06, development machine and GitHub Actions):**
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | Met | Playwright `knowledge.spec.ts` through the edge, locally and in CI on PR #5 (create knowledge base → upload → progress → Ready → extractive answer whose citation shows the document and "within 14 days"). With the Compose stack (RabbitMQ worker, SeaweedFS, Qdrant, MiniLM): ingestion in 1.0 s; a generative answer from LM Studio (Qwen 3.6 35B-A3B) cited both statements `[1]` with document, version, section, and passage (6.6 s, cost labeled operational estimate); README screenshot `13-knowledge-answer.png` shows the same flow in the dashboard |
+| 2 | Met | `test_unrelated_question_is_insufficient_evidence` (threshold: no model call); `test_model_without_evidence_reports_insufficient_evidence`; live: "Who won the football world cup in 2018?" stopped at the threshold, and "Can I get a refund on a digital gift card?" retrieved the refund passage but the real model answered `INSUFFICIENT_EVIDENCE`, returned as insufficient evidence |
+| 3 | Met | `test_isolation.py`: two organizations with identical documents — every foreign knowledge base, document, version, chunk, upload, retry, and query returns 404; Qdrant searches with another tenant's scope return nothing even for identical vectors; deletes never cross tenants; PostgreSQL re-check of every hit |
+| 4 | Met | `test_identical_content_is_deduplicated`, `test_changed_document_creates_a_new_current_version` (old version never cited, its vectors removed), `test_failed_ingestion_is_reported_and_can_be_retried` (transient failures retried up to 5 times, then manual retry succeeds), worker task tests; live: re-upload returned `deduplicated: true` |
+
+Quality gates on 2026-12-06: control plane 127 tests (94%), gateway 72 (82%), knowledge engine 54 (83%, incl. the real
+embedding model and S3 against SeaweedFS), 68 Vitest tests; Playwright `onboarding`, `llm-gateway`, and `knowledge`
+specs pass locally and in CI; GitHub Actions CI green on PR #5 (all 9 jobs). Not verified: OCR for scanned PDFs (not
+supported), OpenAI-compatible or Bedrock embeddings (Phase 7/10), live cloud object storage.
 
 ---
 
