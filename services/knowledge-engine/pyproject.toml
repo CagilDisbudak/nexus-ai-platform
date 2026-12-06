@@ -1,0 +1,55 @@
+[project]
+name = "nexus-knowledge-engine"
+version = "0.1.0"
+description = "NexusAI knowledge engine: document ingestion, chunking, local embeddings, tenant-scoped retrieval, and cited answers."
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+dependencies = [
+  "alembic==1.20.1",
+  "boto3==1.44.19",
+  "celery==5.7.0",
+  "charset-normalizer==3.5.3",
+  "fastapi==0.165.2",
+  "fastembed==0.9.1",
+  "httptools==0.9.0",
+  "httpx==0.29.0",
+  "nexus-common",
+  "nexus-service",
+  "psycopg[binary]==3.3.9",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.4",
+  "pypdf==7.2.0",
+  "python-docx==1.2.0",
+  "python-multipart==0.0.34",
+  "qdrant-client==1.20.0",
+  "sqlalchemy[asyncio]==2.1.10",
+  "structlog==26.1.0",
+  "uvicorn==0.55.0",
+  "uvloop==0.23.0",
+]
+
+[project.scripts]
+nexus-knowledge = "nexus_knowledge.cli:main"
+
+[tool.uv.sources]
+nexus-common = { workspace = true }
+nexus-service = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "nexus_knowledge"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+nexus_postgres = "auto"
+nexus_postgres_url_env = "NEXUS_KNOWLEDGE_DATABASE_URL"
+nexus_env = [
+  "NEXUS_KNOWLEDGE_ENVIRONMENT=test",
+]
+markers = [
+  "embedding_model: downloads and runs the real local embedding model (set NEXUS_KNOWLEDGE_TEST_REAL_EMBEDDINGS=1)",
+]

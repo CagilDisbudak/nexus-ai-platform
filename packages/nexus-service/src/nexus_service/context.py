@@ -14,9 +14,7 @@ class RequestContext:
 
 
 _SYSTEM_CONTEXT = RequestContext(correlation_id="system")
-_current: ContextVar[RequestContext] = ContextVar(
-    "nexus_gateway_request_context", default=_SYSTEM_CONTEXT
-)
+_current: ContextVar[RequestContext] = ContextVar("nexus_request_context", default=_SYSTEM_CONTEXT)
 
 
 def get_request_context() -> RequestContext:

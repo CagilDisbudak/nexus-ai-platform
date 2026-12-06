@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nexus_gateway import budgets as budget_service
 from nexus_gateway.api.deps import get_session, require_org
 from nexus_gateway.audit import enqueue_audit_event
-from nexus_gateway.errors import ProblemError, not_found
 from nexus_gateway.models import Budget, UsageRecord
 from nexus_gateway.schemas import (
     BudgetCreate,
@@ -26,7 +25,8 @@ from nexus_gateway.schemas import (
     UsageRecordOut,
     UsageSummary,
 )
-from nexus_gateway.security.authz import AuthContext
+from nexus_service.authz import AuthContext
+from nexus_service.errors import ProblemError, not_found
 
 router = APIRouter(tags=["budgets-and-usage"])
 Session = Annotated[AsyncSession, Depends(get_session)]
