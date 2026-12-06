@@ -195,3 +195,34 @@ Gateway-specific problem codes: `402 budget_exceeded`, `403 data_classification_
 
 If the provider fails after the first event, an `event: error` with a problem `code` precedes
 `nexus.usage`; fallback is only possible before the first event.
+
+## Phase 3 endpoint catalog (knowledge engine)
+
+The edge routes `/api/v1/knowledge/` to the knowledge engine. Every resource belongs to one workspace; a caller
+outside it receives `404`, a member without the permission `403`.
+
+| Method | Path | Permission |
+|---|---|---|
+| GET, POST | `/api/v1/knowledge/bases?workspace_id=…` | `knowledge:read`, `knowledge:manage` |
+| GET, PATCH, DELETE | `/api/v1/knowledge/bases/{kb_id}` | `knowledge:read`, `knowledge:manage` |
+| GET | `/api/v1/knowledge/bases/{kb_id}/documents` (`?status=`, `?search=`, `limit`/`offset`) | `knowledge:read` |
+| POST | `/api/v1/knowledge/bases/{kb_id}/documents` (multipart: `file`, optional `title`) | `knowledge:manage` |
+| GET, DELETE | `/api/v1/knowledge/documents/{document_id}` | `knowledge:read`, `knowledge:manage` |
+| GET, POST | `/api/v1/knowledge/documents/{document_id}/versions` (POST: multipart `file`) | `knowledge:read`, `knowledge:manage` |
+| POST | `/api/v1/knowledge/versions/{version_id}/retry` | `knowledge:manage` |
+| GET | `/api/v1/knowledge/versions/{version_id}/chunks` | `knowledge:read` |
+| POST | `/api/v1/knowledge/query` | `knowledge:query` (generative answers also need `model:invoke`, checked by the gateway) |
+
+- **Uploads:** at most 20 MiB; PDF, DOCX, Markdown, text, HTML, CSV, detected from the content. `201` creates a
+  document or version; `200` with `deduplicated: true` returns the existing one for identical content. Problem
+  codes: `415 unsupported_type`, `400 content_mismatch | unsafe_content | corrupt_file | empty_file`,
+  `413 payload_too_large`, `503 object_store_unavailable`.
+- **Ingestion status:** each version reports `status` (`pending | processing | ready | failed`), `stage`,
+  `progress` (0–100), `attempts`, and on failure `error_code` and `error_message`. Clients poll; failed
+  versions can be retried (`409 not_retryable` otherwise).
+- **Query:** `mode` is `generative` (answer through the LLM gateway, optional `model`, `max_tokens`,
+  `reasoning_effort`) or `extractive` (quoted passages, no model). The response has `status`
+  (`answered | insufficient_evidence`), `answer`, `citations` (document ID and title, filename, version ID and
+  number, chunk ID and index, section, page, passage, score), all retrieved `sources`, `model`, `usage`,
+  `warnings`, and retrieval details. Gateway problems are passed on (`402 budget_exceeded`, `403`, and `409`
+  when no model is eligible).

@@ -1,0 +1,93 @@
+"""Celery worker entry point: ``celery -A nexus_knowledge.worker worker -Q knowledge.ingest``.
+
+Tasks build their dependencies once per worker process (database engine, object store, Qdrant client,
+embedding model) and run the idempotent pipeline functions from `ingestion`.
+"""
+
+from __future__ import annotations
+
+import uuid
+from functools import lru_cache
+from typing import Any
+
+import structlog
+from celery import Task
+from celery.exceptions import Reject
+
+from nexus_common.logging import configure_logging
+from nexus_knowledge.config import get_settings
+from nexus_knowledge.db import create_sync, sync_sessions
+from nexus_knowledge.ingestion import (
+    IngestionDeps,
+    ingest_version,
+    purge_document,
+    purge_knowledge_base,
+)
+from nexus_knowledge.jobs import (
+    INGEST_TASK,
+    PURGE_DOCUMENT_TASK,
+    PURGE_KNOWLEDGE_BASE_TASK,
+    create_celery,
+    retry_delay,
+)
+from nexus_knowledge.storage import ObjectStoreError, build_object_store
+from nexus_knowledge.vectors import VectorIndexError, build_vector_index
+from nexus_service.context import RequestContext, reset_request_context, set_request_context
+
+logger = structlog.get_logger("nexus.worker")
+settings = get_settings()
+configure_logging(level=settings.log_level, fmt=settings.log_format)
+app = create_celery(settings)
+_MAX_PURGE_RETRIES = 8
+
+
+@lru_cache(maxsize=1)
+def dependencies() -> IngestionDeps:
+    store = build_object_store(settings)
+    store.ensure_ready()
+    return IngestionDeps(
+        settings=settings,
+        sessions=sync_sessions(create_sync(settings.sync_database_url)),
+        store=store,
+        index=build_vector_index(
+            settings.qdrant_url,
+            settings.qdrant_api_key.get_secret_value() if settings.qdrant_api_key else None,
+        ),
+    )
+
+
+@app.task(name=INGEST_TASK, bind=True, max_retries=None)
+def ingest_version_task(
+    self: Task[Any, Any], version_id: str, correlation_id: str = "system"
+) -> str:
+    token = set_request_context(RequestContext(correlation_id=correlation_id))
+    try:
+        with structlog.contextvars.bound_contextvars(
+            correlation_id=correlation_id, version_id=version_id
+        ):
+            outcome = ingest_version(dependencies(), uuid.UUID(version_id))
+    finally:
+        reset_request_context(token)
+    if outcome == "retry":
+        raise self.retry(countdown=retry_delay(self.request.retries))
+    return outcome
+
+
+def _purge(task: Task[Any, Any], function: Any, identifier: str) -> bool:
+    try:
+        return bool(function(dependencies(), uuid.UUID(identifier)))
+    except (ObjectStoreError, VectorIndexError) as exc:
+        if task.request.retries >= _MAX_PURGE_RETRIES:
+            logger.error("purge_abandoned", id=identifier, error=str(exc))
+            raise Reject(str(exc), requeue=False) from exc  # dead-lettered for inspection
+        raise task.retry(countdown=retry_delay(task.request.retries)) from exc
+
+
+@app.task(name=PURGE_DOCUMENT_TASK, bind=True, max_retries=None)
+def purge_document_task(self: Task[Any, Any], document_id: str) -> bool:
+    return _purge(self, purge_document, document_id)
+
+
+@app.task(name=PURGE_KNOWLEDGE_BASE_TASK, bind=True, max_retries=None)
+def purge_knowledge_base_task(self: Task[Any, Any], knowledge_base_id: str) -> bool:
+    return _purge(self, purge_knowledge_base, knowledge_base_id)

@@ -12,6 +12,7 @@ dependencies = [
   "httpx==0.29.0",
   "litellm==1.112.2",
   "nexus-common",
+  "nexus-service",
   "psycopg[binary]==3.3.9",
   "pydantic==2.14.4",
   "pydantic-settings==2.16.4",
@@ -26,6 +27,7 @@ nexus-llm-gateway = "nexus_gateway.cli:main"
 
 [tool.uv.sources]
 nexus-common = { workspace = true }
+nexus-service = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.13.0,<0.14"]

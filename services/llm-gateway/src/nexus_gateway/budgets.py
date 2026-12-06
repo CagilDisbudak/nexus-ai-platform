@@ -18,8 +18,8 @@ from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nexus_gateway.errors import ProblemError
 from nexus_gateway.models import Budget, BudgetPeriod, BudgetReservation, ModelDeployment
+from nexus_service.errors import ProblemError
 
 _QUANTUM = Decimal("0.00000001")
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)

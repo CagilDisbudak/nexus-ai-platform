@@ -173,6 +173,27 @@ class TestCatalog:
             == set()
         )
 
+    def test_knowledge_permissions_and_roles(self) -> None:
+        for code in ("knowledge:read", "knowledge:manage", "knowledge:query"):
+            assert PERMISSIONS_BY_CODE[code].scope_level == "workspace"
+        assert {"knowledge:read", "knowledge:manage", "knowledge:query"} <= ROLES_BY_KEY[
+            "ai_engineer"
+        ].permissions
+        assert {"knowledge:read", "knowledge:query"} <= ROLES_BY_KEY["developer"].permissions
+        assert "knowledge:manage" not in ROLES_BY_KEY["developer"].permissions
+        # Viewers may ask questions (extractive answers need no model) but cannot change content.
+        assert ROLES_BY_KEY["viewer"].permissions & {
+            "knowledge:read",
+            "knowledge:query",
+            "knowledge:manage",
+        } == {
+            "knowledge:read",
+            "knowledge:query",
+        }
+        for role in ("operator", "security_reviewer", "auditor"):
+            assert ROLES_BY_KEY[role].permissions & {"knowledge:manage", "knowledge:query"} == set()
+            assert "knowledge:read" in ROLES_BY_KEY[role].permissions
+
 
 def _external_event(**overrides: Any) -> dict[str, Any]:
     event: dict[str, Any] = {

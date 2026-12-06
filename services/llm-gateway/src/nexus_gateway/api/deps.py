@@ -9,9 +9,9 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_gateway.audit import enqueue_audit_event
-from nexus_gateway.errors import ProblemError, permission_denied
-from nexus_gateway.security.authz import AuthContext, extract_credential
 from nexus_gateway.service import GatewayState
+from nexus_service.authz import AuthContext, extract_credential
+from nexus_service.errors import ProblemError, permission_denied
 
 
 def get_state(request: Request) -> GatewayState:

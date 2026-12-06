@@ -18,7 +18,9 @@ WORKDIR /src
 COPY pyproject.toml uv.lock ./
 COPY apps/control-plane/pyproject.toml apps/control-plane/pyproject.toml
 COPY services/llm-gateway/pyproject.toml services/llm-gateway/pyproject.toml
+COPY services/knowledge-engine/pyproject.toml services/knowledge-engine/pyproject.toml
 COPY packages/nexus-common/pyproject.toml packages/nexus-common/pyproject.toml
+COPY packages/nexus-service/pyproject.toml packages/nexus-service/pyproject.toml
 COPY packages/nexus-testing/pyproject.toml packages/nexus-testing/pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace --package nexus-control-plane
