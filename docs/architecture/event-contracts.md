@@ -72,6 +72,8 @@ Every event uses this envelope. Payload schemas are versioned per event type.
 | `integration.server_created` / `server_updated` / `server_deleted` / `tools_discovered` / `tool_updated` | mcp-hub | MCP server or tool | key, transport, added/changed/removed tools, policy before and after | P5 (audit outbox) |
 | `tool.invoked` / `tool.failed` / `tool.denied` / `tool.approval_requested` | mcp-hub | tool invocation | tool, risk category, action hash, approval, execution, acting service, error code (no raw outputs) | P5 (audit outbox) / P8 (Kafka) |
 | `service_account.*`, `invitation.created` / `revoked` / `accepted` | control-plane | service account or invitation | name, roles, key prefix / masked email | P5 (audit) |
+| `repository.created` / `synced` / `deleted` / `indexed` / `indexing_failed` | knowledge-engine | repository | source type, version, stats / error code | P6 (audit outbox) / P8 (Kafka) |
+| `sandbox.created` / `file_written` / `patch_applied` / `patch_rejected` / `command_run` / `destroyed` / `expired` | sandbox-runner | sandbox | execution, command, exit code, paths, sizes, hashes (no contents) | P6 (audit outbox) |
 | `workflow.started` / `completed` / `failed` | agent-engine or workflow-bridge | workflow execution | workflow version, status, duration | P8 |
 | `approval.requested` / `granted` / `rejected` | control-plane | approval | action hash, tool, risk level, decided_by | P5 / P8 |
 | `tool.execution.requested` / `completed` | mcp-hub | tool invocation | tool, risk category, outcome, duration (no raw outputs) | P5 / P8 |

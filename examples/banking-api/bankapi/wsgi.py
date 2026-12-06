@@ -1,0 +1,9 @@
+"""WSGI entry point for the banking API."""
+
+import os
+
+from django.core.wsgi import get_wsgi_application
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "bankapi.settings")
+
+application = get_wsgi_application()

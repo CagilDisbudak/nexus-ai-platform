@@ -24,6 +24,11 @@ dependencies = [
   "qdrant-client==1.20.0",
   "sqlalchemy[asyncio]==2.1.10",
   "structlog==26.1.0",
+  "tree-sitter==0.27.0",
+  "tree-sitter-java==0.23.5",
+  "tree-sitter-javascript==0.25.0",
+  "tree-sitter-python==0.25.0",
+  "tree-sitter-typescript==0.23.2",
   "uvicorn==0.55.0",
   "uvloop==0.23.0",
 ]
@@ -53,3 +58,8 @@ nexus_env = [
 markers = [
   "embedding_model: downloads and runs the real local embedding model (set NEXUS_KNOWLEDGE_TEST_REAL_EMBEDDINGS=1)",
 ]
+
+[tool.coverage.run]
+# SQLAlchemy's asyncio layer runs on greenlets; without greenlet support, coverage stops tracing API handlers
+# after their first database await and under-reports them.
+concurrency = ["greenlet", "thread"]

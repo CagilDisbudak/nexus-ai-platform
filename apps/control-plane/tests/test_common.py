@@ -65,7 +65,7 @@ class TestConfiguration:
 
     def test_approval_service_lists(self, monkeypatch: pytest.MonkeyPatch) -> None:
         defaults = Settings(environment="test")
-        assert defaults.approval_services == ["mcp-hub"]
+        assert defaults.approval_services == ["mcp-hub", "agent-engine"]
         assert defaults.approval_readers == ["mcp-hub", "agent-engine"]
         monkeypatch.setenv("NEXUS_APPROVAL_SERVICES", "mcp-hub, workflow-worker")
         monkeypatch.setenv("NEXUS_APPROVAL_READERS", "agent-engine,")

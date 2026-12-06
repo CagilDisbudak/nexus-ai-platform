@@ -286,7 +286,7 @@ class TestInternalRequest:
         invalid = request_approval(world, "not-a-token")
         assert invalid.status_code == 401
         # Only approval services may create; only readers may read.
-        refused = world.agents.post(
+        refused = world.gateway.post(
             "/internal/v1/approvals", approval_body(world, world.developer.access), format="json"
         )
         assert refused.status_code == 403
@@ -553,7 +553,7 @@ class TestConsume:
         assert "decision_comment" not in wrong_requester.json()
         assert consume(world, approval, world.outsider.access).json()["code"] == "approval_mismatch"
         # Only approval services may consume.
-        refused = world.agents.post(
+        refused = world.gateway.post(
             f"/internal/v1/approvals/{approval['id']}/consume",
             {"token": world.developer.access, "action_hash": approval["action_hash"]},
             format="json",

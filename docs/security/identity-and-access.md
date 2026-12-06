@@ -91,7 +91,7 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
   permission in it (for example an API key bound to the workspace with only `model:invoke`); otherwise the
   workspace is reported as not found. Listing workspaces requires `workspace:read`.
 
-### 3.2 Permission catalog and system roles (Phases 1–5)
+### 3.2 Permission catalog and system roles (Phases 1–6)
 
 | Permission | Scope | Platform Admin | Org Admin | Developer | AI Engineer | Operator | Security Reviewer | Auditor | Viewer |
 |---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -129,6 +129,9 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
 | `approval:approve` | workspace | | ✓ | | | | ✓ | | |
 | `service_account:read` | organization | | ✓ | | | | ✓ | ✓ | |
 | `service_account:manage` | organization | | ✓ | | | | | | |
+| `repository:read` | workspace | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `repository:manage` | workspace | | ✓ | ✓ | ✓ | | | | |
+| `sandbox:execute` | workspace | | ✓ | ✓ | ✓ | | | | |
 
 Later phases extend the catalog and update this table. `approval:approve` and `service_account:manage` are not
 grantable to API keys; approval decisions additionally require a signed-in person. Running an agent needs `agent:execute` and `model:invoke`; each tool additionally needs its own
@@ -183,6 +186,14 @@ permission (`knowledge:query`, `memory:read`, or `agent:execute`), checked on ev
   (and internal writes when configured) need an approval bound to the SHA-256 hash of the exact action; approvals
   are single-use, bound to the requester, decided only by signed-in people with `approval:approve`, with separation
   of duties by default; the decision history is append-only (PostgreSQL triggers).
+- **Sandboxes (P6, [ADR-0030](../adr/0030-sandbox-runner-and-isolation-boundary.md)):** agent code runs only in
+  sandbox containers with uid 10001, a read-only root, tmpfs workspaces, no network, no capabilities,
+  no-new-privileges, PID/memory/CPU limits, no host mounts, and a minimal environment. Only the sandbox runner reaches
+  the Docker API, through a proxy limited to containers and exec. This is a single-tenant boundary; public
+  multi-tenant use requires gVisor, Kata, Firecracker, or a dedicated sandbox host.
+- **Repositories (P6, [ADR-0031](../adr/0031-code-intelligence.md)):** Git sources are https only and SSRF-checked
+  (private networks refused by default), cloned without hooks, credentials, LFS, or submodules; archives are
+  extracted safely; likely secret files are excluded from snapshots.
 - **Agent memory:** agents can only propose long-term memory; nothing is used until a person with
   `memory:manage` approves it, and proposals containing personal data are refused
   ([ADR-0025](../adr/0025-agent-memory.md)).
