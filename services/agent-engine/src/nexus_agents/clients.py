@@ -20,11 +20,14 @@ from nexus_service.errors import ProblemError
 class UpstreamError(Exception):
     """A dependency answered with a problem; `code` and `status` come from its problem details."""
 
-    def __init__(self, status: int, code: str, detail: str) -> None:
+    def __init__(
+        self, status: int, code: str, detail: str, extra: dict[str, Any] | None = None
+    ) -> None:
         super().__init__(detail)
         self.status = status
         self.code = code
         self.detail = detail
+        self.extra = extra or {}
 
     @property
     def retryable(self) -> bool:
@@ -40,6 +43,7 @@ def _problem(response: httpx.Response, default: str) -> UpstreamError:
         response.status_code,
         str(body.get("code", default)),
         str(body.get("detail", response.text[:300])),
+        {k: v for k, v in body.items() if k in {"approval", "decision_comment", "errors"}},
     )
 
 
@@ -101,6 +105,38 @@ class ControlPlaneClient:
             expires_at=datetime.fromisoformat(body["expires_at"]),
             scopes=list(body["scopes"]),
         )
+
+    async def approval(self, approval_id: uuid.UUID) -> dict[str, Any]:
+        """Current state of an approval request (internal API, service token)."""
+        try:
+            response = await self._client.get(
+                f"{self._url}/internal/v1/approvals/{approval_id}",
+                headers=_headers(self._service_token),
+                timeout=10.0,
+            )
+        except httpx.HTTPError as exc:
+            raise UpstreamError(
+                503, "connection_error", "The approval service is unavailable."
+            ) from exc
+        if response.status_code != 200:
+            raise _problem(response, "approval_unavailable")
+        result: dict[str, Any] = response.json()
+        return result
+
+    async def cancel_approval(self, approval_id: uuid.UUID, reason: str) -> None:
+        try:
+            response = await self._client.post(
+                f"{self._url}/internal/v1/approvals/{approval_id}/cancel",
+                json={"reason": reason},
+                headers=_headers(self._service_token),
+                timeout=10.0,
+            )
+        except httpx.HTTPError as exc:
+            raise UpstreamError(
+                503, "connection_error", "The approval service is unavailable."
+            ) from exc
+        if response.status_code not in {200, 409}:
+            raise _problem(response, "approval_unavailable")
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,3 +223,52 @@ class KnowledgeClient:
             raise _problem(response, "knowledge_error")
         result: dict[str, Any] = response.json()
         return result
+
+
+class ApprovalRequiredError(Exception):
+    """The hub needs a human approval of this exact call before running it."""
+
+    def __init__(self, approval: dict[str, Any], detail: str) -> None:
+        super().__init__(detail)
+        self.approval = approval
+        self.detail = detail
+
+
+class HubClient:
+    """The MCP hub: the tool catalog and policy-enforced tool calls, with the execution's delegation token."""
+
+    def __init__(self, client: httpx.AsyncClient, base_url: str) -> None:
+        self._client = client
+        self._url = base_url.rstrip("/") + "/api/v1/integrations"
+
+    async def catalog(self, token: str, *, workspace_id: uuid.UUID) -> list[dict[str, Any]]:
+        try:
+            response = await self._client.get(
+                f"{self._url}/tools/catalog",
+                params={"workspace_id": str(workspace_id)},
+                headers=_headers(token),
+                timeout=15.0,
+            )
+        except httpx.HTTPError as exc:
+            raise UpstreamError(503, "connection_error", "The MCP hub is unavailable.") from exc
+        if response.status_code != 200:
+            raise _problem(response, "mcp_hub_error")
+        result: list[dict[str, Any]] = response.json()
+        return result
+
+    async def invoke(self, token: str, body: dict[str, Any], *, timeout: float) -> dict[str, Any]:
+        try:
+            response = await self._client.post(
+                f"{self._url}/tools/invoke", json=body, headers=_headers(token), timeout=timeout
+            )
+        except httpx.TimeoutException as exc:
+            raise UpstreamError(504, "timeout", "The tool call timed out.") from exc
+        except httpx.HTTPError as exc:
+            raise UpstreamError(503, "connection_error", "The MCP hub is unavailable.") from exc
+        if response.status_code == 200:
+            result: dict[str, Any] = response.json()
+            return result
+        problem = _problem(response, "mcp_hub_error")
+        if problem.code == "approval_required" and "approval" in problem.extra:
+            raise ApprovalRequiredError(problem.extra["approval"], problem.detail)
+        raise problem

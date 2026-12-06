@@ -20,6 +20,13 @@ export const routes: RouteObject[] = [
         ],
       },
       {
+        // Public invitation links work signed in (accept) and signed out (sign in or register).
+        path: "invitations/:token",
+        lazy: async () => ({
+          Component: (await import("@/features/invitations/invitation-page")).InvitationPage,
+        }),
+      },
+      {
         element: <RequireAuth />,
         children: [
           { index: true, element: <RootRedirect /> },
@@ -103,6 +110,33 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: "w/:workspaceSlug/integrations",
+                lazy: async () => ({
+                  Component: (await import("@/features/integrations/integrations-page"))
+                    .IntegrationsPage,
+                }),
+              },
+              {
+                path: "w/:workspaceSlug/integrations/:serverId",
+                lazy: async () => ({
+                  Component: (await import("@/features/integrations/server-detail-page"))
+                    .ServerDetailPage,
+                }),
+              },
+              {
+                path: "approvals",
+                lazy: async () => ({
+                  Component: (await import("@/features/approvals/approvals-page")).ApprovalsPage,
+                }),
+              },
+              {
+                path: "approvals/:approvalId",
+                lazy: async () => ({
+                  Component: (await import("@/features/approvals/approval-detail-page"))
+                    .ApprovalDetailPage,
+                }),
+              },
+              {
                 path: "model-providers",
                 lazy: async () => ({
                   Component: (await import("@/features/models/model-providers-page"))
@@ -150,6 +184,21 @@ export const routes: RouteObject[] = [
                 path: "settings/api-keys",
                 lazy: async () => ({
                   Component: (await import("@/features/api-keys/api-keys-page")).ApiKeysPage,
+                }),
+              },
+              {
+                path: "settings/service-accounts",
+                lazy: async () => ({
+                  Component: (await import("@/features/service-accounts/service-accounts-page"))
+                    .ServiceAccountsPage,
+                }),
+              },
+              {
+                path: "settings/service-accounts/:serviceAccountId",
+                lazy: async () => ({
+                  Component: (
+                    await import("@/features/service-accounts/service-account-detail-page")
+                  ).ServiceAccountDetailPage,
                 }),
               },
               {

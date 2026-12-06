@@ -1,66 +1,57 @@
-"""Service-to-service APIs: authorization decisions and audit event ingestion (ADR-0014).
+"""Service-to-service APIs: authorization decisions, delegations, and audit event ingestion (ADR-0014).
 
-Other services forward the caller's credential (access token or API key) instead of validating it
-themselves, so sessions, key revocation, role assignments, and tenant isolation are evaluated in exactly one
-place.
+Other services forward the caller's credential (access token, API key, or delegation token) instead of
+validating it themselves, so sessions, key revocation, role assignments, and tenant isolation are evaluated in
+exactly one place.
 """
 
 from __future__ import annotations
 
 import re
 import uuid
-from types import SimpleNamespace
 from typing import Any
 
 from django.db import IntegrityError, transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
-from rest_framework.exceptions import AuthenticationFailed, NotAuthenticated, NotFound
+from rest_framework.exceptions import NotAuthenticated, NotFound
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from nexus_control.accounts import delegation
-from nexus_control.accounts.authentication import SessionAuth, authenticate_access_token
-from nexus_control.accounts.models import User
+from nexus_control.accounts.authentication import SessionAuth
 from nexus_control.audit.actors import Actor
 from nexus_control.audit.models import ActorType, AuditEvent, Outcome
 from nexus_control.audit.services import record_event
 from nexus_control.common.context import RequestContext
 from nexus_control.common.exceptions import ProblemError
 from nexus_control.config import get_settings
-from nexus_control.iam.api_keys import KEY_PREFIX
-from nexus_control.iam.authentication import authenticate_api_key
-from nexus_control.iam.authorization import (
-    AccessContext,
-    resolve_organization_access,
-    resolve_workspace_access,
-)
+from nexus_control.iam.authorization import AccessContext
 from nexus_control.iam.catalog import PERMISSIONS_BY_CODE
-from nexus_control.iam.models import APIKey
+from nexus_control.iam.models import ServiceAccount
 from nexus_control.internal.authentication import (
     IsInternalService,
     ServicePrincipal,
     ServiceTokenAuthentication,
 )
+from nexus_control.internal.subjects import Subject, authenticate_subject
 
 _ACTION_PATTERN = re.compile(r"^[a-z0-9_]+(\.[a-z0-9_]+)+$")
 MAX_AUDIT_BATCH = 100
-
-
-class SubjectAuthenticationError(ProblemError):
-    """The forwarded credential is invalid; mirrors the subject's authentication error code."""
-
-    status_code = status.HTTP_401_UNAUTHORIZED
-    default_detail = "The forwarded credential is not valid."
-    default_code = "authentication_failed"
-    title = "Authentication required"
 
 
 class DelegationRefusedError(ProblemError):
     status_code = status.HTTP_403_FORBIDDEN
     default_detail = "The delegation was refused."
     default_code = "delegation_refused"
+    title = "Permission denied"
+
+
+class ServiceNotAllowedError(ProblemError):
+    status_code = status.HTTP_403_FORBIDDEN
+    default_detail = "This service may not use this API."
+    default_code = "service_not_allowed"
     title = "Permission denied"
 
 
@@ -71,6 +62,14 @@ def current_service(request: Request) -> ServicePrincipal:
     ):  # pragma: no cover - guarded by IsInternalService
         raise NotAuthenticated()
     return principal
+
+
+def require_service(request: Request, allowed: list[str]) -> ServicePrincipal:
+    """The calling service, which must be one of ``allowed`` (configured per API)."""
+    service = current_service(request)
+    if service.name not in allowed:
+        raise ServiceNotAllowedError()
+    return service
 
 
 class InternalView(APIView):
@@ -85,45 +84,32 @@ class AuthorizeRequestSerializer(serializers.Serializer[Any]):
     workspace_id = serializers.UUIDField(required=False, allow_null=True)
 
 
-def _subject_error(exc: AuthenticationFailed) -> SubjectAuthenticationError:
-    codes = exc.get_codes()
-    return SubjectAuthenticationError(
-        str(exc.detail), code=codes if isinstance(codes, str) else "authentication_failed"
+def _principal(subject: Subject) -> dict[str, Any]:
+    """The principal block of an authorization decision.
+
+    ``type`` is the credential type (``user`` session or ``api_key``); ``principal_type`` is who acts
+    (``user`` or ``service_account``). For service accounts ``user_id`` is the service account's ID and
+    ``email`` is null.
+    """
+    principal = subject.principal
+    key = subject.api_key
+    email, display_name = (
+        (None, principal.name)
+        if isinstance(principal, ServiceAccount)
+        else (principal.email, principal.display_name)
     )
-
-
-def _authenticate_subject(
-    token: str,
-) -> tuple[User, SessionAuth | APIKey, delegation.DelegationClaims | None]:
-    try:
-        if token.startswith(KEY_PREFIX):
-            return (*authenticate_api_key(token), None)
-        if delegation.looks_like_delegation(token):
-            return delegation.authenticate(token)
-        return (*authenticate_access_token(token), None)
-    except AuthenticationFailed as exc:
-        raise _subject_error(exc) from exc
-
-
-def _principal(user: User, auth: SessionAuth | APIKey) -> dict[str, Any]:
-    if isinstance(auth, APIKey):
-        return {
-            "type": "api_key",
-            "user_id": str(user.pk),
-            "email": user.email,
-            "display_name": user.display_name,
-            "api_key_id": str(auth.pk),
-            "api_key_prefix": auth.prefix,
-            "session_id": None,
-        }
     return {
-        "type": "user",
-        "user_id": str(user.pk),
-        "email": user.email,
-        "display_name": user.display_name,
-        "api_key_id": None,
-        "api_key_prefix": None,
-        "session_id": str(auth.session.pk),
+        "type": "api_key" if key is not None else "user",
+        "principal_type": subject.principal_type,
+        "user_id": str(principal.pk),
+        "email": email,
+        "display_name": display_name,
+        "label": subject.label,
+        "api_key_id": str(key.pk) if key is not None else None,
+        "api_key_prefix": key.prefix if key is not None else None,
+        "session_id": str(subject.auth.session.pk)
+        if isinstance(subject.auth, SessionAuth)
+        else None,
     }
 
 
@@ -133,8 +119,8 @@ class AuthorizeView(InternalView):
         serializer = AuthorizeRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        user, auth, claims = _authenticate_subject(data["token"])
-        subject = SimpleNamespace(user=user, auth=auth)
+        subject = authenticate_subject(data["token"])
+        claims = subject.claims
         workspace_id = data.get("workspace_id")
         organization_id = data.get("organization_id")
         if claims is not None:
@@ -148,16 +134,14 @@ class AuthorizeView(InternalView):
 
         access: AccessContext | None = None
         if workspace_id:
-            access = resolve_workspace_access(subject, workspace_id)
+            access = subject.workspace_access(workspace_id)
             if organization_id and access.organization.pk != organization_id:
                 raise NotFound()
         elif organization_id:
-            access = resolve_organization_access(subject, organization_id)
+            access = subject.organization_access(organization_id)
 
-        permissions = set(access.permissions) if access else set()
-        principal = _principal(user, auth)
+        principal = _principal(subject)
         if claims is not None:
-            permissions &= claims.scopes
             principal["delegation"] = {
                 "id": str(claims.token_id),
                 "service": claims.service,
@@ -168,7 +152,7 @@ class AuthorizeView(InternalView):
             "principal": principal,
             "organization": None,
             "workspace": None,
-            "permissions": sorted(permissions),
+            "permissions": sorted(access.permissions) if access else [],
         }
         if access is not None:
             body["organization"] = {
@@ -207,14 +191,12 @@ class DelegationView(InternalView):
         serializer = DelegationRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        user, auth, claims = _authenticate_subject(data["token"])
-        if claims is not None:
+        subject = authenticate_subject(data["token"])
+        if subject.claims is not None:
             raise DelegationRefusedError(
                 "A delegation cannot be delegated again.", code="redelegation_not_allowed"
             )
-        access = resolve_workspace_access(
-            SimpleNamespace(user=user, auth=auth), data["workspace_id"]
-        )
+        access = subject.workspace_access(data["workspace_id"])
         requested = frozenset(data["scopes"])
         unknown = sorted(code for code in requested if code not in PERMISSIONS_BY_CODE)
         missing = sorted(requested - set(access.permissions) - set(unknown))
@@ -225,8 +207,8 @@ class DelegationView(InternalView):
                 code="scope_not_held",
             )
         issued = delegation.issue(
-            user=user,
-            auth=auth,
+            user=subject.principal,
+            auth=subject.auth,
             organization_id=access.organization.pk,
             workspace_id=data["workspace_id"],
             scopes=requested,
@@ -234,19 +216,9 @@ class DelegationView(InternalView):
             reference=data["reference"],
             ttl_seconds=data["ttl_seconds"],
         )
-        actor = (
-            Actor(
-                type=ActorType.API_KEY,
-                id=str(auth.pk),
-                label=f"{auth.prefix} ({user.email})",
-                user_id=user.pk,
-            )
-            if isinstance(auth, APIKey)
-            else Actor.for_user(user)
-        )
         record_event(
             action="delegation.issued",
-            actor=actor,
+            actor=subject.actor(),
             organization_id=access.organization.pk,
             workspace_id=data["workspace_id"],
             resource_type="delegation",

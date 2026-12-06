@@ -82,6 +82,49 @@ paths:
               schema:
                 $ref: '#/components/schemas/TokenResponse'
           description: ''
+  /api/v1/invitations/{token}:
+    get:
+      operationId: invitations_preview
+      description: 'Public: the organization name, masked email, expiry, and status
+        of an invitation link. Nothing else is revealed.'
+      parameters:
+      - in: path
+        name: token
+        schema:
+          type: string
+        required: true
+      tags:
+      - invitations
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationPreview'
+          description: ''
+  /api/v1/invitations/{token}/accept:
+    post:
+      operationId: invitations_accept
+      description: Joins the organization with the invited roles. The signed-in account's
+        email must match the invitation; an invitation can be used once.
+      parameters:
+      - in: path
+        name: token
+        schema:
+          type: string
+        required: true
+      tags:
+      - invitations
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+          description: ''
   /api/v1/organizations:
     get:
       operationId: organizations_list
@@ -270,6 +313,242 @@ paths:
       responses:
         '204':
           description: API key revoked (idempotent).
+  /api/v1/organizations/{organization_id}/approvals:
+    get:
+      operationId: approvals_list
+      description: Approval requests in the workspaces where you hold approval:read,
+        newest first.
+      parameters:
+      - in: query
+        name: execution_id
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - approved
+          - cancelled
+          - changes_requested
+          - expired
+          - pending
+          - rejected
+      - in: query
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+      tags:
+      - approvals
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedApprovalRequestList'
+          description: ''
+  /api/v1/organizations/{organization_id}/approvals/{approval_id}:
+    get:
+      operationId: approvals_retrieve
+      description: One approval request with its exact action, hash, and decision
+        history.
+      parameters:
+      - in: path
+        name: approval_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - approvals
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestDetail'
+          description: ''
+  /api/v1/organizations/{organization_id}/approvals/{approval_id}/approve:
+    post:
+      operationId: approvals_approve
+      description: Approves the exact action. Human-only (API keys and service accounts
+        receive 403 human_decision_required); needs the request's required permission
+        in its workspace; with separation of duties the requester cannot decide; the
+        request must be pending and unexpired (409 otherwise).
+      parameters:
+      - in: path
+        name: approval_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - approvals
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalDecisionRequestRequest'
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestDetail'
+          description: ''
+  /api/v1/organizations/{organization_id}/approvals/{approval_id}/cancel:
+    post:
+      operationId: approvals_cancel
+      description: Cancels a pending request. Allowed for the person who requested
+        it and for approvers (human-only).
+      parameters:
+      - in: path
+        name: approval_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - approvals
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalCancelRequest'
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestDetail'
+          description: ''
+  /api/v1/organizations/{organization_id}/approvals/{approval_id}/reject:
+    post:
+      operationId: approvals_reject
+      description: Rejects the action; a comment is required. Human-only (API keys
+        and service accounts receive 403 human_decision_required); needs the request's
+        required permission in its workspace; with separation of duties the requester
+        cannot decide; the request must be pending and unexpired (409 otherwise).
+      parameters:
+      - in: path
+        name: approval_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - approvals
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalCommentRequiredRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestDetail'
+          description: ''
+  /api/v1/organizations/{organization_id}/approvals/{approval_id}/request-changes:
+    post:
+      operationId: approvals_request_changes
+      description: Asks for a modified action (which needs a new approval); a comment
+        is required. Human-only (API keys and service accounts receive 403 human_decision_required);
+        needs the request's required permission in its workspace; with separation
+        of duties the requester cannot decide; the request must be pending and unexpired
+        (409 otherwise).
+      parameters:
+      - in: path
+        name: approval_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - approvals
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalCommentRequiredRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestDetail'
+          description: ''
   /api/v1/organizations/{organization_id}/audit-events:
     get:
       operationId: audit_events_list
@@ -345,6 +624,110 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/AuditEvent'
+          description: ''
+  /api/v1/organizations/{organization_id}/invitations:
+    get:
+      operationId: invitations_list
+      description: Invitations of the organization, newest first (link tokens are
+        never returned).
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - accepted
+          - expired
+          - revoked
+          - valid
+      tags:
+      - members
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedInvitationList'
+          description: ''
+    post:
+      operationId: invitations_create
+      description: Creates an invitation link valid for 7 days. The response is the
+        same whether or not the email belongs to a registered account or a member;
+        the token is shown only once.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - members
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationCreateRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationCreated'
+          description: ''
+  /api/v1/organizations/{organization_id}/invitations/{invitation_id}/revoke:
+    post:
+      operationId: invitations_revoke
+      description: Revokes an invitation that was not accepted yet (idempotent).
+      parameters:
+      - in: path
+        name: invitation_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - members
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
           description: ''
   /api/v1/organizations/{organization_id}/members:
     get:
@@ -558,6 +941,405 @@ paths:
         required: true
       tags:
       - members
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '204':
+          description: Role assignment removed.
+  /api/v1/organizations/{organization_id}/service-accounts:
+    get:
+      operationId: service_accounts_list
+      description: Service accounts of the organization with their role assignments.
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedServiceAccountList'
+          description: ''
+    post:
+      operationId: service_accounts_create
+      description: Creates a non-human principal. It has no permissions until roles
+        are assigned.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceAccountCreateRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccount'
+          description: ''
+  /api/v1/organizations/{organization_id}/service-accounts/{service_account_id}:
+    get:
+      operationId: service_accounts_retrieve
+      description: One service account with its role assignments.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: service_account_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccount'
+          description: ''
+    patch:
+      operationId: service_accounts_update
+      description: Renames a service account or changes its description.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: service_account_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedServiceAccountUpdateRequest'
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccount'
+          description: ''
+  /api/v1/organizations/{organization_id}/service-accounts/{service_account_id}/api-keys:
+    get:
+      operationId: service_account_api_keys_list
+      description: API key metadata of the service account (secrets are never returned).
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: service_account_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedServiceAccountAPIKeyList'
+          description: ''
+    post:
+      operationId: service_account_api_keys_create
+      description: Creates an API key that authenticates as the service account. Scopes
+        must be held by the service account and by you.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: service_account_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/APIKeyCreateRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccountAPIKeyCreated'
+          description: ''
+  /api/v1/organizations/{organization_id}/service-accounts/{service_account_id}/api-keys/{key_id}:
+    delete:
+      operationId: service_account_api_keys_revoke
+      description: Revokes one of the service account's API keys.
+      parameters:
+      - in: path
+        name: key_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: service_account_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '204':
+          description: API key revoked (idempotent).
+  /api/v1/organizations/{organization_id}/service-accounts/{service_account_id}/disable:
+    post:
+      operationId: service_accounts_disable
+      description: Disables the service account; its API keys stop authenticating
+        immediately.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: service_account_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccount'
+          description: ''
+  /api/v1/organizations/{organization_id}/service-accounts/{service_account_id}/enable:
+    post:
+      operationId: service_accounts_enable
+      description: Re-enables a disabled service account.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: service_account_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccount'
+          description: ''
+  /api/v1/organizations/{organization_id}/service-accounts/{service_account_id}/role-assignments:
+    get:
+      operationId: service_account_role_assignments_list
+      description: Role assignments held by the service account.
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: service_account_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedServiceAccountRoleAssignmentList'
+          description: ''
+    post:
+      operationId: service_account_role_assignments_create
+      description: You can only grant roles whose permissions you hold at that scope.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: service_account_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceAccountRoleAssignmentCreateRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccountRoleAssignment'
+          description: ''
+  /api/v1/organizations/{organization_id}/service-accounts/{service_account_id}/role-assignments/{assignment_id}:
+    delete:
+      operationId: service_account_role_assignments_delete
+      description: Removes a role assignment (you must hold the role's permissions
+        at that scope).
+      parameters:
+      - in: path
+        name: assignment_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: service_account_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - service-accounts
       security:
       - apiKey: []
       - accessToken: []
@@ -960,6 +1742,367 @@ components:
       required:
       - email
       - role_assignments
+    ApprovalActor:
+      type: object
+      properties:
+        type:
+          $ref: '#/components/schemas/ApprovalActorTypeEnum'
+        id:
+          type: string
+        label:
+          type: string
+      required:
+      - id
+      - label
+      - type
+    ApprovalActorTypeEnum:
+      enum:
+      - user
+      - service_account
+      - service
+      - system
+      type: string
+      description: |-
+        * `user` - User
+        * `service_account` - Service account
+        * `service` - Platform service
+        * `system` - System
+    ApprovalCancelRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          default: ''
+          maxLength: 2000
+    ApprovalCommentRequiredRequest:
+      type: object
+      properties:
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 2000
+      required:
+      - comment
+    ApprovalDecision:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        decision:
+          allOf:
+          - $ref: '#/components/schemas/ApprovalDecisionKindEnum'
+          readOnly: true
+        actor:
+          allOf:
+          - $ref: '#/components/schemas/ApprovalActor'
+          readOnly: true
+        comment:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - actor
+      - comment
+      - created_at
+      - decision
+      - id
+    ApprovalDecisionKindEnum:
+      enum:
+      - requested
+      - approve
+      - reject
+      - request_changes
+      - expire
+      - cancel
+      - consume
+      type: string
+      description: |-
+        * `requested` - Requested
+        * `approve` - Approved
+        * `reject` - Rejected
+        * `request_changes` - Changes requested
+        * `expire` - Expired
+        * `cancel` - Cancelled
+        * `consume` - Consumed
+    ApprovalDecisionRequestRequest:
+      type: object
+      properties:
+        comment:
+          type: string
+          default: ''
+          maxLength: 2000
+    ApprovalRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        organization_id:
+          type: string
+          format: uuid
+          readOnly: true
+        workspace_id:
+          type: string
+          format: uuid
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ApprovalStatusEnum'
+          readOnly: true
+        action_hash:
+          type: string
+          readOnly: true
+        action:
+          type: object
+          additionalProperties: {}
+          description: 'The hashed action: organization, workspace, server, tool,
+            arguments.'
+        tool:
+          type: string
+          readOnly: true
+        target_resource:
+          type: string
+          readOnly: true
+        arguments:
+          type: object
+          additionalProperties: {}
+          description: The exact validated arguments (equal to action.arguments).
+        expected_effects:
+          type: string
+          readOnly: true
+        risk_category:
+          allOf:
+          - $ref: '#/components/schemas/RiskCategoryEnum'
+          readOnly: true
+        evidence:
+          type: string
+          readOnly: true
+        execution_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        agent_key:
+          type: string
+          readOnly: true
+          nullable: true
+        requested_by:
+          allOf:
+          - $ref: '#/components/schemas/ApprovalActor'
+          readOnly: true
+        requesting_service:
+          type: string
+          readOnly: true
+        required_permission:
+          type: string
+          readOnly: true
+        separation_of_duties:
+          type: boolean
+          readOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        decided_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        decided_by:
+          allOf:
+          - $ref: '#/components/schemas/ApprovalActor'
+          nullable: true
+          readOnly: true
+        decision_comment:
+          type: string
+          readOnly: true
+        consumed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - action
+      - action_hash
+      - agent_key
+      - arguments
+      - consumed_at
+      - created_at
+      - decided_at
+      - decided_by
+      - decision_comment
+      - evidence
+      - execution_id
+      - expected_effects
+      - expires_at
+      - id
+      - organization_id
+      - requested_by
+      - requesting_service
+      - required_permission
+      - risk_category
+      - separation_of_duties
+      - status
+      - target_resource
+      - tool
+      - workspace_id
+    ApprovalRequestDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        organization_id:
+          type: string
+          format: uuid
+          readOnly: true
+        workspace_id:
+          type: string
+          format: uuid
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ApprovalStatusEnum'
+          readOnly: true
+        action_hash:
+          type: string
+          readOnly: true
+        action:
+          type: object
+          additionalProperties: {}
+          description: 'The hashed action: organization, workspace, server, tool,
+            arguments.'
+        tool:
+          type: string
+          readOnly: true
+        target_resource:
+          type: string
+          readOnly: true
+        arguments:
+          type: object
+          additionalProperties: {}
+          description: The exact validated arguments (equal to action.arguments).
+        expected_effects:
+          type: string
+          readOnly: true
+        risk_category:
+          allOf:
+          - $ref: '#/components/schemas/RiskCategoryEnum'
+          readOnly: true
+        evidence:
+          type: string
+          readOnly: true
+        execution_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        agent_key:
+          type: string
+          readOnly: true
+          nullable: true
+        requested_by:
+          allOf:
+          - $ref: '#/components/schemas/ApprovalActor'
+          readOnly: true
+        requesting_service:
+          type: string
+          readOnly: true
+        required_permission:
+          type: string
+          readOnly: true
+        separation_of_duties:
+          type: boolean
+          readOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        decided_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        decided_by:
+          allOf:
+          - $ref: '#/components/schemas/ApprovalActor'
+          nullable: true
+          readOnly: true
+        decision_comment:
+          type: string
+          readOnly: true
+        consumed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        decisions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalDecision'
+          readOnly: true
+        can_decide:
+          type: boolean
+          readOnly: true
+          description: Whether you can approve, reject, or request changes now.
+      required:
+      - action
+      - action_hash
+      - agent_key
+      - arguments
+      - can_decide
+      - consumed_at
+      - created_at
+      - decided_at
+      - decided_by
+      - decision_comment
+      - decisions
+      - evidence
+      - execution_id
+      - expected_effects
+      - expires_at
+      - id
+      - organization_id
+      - requested_by
+      - requesting_service
+      - required_permission
+      - risk_category
+      - separation_of_duties
+      - status
+      - target_resource
+      - tool
+      - workspace_id
+    ApprovalStatusEnum:
+      enum:
+      - pending
+      - approved
+      - rejected
+      - changes_requested
+      - expired
+      - cancelled
+      type: string
+      description: |-
+        * `pending` - Pending
+        * `approved` - Approved
+        * `rejected` - Rejected
+        * `changes_requested` - Changes requested
+        * `expired` - Expired
+        * `cancelled` - Cancelled
     AuditEvent:
       type: object
       properties:
@@ -1064,6 +2207,135 @@ components:
         * `internal` - Internal
         * `confidential` - Confidential
         * `restricted` - Restricted
+    Invitation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        role_assignments:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvitationRoleGrant'
+        status:
+          $ref: '#/components/schemas/InvitationStatusEnum'
+        created_by:
+          allOf:
+          - $ref: '#/components/schemas/UserSummary'
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+        accepted_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        accepted_by:
+          allOf:
+          - $ref: '#/components/schemas/UserSummary'
+          nullable: true
+        revoked_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - accepted_at
+      - accepted_by
+      - created_at
+      - created_by
+      - email
+      - expires_at
+      - id
+      - revoked_at
+      - role_assignments
+      - status
+    InvitationCreateRequest:
+      type: object
+      description: Same payload and validation as adding a member directly.
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+          maxLength: 254
+        role_assignments:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleGrantRequest'
+      required:
+      - email
+      - role_assignments
+    InvitationCreated:
+      type: object
+      properties:
+        invitation:
+          $ref: '#/components/schemas/Invitation'
+        token:
+          type: string
+          description: The invitation link token. It is shown only once and cannot
+            be retrieved later.
+        accept_path:
+          type: string
+          description: Dashboard path of the invitation link.
+      required:
+      - accept_path
+      - invitation
+      - token
+    InvitationPreview:
+      type: object
+      description: The only information an invitation link reveals without signing
+        in.
+      properties:
+        organization_name:
+          type: string
+        email_masked:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/InvitationStatusEnum'
+      required:
+      - email_masked
+      - expires_at
+      - organization_name
+      - status
+    InvitationRoleGrant:
+      type: object
+      properties:
+        role:
+          type: string
+        workspace_id:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - role
+      - workspace_id
+    InvitationStatusEnum:
+      enum:
+      - valid
+      - expired
+      - accepted
+      - revoked
+      type: string
+      description: |-
+        * `valid` - Valid
+        * `expired` - Expired
+        * `accepted` - Accepted
+        * `revoked` - Revoked
     LifecycleStatusEnum:
       enum:
       - active
@@ -1243,6 +2515,121 @@ components:
         * `success` - Success
         * `failure` - Failure
         * `denied` - Denied
+    PaginatedApprovalRequestList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalRequest'
+    PaginatedInvitationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invitation'
+    PaginatedServiceAccountAPIKeyList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceAccountAPIKey'
+    PaginatedServiceAccountList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceAccount'
+    PaginatedServiceAccountRoleAssignmentList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceAccountRoleAssignment'
     PatchedOrganizationUpdateRequest:
       type: object
       properties:
@@ -1250,6 +2637,16 @@ components:
           type: string
           minLength: 2
           maxLength: 120
+    PatchedServiceAccountUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 2000
     PatchedUpdateUserRequest:
       type: object
       properties:
@@ -1376,10 +2773,31 @@ components:
           allOf:
           - $ref: '#/components/schemas/RefreshTokenTransportEnum'
           default: cookie
+        invitation_token:
+          type: string
+          writeOnly: true
+          description: Invitation link token. Required when registration is invite-only;
+            when present, the new account joins the inviting organization (the email
+            must match the invitation).
+          maxLength: 128
       required:
       - display_name
       - email
       - password
+    RiskCategoryEnum:
+      enum:
+      - read_only
+      - internal_write
+      - external_write
+      - privileged
+      - destructive
+      type: string
+      description: |-
+        * `read_only` - Read-only
+        * `internal_write` - Internal write
+        * `external_write` - External write
+        * `privileged` - Privileged
+        * `destructive` - Destructive
     Role:
       type: object
       properties:
@@ -1497,6 +2915,187 @@ components:
         * `platform` - Platform
         * `organization` - Organization
         * `workspace` - Workspace
+    ServiceAccount:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        organization_id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/ServiceAccountStatusEnum'
+        created_by:
+          allOf:
+          - $ref: '#/components/schemas/UserSummary'
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        disabled_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        role_assignments:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceAccountRoleAssignment'
+      required:
+      - created_at
+      - created_by
+      - description
+      - disabled_at
+      - id
+      - name
+      - organization_id
+      - role_assignments
+      - status
+    ServiceAccountAPIKey:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        prefix:
+          type: string
+          readOnly: true
+        scopes:
+          type: array
+          items:
+            type: string
+            maxLength: 64
+          readOnly: true
+        workspace_id:
+          type: string
+          format: uuid
+          nullable: true
+        service_account_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/APIKeyStatusEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        last_used_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        revoked_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - created_at
+      - expires_at
+      - id
+      - last_used_at
+      - name
+      - prefix
+      - revoked_at
+      - scopes
+      - service_account_id
+      - status
+      - workspace_id
+    ServiceAccountAPIKeyCreated:
+      type: object
+      properties:
+        api_key:
+          $ref: '#/components/schemas/ServiceAccountAPIKey'
+        token:
+          type: string
+          description: The full API key. It is shown only once and cannot be retrieved
+            later.
+      required:
+      - api_key
+      - token
+    ServiceAccountCreateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          default: ''
+          maxLength: 2000
+      required:
+      - name
+    ServiceAccountRoleAssignment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        role:
+          type: string
+        role_name:
+          type: string
+        scope_type:
+          allOf:
+          - $ref: '#/components/schemas/ScopeTypeEnum'
+          readOnly: true
+        workspace:
+          allOf:
+          - $ref: '#/components/schemas/WorkspaceSummary'
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - role
+      - role_name
+      - scope_type
+      - workspace
+    ServiceAccountRoleAssignmentCreateRequest:
+      type: object
+      properties:
+        role:
+          type: string
+          minLength: 1
+          maxLength: 64
+        workspace_id:
+          type: string
+          format: uuid
+          nullable: true
+      required:
+      - role
+    ServiceAccountStatusEnum:
+      enum:
+      - active
+      - disabled
+      type: string
+      description: |-
+        * `active` - active
+        * `disabled` - disabled
     Session:
       type: object
       properties:

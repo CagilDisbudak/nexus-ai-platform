@@ -6,6 +6,7 @@ from django.urls import URLPattern, URLResolver, include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from nexus_control.accounts import views as accounts
+from nexus_control.approvals import views as approvals
 from nexus_control.audit import views as audit
 from nexus_control.common import health
 from nexus_control.config import get_settings
@@ -64,6 +65,85 @@ organization_patterns = [
         audit.AuditEventListView.as_view(),
         name="audit-events",
     ),
+    path(
+        "<uuid:organization_id>/invitations",
+        tenancy.InvitationListCreateView.as_view(),
+        name="invitations",
+    ),
+    path(
+        "<uuid:organization_id>/invitations/<uuid:invitation_id>/revoke",
+        tenancy.InvitationRevokeView.as_view(),
+        name="invitation-revoke",
+    ),
+    path(
+        "<uuid:organization_id>/service-accounts",
+        iam.ServiceAccountListCreateView.as_view(),
+        name="service-accounts",
+    ),
+    path(
+        "<uuid:organization_id>/service-accounts/<uuid:service_account_id>",
+        iam.ServiceAccountDetailView.as_view(),
+        name="service-account",
+    ),
+    path(
+        "<uuid:organization_id>/service-accounts/<uuid:service_account_id>/disable",
+        iam.ServiceAccountDisableView.as_view(),
+        name="service-account-disable",
+    ),
+    path(
+        "<uuid:organization_id>/service-accounts/<uuid:service_account_id>/enable",
+        iam.ServiceAccountEnableView.as_view(),
+        name="service-account-enable",
+    ),
+    path(
+        "<uuid:organization_id>/service-accounts/<uuid:service_account_id>/role-assignments",
+        iam.ServiceAccountRoleAssignmentListCreateView.as_view(),
+        name="service-account-role-assignments",
+    ),
+    path(
+        "<uuid:organization_id>/service-accounts/<uuid:service_account_id>/role-assignments/"
+        "<uuid:assignment_id>",
+        iam.ServiceAccountRoleAssignmentDetailView.as_view(),
+        name="service-account-role-assignment",
+    ),
+    path(
+        "<uuid:organization_id>/service-accounts/<uuid:service_account_id>/api-keys",
+        iam.ServiceAccountAPIKeyListCreateView.as_view(),
+        name="service-account-api-keys",
+    ),
+    path(
+        "<uuid:organization_id>/service-accounts/<uuid:service_account_id>/api-keys/<uuid:key_id>",
+        iam.ServiceAccountAPIKeyDetailView.as_view(),
+        name="service-account-api-key",
+    ),
+    path(
+        "<uuid:organization_id>/approvals", approvals.ApprovalListView.as_view(), name="approvals"
+    ),
+    path(
+        "<uuid:organization_id>/approvals/<uuid:approval_id>",
+        approvals.ApprovalDetailView.as_view(),
+        name="approval",
+    ),
+    path(
+        "<uuid:organization_id>/approvals/<uuid:approval_id>/approve",
+        approvals.ApprovalApproveView.as_view(),
+        name="approval-approve",
+    ),
+    path(
+        "<uuid:organization_id>/approvals/<uuid:approval_id>/reject",
+        approvals.ApprovalRejectView.as_view(),
+        name="approval-reject",
+    ),
+    path(
+        "<uuid:organization_id>/approvals/<uuid:approval_id>/request-changes",
+        approvals.ApprovalRequestChangesView.as_view(),
+        name="approval-request-changes",
+    ),
+    path(
+        "<uuid:organization_id>/approvals/<uuid:approval_id>/cancel",
+        approvals.ApprovalCancelView.as_view(),
+        name="approval-cancel",
+    ),
 ]
 
 api_v1_patterns: list[URLPattern | URLResolver] = [
@@ -72,6 +152,12 @@ api_v1_patterns: list[URLPattern | URLResolver] = [
     path("organizations", tenancy.OrganizationListCreateView.as_view(), name="organizations"),
     path("organizations/", include(organization_patterns)),
     path("workspaces/<uuid:workspace_id>", tenancy.WorkspaceDetailView.as_view(), name="workspace"),
+    path("invitations/<str:token>", tenancy.InvitationPreviewView.as_view(), name="invitation"),
+    path(
+        "invitations/<str:token>/accept",
+        tenancy.InvitationAcceptView.as_view(),
+        name="invitation-accept",
+    ),
     path("roles", iam.RoleListView.as_view(), name="roles"),
     path("permissions", iam.PermissionListView.as_view(), name="permissions"),
     path(

@@ -149,4 +149,75 @@ describe("AgentFormDialog", () => {
     await user.click(screen.getByRole("button", { name: /create agent/i }));
     expect(await screen.findByText("An agent with this key already exists.")).toBeInTheDocument();
   });
+
+  it("offers enabled MCP tools from the hub's catalog and keeps working when it is forbidden", async () => {
+    const bodies: unknown[] = [];
+    let catalogStatus = 200;
+    mockFetch((url, init) => {
+      if (init.method === "POST" && url === "/api/v1/agents") {
+        bodies.push(jsonBody(init));
+        return jsonResponse({ ...research, key: "desk-agent" }, 201);
+      }
+      if (url.startsWith("/api/v1/integrations/tools/catalog"))
+        return catalogStatus === 200
+          ? jsonResponse([
+              {
+                name: "desk/search_tickets",
+                description: "Search tickets.",
+                input_schema: {},
+                risk_category: "read_only",
+                requires_approval: false,
+                permission: "tool:execute_read",
+              },
+              {
+                name: "desk/notify_customer",
+                description: "Message the customer.",
+                input_schema: {},
+                risk_category: "external_write",
+                requires_approval: true,
+                permission: "tool:execute_write",
+              },
+            ])
+          : problemResponse(403, { code: "permission_denied", detail: "Missing permission." });
+      if (url.startsWith("/api/v1/agents/skills")) return jsonResponse([]);
+      if (url.startsWith("/api/v1/agents?")) return jsonResponse([research]);
+      return jsonResponse({ detail: "unexpected" }, 404);
+    });
+    const user = userEvent.setup();
+    const { unmount } = renderWithQuery(
+      <AgentFormDialog
+        open
+        onOpenChange={() => {}}
+        workspaceId={WORKSPACE_ID}
+        canReadKnowledge={false}
+        canReadIntegrations
+      />,
+    );
+    const notify = await screen.findByLabelText(/desk\/notify_customer/);
+    expect(screen.getByText("Approval required")).toBeInTheDocument();
+    expect(screen.getByText("External write")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Name"), "Desk agent");
+    await user.type(screen.getByLabelText("System prompt"), "Help customers.");
+    await user.click(notify);
+    await user.click(screen.getByRole("button", { name: /create agent/i }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ config: { mcp_tools: ["desk/notify_customer"] } });
+    unmount();
+
+    catalogStatus = 403;
+    renderWithQuery(
+      <AgentFormDialog
+        open
+        onOpenChange={() => {}}
+        workspaceId={WORKSPACE_ID}
+        canReadKnowledge={false}
+        canReadIntegrations
+      />,
+    );
+    expect(
+      await screen.findByText(
+        "You can't browse MCP tools in this workspace. Configured tools are kept.",
+      ),
+    ).toBeInTheDocument();
+  });
 });

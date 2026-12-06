@@ -415,6 +415,68 @@ class TestCatalog:
             assert ROLES_BY_KEY[role].permissions & {"knowledge:manage", "knowledge:query"} == set()
             assert "knowledge:read" in ROLES_BY_KEY[role].permissions
 
+    @pytest.mark.parametrize(
+        ("code", "scope", "roles", "grantable"),
+        [
+            (
+                "integration:read",
+                "workspace",
+                {
+                    "org_admin",
+                    "developer",
+                    "ai_engineer",
+                    "operator",
+                    "security_reviewer",
+                    "auditor",
+                    "viewer",
+                },
+                True,
+            ),
+            ("integration:manage", "workspace", {"org_admin", "ai_engineer"}, True),
+            (
+                "tool:execute_read",
+                "workspace",
+                {"org_admin", "developer", "ai_engineer", "operator"},
+                True,
+            ),
+            (
+                "tool:execute_write",
+                "workspace",
+                {"org_admin", "developer", "ai_engineer", "operator"},
+                True,
+            ),
+            (
+                "approval:read",
+                "workspace",
+                {
+                    "org_admin",
+                    "developer",
+                    "ai_engineer",
+                    "operator",
+                    "security_reviewer",
+                    "auditor",
+                },
+                True,
+            ),
+            ("approval:approve", "workspace", {"org_admin", "security_reviewer"}, False),
+            (
+                "service_account:read",
+                "organization",
+                {"org_admin", "security_reviewer", "auditor"},
+                True,
+            ),
+            ("service_account:manage", "organization", {"org_admin"}, False),
+        ],
+    )
+    def test_integration_approval_and_service_account_permissions(
+        self, code: str, scope: str, roles: set[str], grantable: bool
+    ) -> None:
+        definition = PERMISSIONS_BY_CODE[code]
+        assert definition.scope_level == scope
+        assert definition.grantable_to_api_keys is grantable
+        holders = {key for key, role in ROLES_BY_KEY.items() if code in role.permissions}
+        assert holders == roles
+
 
 def _external_event(**overrides: Any) -> dict[str, Any]:
     event: dict[str, Any] = {

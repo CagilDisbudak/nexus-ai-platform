@@ -1,7 +1,8 @@
 # NexusAI Dashboard
 
-React single-page application for the NexusAI control plane (Phase 1: authentication, organizations,
-workspaces, members and roles, API keys, audit log, account security).
+React single-page application for NexusAI: authentication, organizations, workspaces, members, invitations
+and roles, API keys, service accounts, audit log, account security, the LLM gateway (providers, Playground,
+usage), knowledge bases, agents and executions, MCP integrations, and the approval center.
 
 ## Stack
 
@@ -10,14 +11,14 @@ Zustand · React Router 8 · Vitest · Playwright.
 
 ## Commands
 
-| Command                                              | Purpose                                                                                                                                |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm install --frozen-lockfile`                     | Install dependencies from the lockfile                                                                                                 |
-| `pnpm dev`                                           | Dev server on <http://localhost:8305>; proxies `/api` and `/.well-known` to `NEXUS_API_PROXY_TARGET` (default `http://127.0.0.1:8301`) |
-| `pnpm lint` · `pnpm format:check` · `pnpm typecheck` | ESLint (type-aware), Prettier, TypeScript                                                                                              |
-| `pnpm test`                                          | Vitest unit and component tests (jsdom, mocked `fetch`)                                                                                |
-| `pnpm build`                                         | Type-check and production build to `dist/` (set `NEXUS_SOURCEMAP=true` for source maps)                                                |
-| `pnpm test:e2e`                                      | Playwright against a running stack (`NEXUS_E2E_BASE_URL`, default `http://localhost:8300`)                                             |
+| Command                                              | Purpose                                                                                                                                                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`                     | Install dependencies from the lockfile                                                                                                                                                            |
+| `pnpm dev`                                           | Dev server on <http://localhost:8305>; proxies the APIs like the edge does (control plane `NEXUS_API_PROXY_TARGET`, default `http://127.0.0.1:8301`; see `vite.config.ts` for the other services) |
+| `pnpm lint` · `pnpm format:check` · `pnpm typecheck` | ESLint (type-aware), Prettier, TypeScript                                                                                                                                                         |
+| `pnpm test`                                          | Vitest unit and component tests (jsdom, mocked `fetch`)                                                                                                                                           |
+| `pnpm build`                                         | Type-check and production build to `dist/` (set `NEXUS_SOURCEMAP=true` for source maps)                                                                                                           |
+| `pnpm test:e2e`                                      | Playwright against a running stack (`NEXUS_E2E_BASE_URL`, default `http://localhost:8300`)                                                                                                        |
 
 ## Security model in the browser
 
@@ -35,8 +36,9 @@ Zustand · React Router 8 · Vitest · Playwright.
 src/
 ├── app/            # router, providers, error pages
 ├── components/     # ui/ primitives, layout/ shell, common/ states and helpers, brand/
-├── features/       # auth, onboarding, organizations, overview, workspaces, members, roles,
-│                   # api-keys, audit, account
+├── features/       # auth, onboarding, organizations, overview, workspaces, members, invitations,
+│                   # roles, api-keys, service-accounts, audit, account, models, playground,
+│                   # llm-usage, knowledge, agents, integrations, approvals
 ├── lib/            # API client and types, auth store, query client, theme, utilities
 └── test/           # Vitest setup and helpers
 e2e/                # Playwright specs

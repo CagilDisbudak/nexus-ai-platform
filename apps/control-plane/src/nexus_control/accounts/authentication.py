@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
-from rest_framework.exceptions import AuthenticationFailed, NotAuthenticated
+from rest_framework.exceptions import AuthenticationFailed, NotAuthenticated, PermissionDenied
 from rest_framework.request import Request
 
 from nexus_control.accounts.models import AuthSession, User
@@ -27,11 +27,20 @@ class SessionAuth:
 
 
 def current_user(request: Request) -> User:
-    """The authenticated user of a request guarded by ``IsAuthenticated``."""
-    user = request.user
-    if not isinstance(user, User):  # pragma: no cover - guarded by IsAuthenticated
-        raise NotAuthenticated()
-    return user
+    """The authenticated user of a request guarded by ``IsAuthenticated``.
+
+    Service accounts (authenticated with their API keys) are not users: operations that need a person
+    refuse them with ``403 user_required``.
+    """
+    user: object = request.user
+    if isinstance(user, User):
+        return user
+    if getattr(user, "is_service_account", False):
+        raise PermissionDenied(
+            "This operation requires a user account; service accounts are not accepted.",
+            code="user_required",
+        )
+    raise NotAuthenticated()  # pragma: no cover - guarded by IsAuthenticated
 
 
 def current_session(request: Request) -> AuthSession | None:

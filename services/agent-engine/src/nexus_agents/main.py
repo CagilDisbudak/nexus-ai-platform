@@ -16,11 +16,13 @@ from sqlalchemy import delete, or_, select, text
 
 from nexus_agents import __version__
 from nexus_agents.api import executions, memory, registry
+from nexus_agents.clients import UpstreamError
 from nexus_agents.config import Settings, get_settings
+from nexus_agents.executions import pending_approvals
 from nexus_agents.factory import runtime
 from nexus_agents.jobs import CeleryJobQueue, JobQueue, create_celery
 from nexus_agents.models import Execution, MemoryRecord, OutboxEvent
-from nexus_agents.runtime import lock, transition
+from nexus_agents.runtime import emit, lock, transition
 from nexus_agents.state import AgentsState
 from nexus_common.logging import configure_logging
 from nexus_service.errors import install_exception_handlers
@@ -83,6 +85,72 @@ async def sweep(state: AgentsState) -> int:
     return requeued
 
 
+async def poll_approvals(state: AgentsState) -> int:
+    """Re-queue executions whose pending approvals were decided (or pause them if their delegation expired)."""
+    rt = state.rt
+    async with rt.sessions() as session:
+        roots = list(
+            (
+                await session.execute(
+                    select(Execution.id).where(
+                        Execution.depth == 0, Execution.status == "WAITING_FOR_APPROVAL"
+                    )
+                )
+            ).scalars()
+        )
+        waiting = {root: await pending_approvals(session, root) for root in roots}
+    resumed = 0
+    for root_id, approval_ids in waiting.items():
+        decided = not approval_ids
+        for approval_id in approval_ids:
+            try:
+                approval = await rt.control_plane.approval(approval_id)
+            except UpstreamError as exc:
+                if exc.status == 404:
+                    decided = True  # gone: the run continues and the hub reports why
+                continue
+            if approval.get("status") != "pending":
+                decided = True
+        if not decided:
+            continue
+        async with rt.sessions() as session, session.begin():
+            row = await lock(session, root_id)
+            if row.status != "WAITING_FOR_APPROVAL":
+                continue
+            now = datetime.now(UTC)
+            row.deadline_at += now - (row.approval_wait_started_at or now)
+            row.approval_wait_started_at = None
+            emit(session, row, "approval_decided", {"approvals": [str(a) for a in approval_ids]})
+            if row.delegation_expires_at is None or row.delegation_expires_at < now + timedelta(
+                seconds=60
+            ):
+                await transition(
+                    session,
+                    row,
+                    "PAUSED",
+                    code="resume_required",
+                    message=(
+                        "The approval was decided after the execution's delegation expired. Resume the "
+                        "execution to continue."
+                    ),
+                )
+                continue
+            await transition(session, row, "QUEUED")
+        await anyio.to_thread.run_sync(state.jobs.run, root_id, "approval-poller")
+        resumed += 1
+    return resumed
+
+
+async def _approvals_forever(state: AgentsState, stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            await poll_approvals(state)
+        except Exception as exc:  # noqa: BLE001 - the poller must survive transient failures
+            logger.error("approval_poll_failed", error=type(exc).__name__)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=state.rt.settings.approval_poll_seconds)
+
+
 async def _sweep_forever(state: AgentsState, stop: asyncio.Event) -> None:
     while not stop.is_set():
         try:
@@ -127,6 +195,9 @@ def create_app(settings: Settings | None = None, *, jobs: JobQueue | None = None
                 tasks.append(asyncio.create_task(relay.run(stop), name="outbox-relay"))
                 tasks.append(
                     asyncio.create_task(_sweep_forever(state, stop), name="execution-sweeper")
+                )
+                tasks.append(
+                    asyncio.create_task(_approvals_forever(state, stop), name="approval-poller")
                 )
             logger.info("agent_engine_started", version=__version__, background_tasks=len(tasks))
             try:

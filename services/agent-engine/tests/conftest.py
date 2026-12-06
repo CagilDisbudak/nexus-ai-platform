@@ -22,7 +22,7 @@ import pytest
 from sqlalchemy import text
 
 from nexus_agents.cli import setup_checkpointer
-from nexus_agents.clients import Delegation, ModelReply, UpstreamError
+from nexus_agents.clients import ApprovalRequiredError, Delegation, ModelReply, UpstreamError
 from nexus_agents.config import Settings
 from nexus_agents.engine import run_execution
 from nexus_agents.factory import runtime
@@ -40,6 +40,9 @@ ALL = frozenset(
         "memory:manage",
         "model:invoke",
         "knowledge:query",
+        "integration:read",
+        "tool:execute_read",
+        "tool:execute_write",
     }
 )
 TABLES = (
@@ -83,6 +86,21 @@ def settings(_migrated: None) -> Settings:
 class FakeControlPlane:
     authorizer: FakeAuthorizer
     issued: list[dict[str, Any]] = field(default_factory=list)
+    approvals: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
+    cancelled: list[uuid.UUID] = field(default_factory=list)
+
+    async def approval(self, approval_id: uuid.UUID) -> dict[str, Any]:
+        if approval_id not in self.approvals:
+            raise UpstreamError(404, "not_found", "Not found.")
+        return {"id": str(approval_id), "status": self.approvals[approval_id]["status"]}
+
+    async def cancel_approval(self, approval_id: uuid.UUID, reason: str) -> None:
+        self.cancelled.append(approval_id)
+        if self.approvals.get(approval_id, {}).get("status") == "pending":
+            self.approvals[approval_id]["status"] = "cancelled"
+
+    def decide(self, approval_id: str | uuid.UUID, status: str, comment: str | None = None) -> None:
+        self.approvals[uuid.UUID(str(approval_id))].update(status=status, comment=comment)
 
     async def delegate(
         self,
@@ -211,6 +229,101 @@ class FakeKnowledge:
         }
 
 
+McpHandler = Callable[[dict[str, Any]], dict[str, Any]]
+
+
+@dataclass
+class FakeHub:
+    """The MCP hub at its HTTP contract: catalog, per-category permissions, approvals bound to the exact call."""
+
+    authorizer: FakeAuthorizer
+    control_plane: FakeControlPlane
+    tools: dict[str, dict[str, Any]] = field(default_factory=dict)
+    handlers: dict[str, McpHandler] = field(default_factory=dict)
+    calls: list[dict[str, Any]] = field(default_factory=list)
+    available: bool = True
+
+    def add(self, name: str, risk: str, handler: McpHandler, description: str = "A tool.") -> None:
+        approval = risk in {"external_write", "privileged", "destructive"}
+        self.tools[name] = {
+            "name": name,
+            "description": description,
+            "input_schema": {"type": "object", "properties": {}, "additionalProperties": True},
+            "risk_category": risk,
+            "requires_approval": approval,
+            "permission": "tool:execute_read" if risk == "read_only" else "tool:execute_write",
+        }
+        self.handlers[name] = handler
+
+    async def catalog(self, token: str, *, workspace_id: uuid.UUID) -> list[dict[str, Any]]:
+        if not self.available:
+            raise UpstreamError(503, "connection_error", "The MCP hub is unavailable.")
+        principal = self.authorizer.principals[token]
+        if "integration:read" not in principal.permissions:
+            raise UpstreamError(403, "permission_denied", "No.")
+        return list(self.tools.values())
+
+    async def invoke(self, token: str, body: dict[str, Any], *, timeout: float) -> dict[str, Any]:
+        principal = self.authorizer.principals[token]
+        entry = self.tools.get(body["tool"])
+        if entry is None:
+            raise UpstreamError(404, "tool_not_found", "No such tool.")
+        if entry["permission"] not in principal.permissions:
+            raise UpstreamError(403, "permission_denied", "Missing permission.")
+        digest = json.dumps({"tool": body["tool"], "arguments": body["arguments"]}, sort_keys=True)
+        approval_id = body.get("approval_id")
+        if entry["requires_approval"]:
+            if approval_id is None:
+                key = f"{body['context']['execution_id']}:{body['context']['call_key']}:{digest}"
+                existing = next(
+                    (i for i, a in self.control_plane.approvals.items() if a["key"] == key), None
+                )
+                new_id = existing or uuid.uuid4()
+                self.control_plane.approvals.setdefault(
+                    new_id,
+                    {
+                        "status": "pending",
+                        "key": key,
+                        "digest": digest,
+                        "requester": principal.user_id,
+                        "consumed": False,
+                        "comment": None,
+                        "evidence": body["context"]["evidence"],
+                    },
+                )
+                raise ApprovalRequiredError(
+                    {
+                        "id": str(new_id),
+                        "status": "pending",
+                        "action_hash": "h",
+                        "expires_at": None,
+                    },
+                    "Needs approval.",
+                )
+            approval = self.control_plane.approvals[uuid.UUID(approval_id)]
+            if approval["status"] != "approved":
+                raise UpstreamError(
+                    409,
+                    f"approval_{approval['status']}",
+                    "Not approved.",
+                    {"decision_comment": approval["comment"]},
+                )
+            if approval["consumed"]:
+                raise UpstreamError(409, "approval_already_used", "Already used.")
+            if approval["digest"] != digest or approval["requester"] != principal.user_id:
+                raise UpstreamError(409, "approval_mismatch", "Different action.")
+            approval["consumed"] = True
+        self.calls.append(body)
+        result = self.handlers[body["tool"]](body["arguments"])
+        return {
+            "content": json.dumps(result),
+            "structured": result,
+            "is_error": False,
+            "truncated": False,
+            "approval_id": approval_id,
+        }
+
+
 @dataclass
 class RecordingQueue:
     queued: list[uuid.UUID] = field(default_factory=list)
@@ -229,6 +342,7 @@ class Env:
     gateway: FakeGateway
     knowledge: FakeKnowledge
     queue: RecordingQueue
+    hub: FakeHub
 
     async def run(self, execution_id: str | uuid.UUID) -> str | None:
         return await run_execution(self.worker, uuid.UUID(str(execution_id)))
@@ -240,11 +354,13 @@ def _wire(
     control: FakeControlPlane,
     gateway: FakeGateway,
     knowledge: FakeKnowledge,
+    hub: FakeHub,
 ) -> None:
     rt.authorizer = authorizer  # type: ignore[assignment]
     rt.control_plane = control  # type: ignore[assignment]
     rt.gateway = gateway  # type: ignore[assignment]
     rt.knowledge = knowledge  # type: ignore[assignment]
+    rt.hub = hub  # type: ignore[assignment]
 
 
 @pytest.fixture
@@ -254,17 +370,18 @@ async def env(settings: Settings) -> AsyncIterator[Env]:
     gateway = FakeGateway()
     knowledge = FakeKnowledge()
     queue = RecordingQueue()
+    hub = FakeHub(authorizer, control)
     app = create_app(settings, jobs=queue)
     async with (
         app.router.lifespan_context(app),
         runtime(settings, with_checkpointer=True) as worker,
     ):
         state: AgentsState = app.state.agents
-        _wire(state.rt, authorizer, control, gateway, knowledge)
-        _wire(worker, authorizer, control, gateway, knowledge)
+        _wire(state.rt, authorizer, control, gateway, knowledge, hub)
+        _wire(worker, authorizer, control, gateway, knowledge, hub)
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://agents.test") as client:
-            yield Env(client, state, worker, authorizer, control, gateway, knowledge, queue)
+            yield Env(client, state, worker, authorizer, control, gateway, knowledge, queue, hub)
         async with state.rt.sessions() as session, session.begin():
             await session.execute(text(f"TRUNCATE {TABLES} CASCADE"))
 

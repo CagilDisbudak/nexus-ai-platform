@@ -44,11 +44,13 @@ jobs:
           NEXUS_GATEWAY_ENVIRONMENT: test
           NEXUS_KNOWLEDGE_ENVIRONMENT: test
           NEXUS_AGENTS_ENVIRONMENT: test
+          NEXUS_HUB_ENVIRONMENT: test
         run: >-
           uv run mypy apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src
+          services/mcp-hub/src services/mcp-demo-server/src
           packages/nexus-common/src packages/nexus-service/src packages/nexus-testing/src
       - name: Bandit
-        run: uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src packages -q
+        run: uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src services/mcp-hub/src services/mcp-demo-server/src packages -q
       - name: OpenAPI schema is current
         run: make openapi-check
 
@@ -77,6 +79,7 @@ jobs:
       NEXUS_GATEWAY_DATABASE_URL: postgresql://nexus:nexus-ci-only@localhost:5432/nexus_gateway_ci
       NEXUS_KNOWLEDGE_DATABASE_URL: postgresql://nexus:nexus-ci-only@localhost:5432/nexus_knowledge_ci
       NEXUS_AGENTS_DATABASE_URL: postgresql://nexus:nexus-ci-only@localhost:5432/nexus_agents_ci
+      NEXUS_HUB_DATABASE_URL: postgresql://nexus:nexus-ci-only@localhost:5432/nexus_hub_ci
       NEXUS_KNOWLEDGE_TEST_QDRANT_URL: http://localhost:6333
       # The real embedding model (about 90 MB) is cached between runs.
       NEXUS_KNOWLEDGE_TEST_REAL_EMBEDDINGS: "1"
@@ -116,6 +119,13 @@ jobs:
         run: |
           PGPASSWORD=nexus-ci-only psql -h localhost -U nexus -d nexus -c "CREATE DATABASE nexus_agents_ci"
           uv run pytest --cov=nexus_agents --cov-report=term-missing:skip-covered --cov-report=xml --cov-fail-under=80
+      - name: MCP hub and demo server tests with coverage gate
+        run: |
+          PGPASSWORD=nexus-ci-only psql -h localhost -U nexus -d nexus -c "CREATE DATABASE nexus_hub_ci"
+          cd services/mcp-hub
+          uv run pytest --cov=nexus_hub --cov-report=term-missing:skip-covered --cov-report=xml --cov-fail-under=80
+          cd ../mcp-demo-server
+          uv run pytest --cov=nexus_mcp_demo --cov-report=term-missing:skip-covered --cov-report=xml --cov-fail-under=80
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -125,6 +135,8 @@ jobs:
             services/llm-gateway/coverage.xml
             services/knowledge-engine/coverage.xml
             services/agent-engine/coverage.xml
+            services/mcp-hub/coverage.xml
+            services/mcp-demo-server/coverage.xml
           retention-days: 14
 
   frontend:
@@ -173,6 +185,12 @@ jobs:
           - name: agent-engine
             context: .
             file: services/agent-engine/Dockerfile
+          - name: mcp-hub
+            context: .
+            file: services/mcp-hub/Dockerfile
+          - name: mcp-demo-server
+            context: .
+            file: services/mcp-demo-server/Dockerfile
           - name: dashboard
             context: apps/dashboard
             file: apps/dashboard/Dockerfile

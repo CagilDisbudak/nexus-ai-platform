@@ -127,7 +127,10 @@ class RegisterView(PublicAuthView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         user = register_user(
-            email=data["email"], password=data["password"], display_name=data["display_name"]
+            email=data["email"],
+            password=data["password"],
+            display_name=data["display_name"],
+            invitation_token=data.get("invitation_token") or None,
         )
         tokens = start_session(user=user)
         return _token_response(tokens, data["refresh_token_transport"], status.HTTP_201_CREATED)
