@@ -2,17 +2,23 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 3 — Knowledge engine: **Done** (2026-12-06; branch `feat/phase-3-knowledge-engine`, PR #5 — merge
-awaits the user's confirmation). Next: Phase 4 (agent engine).
+**Current phase:** Phase 4 — Agent engine: **implemented and verified locally**; pull request from
+`feat/phase-4-agent-engine` pending CI and merge. Next: Phase 5 (MCP hub and approvals). The user asked to complete
+Phases 4–11 one after another.
 **Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private).
 **Last updated:** 2026-12-06
 
 ## Next steps
 
-1. With the user's confirmation: mark PR #5 ready and merge it to `main`.
-2. Phase 4 (agent engine): read ROADMAP Phase 4, verify LangGraph versions, write the ADRs, then implement.
-3. Pending user decisions: `Security / Dependency review` on a private repository; Dependabot PRs #1, #3, #4 (#3 and #4
-   move to Django 6.1, outside the 5.2 LTS policy in ADR-0013).
+1. Open the Phase 4 pull request, wait for CI (the new `Agent engine tests` step and the `agent-engine` image build run
+   there for the first time), fix failures, merge.
+2. Phase 5 (MCP integration hub and approvals): read ROADMAP Phase 5, REQUIREMENTS MCP-*/APR-*, ADR-0014/0022/0023.
+   Plan: `services/mcp-hub` + demo MCP server, tool registry and policies, approval requests in the control plane,
+   `WAITING_FOR_APPROVAL` in the agent engine (state already in the lifecycle table), MCP tools offered to agents
+   through the same per-call authorization as built-in tools.
+3. Pending user decision: `Security / Dependency review` — the auto-mode classifier blocks editing the workflow; the user
+   can edit `.github/workflows/security.yml` (add `&& !github.event.repository.private` to the job condition), allow it,
+   or make the repository public. Dependabot PRs #1/#3/#4 were closed (2026-12-06); Django major/minor updates ignored.
 
 ---
 
@@ -184,6 +190,52 @@ Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active p
 (passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
 of OpenAI/Anthropic/Gemini/Bedrock (no credentials), context summarization and memory selection (Phase 4).
 
+## Phase 4 — Agent engine (Implemented 2026-12-06; PR and CI pending)
+
+Decisions are recorded in ADRs 0022 (data ownership, delegation tokens), 0023 (execution engine), 0024 (skills), and
+0025 (memory). Verification evidence: ROADMAP.md, Phase 4.
+
+### A. Control plane
+- [x] Permissions `agent:read|configure|execute`, `memory:read|manage` and role mapping
+- [x] Delegation tokens: `POST /internal/v1/delegations` (agent-engine only, scopes ⊆ caller, TTL cap, no re-delegation,
+      audited); `/internal/v1/authorize` accepts them (scopes ∩ current permissions, bound workspace, session/API key
+      re-validated); tests in `tests/test_internal.py::TestDelegation`
+
+### B. Agent engine (`services/agent-engine`, package `nexus_agents`, database `nexus_agents`)
+- [x] Models and migration 0001 (LangGraph checkpoint tables created by `nexus-agents migrate`)
+- [x] Agent registry with immutable versions, default Supervisor and Research agents, effective tools
+- [x] Skills: parser/validator, versions, catalog (`skills/`), skills cannot grant tools
+- [x] Executions: idempotent submission, delegation, LangGraph graph with checkpoints, lifecycle, limits, budgets,
+      cancel/pause/resume/retry, heartbeats, stale takeover, sweeper, output schema
+- [x] Tools: `knowledge_search`, `delegate_to_agent` (parallel, inline child runs), `recall_memory`, `propose_memory`,
+      `create_report`; per-call authorization; side effects keyed by invocation ID
+- [x] Memory: proposals, approval, personal-data guard (Luhn for cards, grouped phone numbers), FTS recall, export,
+      expiry purge
+- [x] SSE timeline with commit-safe `(tx_id, id)` cursors
+- [x] Tests: 44, coverage 88% (`tests/test_executions.py`, `test_registry.py`, `test_memory.py`, `test_units.py`,
+      `test_clients.py`)
+
+### C. Platform
+- [x] Dockerfile (skills copied to `/opt/nexus/skills`), Compose `agent-migrate`, `agent-engine` (8304), `agent-worker`
+- [x] Provisioning of `nexus_agents`, `.env.example` keys, control plane service token, edge route (no buffering)
+- [x] Makefile (tests, typecheck, OpenAPI, Bandit, `dev-agents`, `dev-agents-worker`), CI steps and image matrix,
+      pre-commit, Dependabot
+- [x] OpenAPI `docs/api/openapi/agent-engine.json`
+
+### D. Dashboard
+- [x] Agents, agent detail and versions, run dialog with `Idempotency-Key`
+- [x] Executions list and detail with live SSE timeline (`fetch` streaming, opaque `Last-Event-ID`) and controls
+- [x] Skills (catalog, validation, versions from the stored SKILL.md), Memory (review, search, add, delete, export)
+- [x] Vitest (96 total), Playwright `e2e/agents.spec.ts`, README screenshots 14–17 (`NEXUS_SCREENSHOT_ONLY` refreshes
+      selected screenshots)
+
+### E. Documentation and verification
+- [x] ADRs 0022–0025, ADR-0003 status, ARCHITECTURE, data model, API conventions, identity and access, event catalog,
+      README, CHANGELOG, ROADMAP verification
+- [x] Live run with LM Studio (Supervisor → 2 × Research → report) and worker `SIGKILL` → resumed without repeating
+      `create_report`
+- [ ] GitHub Actions on the Phase 4 pull request
+
 ## Phase 3 — Knowledge engine (Done, 2026-12-06)
 
 Design decisions: ADR-0018 (service, ingestion pipeline, Celery/RabbitMQ, SeaweedFS object storage), ADR-0019
@@ -249,7 +301,8 @@ evaluation (P11), audit export to write-once storage (P11).
 - Local Trivy runs flag the development JWT key in `apps/control-plane/.nexus/keys/` (gitignored, generated
   by tests); exclude that directory locally. CI checkouts do not contain it.
 
-- Docker Desktop memory (~7.7 GB VM, ~5.4 GB used by other stacks) is sufficient for the core profile only.
+- Docker Desktop VM is 12 GB (since Phase 3). With `agentops` and `finflow` running, the NexusAI core stack plus the
+  agent engine fit (about 6.5 GB used in total); loading a 20 GB LM Studio model on top pushes the host to ~14 GB swap.
 - LM Studio on this machine serves on port 1235 (not the default 1234); its 35B models need ~20 GB and push the host
   into swap while loaded. Unload models and stop the server after verification (`lms unload --all`,
   `lms server stop`).
@@ -265,3 +318,14 @@ evaluation (P11), audit export to write-once storage (P11).
 - Deferred to later phases: service accounts and invitations (P5), feature flags (P8), docs link checking and
   Helm validation in CI (P11), PostgreSQL row-level security evaluation (P11), audit export to WORM storage (P11).
 - `development.txt` and `rules.txt` (the original brief and rules) are kept unchanged at the repository root.
+- OpenAPI documents of the FastAPI services (gateway, knowledge, agent engine) list FastAPI's default `422
+  HTTPValidationError` for every operation, but the services return `400` problem details for validation errors.
+  Fix centrally in `nexus_service` (override the generated responses) — candidate for Phase 11 API polish.
+- Agent engine: after a worker crash, takeover waits for `stale_execution_seconds` (120) plus up to one sweep (30 s).
+  The SSE stream polls PostgreSQL every 0.5 s per open stream, and its snapshot horizon is cluster-wide, so a long
+  write transaction in another database on the same server delays (never loses) timeline events. Execution answers
+  are shown as plain text in the dashboard (Markdown is not rendered).
+- Agent engine tests trace greenlets (`[tool.coverage.run] concurrency = ["greenlet", "thread"]`); without it, lines
+  after `await` inside SQLAlchemy calls are reported as uncovered.
+- Changing an unreleased initial migration requires recreating the local database: `docker compose stop agent-engine
+  agent-worker`, `DROP DATABASE nexus_agents WITH (FORCE)`, `docker compose up -d --wait`.

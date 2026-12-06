@@ -29,7 +29,7 @@ repos:
     hooks:
       - id: mypy
         name: mypy (strict)
-        entry: env NEXUS_ENVIRONMENT=test NEXUS_GATEWAY_ENVIRONMENT=test NEXUS_KNOWLEDGE_ENVIRONMENT=test uv run mypy apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src packages/nexus-common/src packages/nexus-service/src packages/nexus-testing/src
+        entry: env NEXUS_ENVIRONMENT=test NEXUS_GATEWAY_ENVIRONMENT=test NEXUS_KNOWLEDGE_ENVIRONMENT=test NEXUS_AGENTS_ENVIRONMENT=test uv run mypy apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src packages/nexus-common/src packages/nexus-service/src packages/nexus-testing/src
         language: system
         types: [python]
         pass_filenames: false

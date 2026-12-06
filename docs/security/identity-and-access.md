@@ -88,7 +88,7 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
   permission in it (for example an API key bound to the workspace with only `model:invoke`); otherwise the
   workspace is reported as not found. Listing workspaces requires `workspace:read`.
 
-### 3.2 Permission catalog and system roles (Phases 1–2)
+### 3.2 Permission catalog and system roles (Phases 1–4)
 
 | Permission | Scope | Platform Admin | Org Admin | Developer | AI Engineer | Operator | Security Reviewer | Auditor | Viewer |
 |---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -113,9 +113,15 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
 | `knowledge:read` | workspace | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `knowledge:manage` | workspace | | ✓ | | ✓ | | | | |
 | `knowledge:query` | workspace | | ✓ | ✓ | ✓ | | | | ✓ |
+| `agent:read` | workspace | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `agent:configure` | workspace | | ✓ | | ✓ | | | | |
+| `agent:execute` | workspace | | ✓ | ✓ | ✓ | ✓ | | | |
+| `memory:read` | workspace | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `memory:manage` | workspace | | ✓ | | ✓ | | | | |
 
-Later phases extend the catalog (for example `agent:execute`, `tool:execute_write`,
-`approval:approve`) and update this table. `model:configure` is never grantable to API keys.
+Later phases extend the catalog (for example `tool:execute_write`, `approval:approve`) and update this
+table. Running an agent needs `agent:execute` and `model:invoke`; each tool additionally needs its own
+permission (`knowledge:query`, `memory:read`, or `agent:execute`), checked on every call. `model:configure` is never grantable to API keys.
 
 ### 3.3 Rules
 
@@ -143,6 +149,22 @@ Later phases extend the catalog (for example `agent:execute`, `tool:execute_writ
   provider call is a documented limitation.
 - Data-classification enforcement: a workspace's data only reaches providers whose
   `max_data_classification` is at least the workspace's classification, including on retries and fallback.
+- **Delegation tokens (Phase 4, [ADR-0022](../adr/0022-agent-engine-ownership-and-delegated-authorization.md)):**
+  background agent executions act for their requester with a delegation token issued by
+  `POST /internal/v1/delegations`. Only services in `NEXUS_DELEGATION_SERVICES` may request one; the token
+  is an RS256 JWT (`typ=delegation`, audience `<issuer>:delegation`) bound to one organization and workspace,
+  limited to scopes the requester holds, valid for the execution's timeout plus 5 minutes (at most
+  `NEXUS_DELEGATION_MAX_TTL_SECONDS`), and never usable to obtain another delegation. On every use the
+  control plane re-validates the underlying session or API key and grants `scopes ∩ current permissions`, so
+  logouts, revoked keys, and removed roles stop running agents. The agent engine stores the token encrypted
+  (AES-256-GCM bound to the execution, `NEXUS_AGENTS_ENCRYPTION_KEY`). Issuance is audited as
+  `delegation.issued`, and downstream audit events record the acting service and execution.
+- **Agent tools:** the model is offered only the agent's configured tools; skills cannot add tools
+  ([ADR-0024](../adr/0024-skills-framework.md)). Every call is re-authorized with the delegation token,
+  denials are recorded and audited, and side-effecting calls are audited as `agent.tool_invoked`.
+- **Agent memory:** agents can only propose long-term memory; nothing is used until a person with
+  `memory:manage` approves it, and proposals containing personal data are refused
+  ([ADR-0025](../adr/0025-agent-memory.md)).
 
 ## 4. Tenant isolation
 

@@ -174,6 +174,21 @@ submission; SSE execution timeline; execution detail UI.
    returns `409`.
 5. A skill cannot expand an agent's tool permissions.
 
+**Verification (2026-12-06, development machine; GitHub Actions on the Phase 4 pull request):**
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | Met | `test_supervisor_delegates_to_research_and_streams_a_timeline`, `test_parallel_delegations_run_concurrently`. Live, Compose stack with LM Studio (Qwen 3.6 35B-A3B, tools enabled): the Supervisor delegated two questions to two parallel Research agents. Each searched the knowledge base and answered with the policy citation, and the Supervisor saved a report and answered; the timeline streamed through the edge over SSE as it happened. The README screenshot run drove the same task from the dashboard's Run dialog and waited on the execution page until its live timeline showed "Completed" (`14-agent-execution.png`) |
+| 2 | Met | `test_killed_worker_resumes_from_checkpoint_without_repeating_side_effects`. Live: the agent worker container got `SIGKILL` right after `create_report` completed (81.8 s). The redelivered job did not take over the execution while its heartbeat was fresh; the sweeper re-enqueued it after the heartbeat went stale and attempt 2 resumed from the checkpoint (`resumed` event). Only the final model call ran again: `create_report` ran once, one artifact, both Research children completed once |
+| 3 | Met | `test_lifecycle_transitions` (invalid transitions raise; `409 invalid_transition` through the API), `test_iteration_limit_deadline_budget_and_cancellation` (`iteration_limit`, `deadline_exceeded`, `budget_exceeded`, queued cancel), `test_cancellation_while_running_stops_the_tree`, `test_pause_resume_and_retry`, `test_output_schema_is_enforced` |
+| 4 | Met | `test_idempotent_submission` (replay returns the original execution with `Idempotent-Replay: true`; a different payload is `409 idempotency_conflict`); live: replay `200`, same execution ID |
+| 5 | Met | `test_skills_cannot_expand_tool_permissions`: a skill requesting `create_report` appears in `requested_by_skills_but_not_granted`, is not offered to the model, and a forced call is `denied` with no artifact; `test_tools_require_the_requesters_permissions` covers delegation-based denials |
+
+Quality gates on 2026-12-06: control plane 133 tests (93%), gateway 72 (82%), knowledge engine 52 + 2 opt-in (81%),
+agent engine 44 (88%, real PostgreSQL and LangGraph checkpointer), 96 Vitest tests; Playwright `onboarding`,
+`llm-gateway`, `knowledge`, and `agents` specs pass locally; Ruff, mypy (strict), Bandit, and the OpenAPI check are
+clean. Not verified: MCP tools and approvals (Phase 5), sandboxed tools (Phase 6), cloud models for agents.
+
 ---
 
 ## Phase 5 — MCP and approvals

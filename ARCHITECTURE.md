@@ -85,7 +85,7 @@ planned additions; a unit is created only in the phase that gives it real behavi
 | `rabbitmq` | Job broker | RabbitMQ 4.4 | queue state | core | P3 | Implemented |
 | `qdrant` | Vector store | Qdrant 1.20 | derived vectors | core | P3 | Implemented |
 | `object-store` | Object storage (S3 API) | SeaweedFS 4.56 | uploaded originals | core | P3 | Implemented |
-| `agent-engine` | API + workers | FastAPI, LangGraph | `nexus_agents` (executions, checkpoints, tool invocations, memory) | core | P4 | Planned |
+| `agent-engine` + `agent-worker` | API + Celery worker | FastAPI, LangGraph 1.2 (PostgreSQL checkpointer), Celery, SQLAlchemy 2.1, Alembic | `nexus_agents` (agents, skills, executions, events, tool invocations, artifacts, memory, checkpoints, outbox) | core | P4 | Implemented |
 | `mcp-hub` + `mcp-demo-server` | Integration service + MCP server | MCP SDK, FastAPI | `nexus_integrations` (servers, tools, credentials) | core | P5 | Planned |
 | `sandbox-runner` | Isolated execution | Ephemeral containers with an isolation boundary (decided in P6) | artifacts in object storage | core | P6 | Planned |
 | `kafka` | Event log | Apache Kafka (KRaft) | derived event stream | enterprise | P8 | Planned |
@@ -165,14 +165,25 @@ sequenceDiagram
 5. Querysets are always filtered by the resolved organization (and workspace). State changes and their audit
    events commit in the same transaction.
 
-### 5.3 Agent execution (Planned, P4)
+### 5.3 Agent execution (implemented in P4)
 
-The agent engine owns executions and checkpoints. A request to execute an agent carries an
-`Idempotency-Key`; the engine obtains an authorization decision and the immutable agent version from the
-control plane, reserves budget through the LLM gateway, persists the execution, and runs the LangGraph graph
-in a worker. Tool calls go through the MCP hub, which applies tool policy and creates approval requests for
-sensitive actions. Execution events stream to the dashboard over SSE and are published as domain events via
-the transactional outbox. The detailed contract will be recorded in a P4 ADR.
+1. The caller submits `POST /api/v1/agents/executions` with an `Idempotency-Key`. The agent engine authorizes
+   `agent:execute` and `model:invoke` through the control plane, resolves the agent version (owned by the agent
+   engine, ADR-0022), and computes the scopes the agent tree needs.
+2. The control plane issues a **delegation token** bound to the caller, workspace, and those scopes. The agent
+   engine stores it encrypted, persists the execution (`QUEUED`), its first timeline events, and an audit
+   event in one transaction, and enqueues the run on RabbitMQ.
+3. An agent worker claims the execution and runs its LangGraph graph (model node ⇄ tools node) with a
+   PostgreSQL checkpointer. Model calls go to the LLM gateway, and knowledge searches to the knowledge engine,
+   with the delegation token, so the requester's permissions, data classification, and budgets apply.
+4. Every tool call is checked against the agent's tools and re-authorized; side effects are keyed by the tool
+   invocation ID. `delegate_to_agent` runs a child execution (Research) inline, in parallel when the model
+   asks for several.
+5. Events stream to the dashboard over SSE from `execution_events`; audit events leave through the outbox to
+   the control plane. A crashed worker's execution is taken over after its heartbeat goes stale and resumes
+   from the last checkpoint (ADR-0023).
+
+MCP tools and approvals for sensitive actions join this flow in Phase 5.
 
 ## 6. Identity, tenancy, and authorization
 
@@ -194,10 +205,10 @@ the transactional outbox. The detailed contract will be recorded in a P4 ADR.
 | Data | Source of truth | Derived copies | Consistency |
 |---|---|---|---|
 | Users, sessions, organizations, memberships, workspaces, roles, API keys, audit events | `nexus_control` (PostgreSQL) | Redis throttle counters (ephemeral) | Strong (ACID) |
-| Agent and workflow definitions, approvals, feature flags (P4–P8) | `nexus_control` | — | Strong |
+| Workflow definitions, approvals, feature flags (P5–P8) | `nexus_control` | — | Strong |
 | Model providers (encrypted credentials), models, budgets, usage records, outbox (P2) | `nexus_gateway` | aggregated summaries | Strong for budgets (row locks); audit delivery eventually consistent (outbox) |
 | Documents, versions, chunks, ingestion jobs (P3) | `nexus_knowledge` + object storage | Qdrant vectors, Elasticsearch index, Neo4j graph | Eventual for indexes (rebuildable) |
-| Executions, checkpoints, tool invocations, memory (P4) | `nexus_agents` | event stream, Langfuse traces | Strong for state transitions; eventual for telemetry |
+| Agents, skills, executions, checkpoints, events, tool invocations, artifacts, memory (P4) | `nexus_agents` | audit events (outbox), Langfuse traces (P9) | Strong for state transitions and side effects; audit delivery eventually consistent |
 | BPMN process state (P8) | `flowable` | — | Strong (Flowable transactions) |
 
 Full schema and ER diagrams: [docs/architecture/data-model.md](docs/architecture/data-model.md).
@@ -209,13 +220,13 @@ Full schema and ER diagrams: [docs/architecture/data-model.md](docs/architecture
 | Django + DRF | Control plane APIs, identity, tenancy, RBAC, audit, definitions, approvals | Long-running AI execution, streaming inference | core | P1 | 0001 |
 | FastAPI | Async AI execution, LLM gateway, knowledge and MCP APIs, SSE streams | Tenant administration | core | P2 | 0002 |
 | LangGraph | Agent orchestration graphs, checkpoints, interrupts, parallel branches | BPMN business processes | core | P4 | 0003 |
-| LangChain | Model, tool, and retriever abstractions used inside LangGraph nodes | Orchestration control flow | core | P3/P4 | 0003 |
+| LangChain | Not used: models are reached through the LLM gateway and tools are NexusAI functions | Orchestration control flow | — | — | 0003, 0023 |
 | LiteLLM (SDK only) | Provider translation for the LLM gateway | Tenant policy decisions (owned by NexusAI); the LiteLLM Proxy is not deployed | core | P2 | 0005, 0015 |
 | Flowable + Spring Boot | BPMN lifecycle, human tasks, timers, escalation, compensation | Agent reasoning loops | enterprise | P8 | 0004 |
 | MCP SDK | Standardized tool, resource, and prompt integration | Bypassing tool policy | core | P5 | planned |
 | PostgreSQL | Transactional source of truth for every service | Vector similarity search, event streaming | core | P1 | 0007 |
 | Redis | Caching, rate-limit counters, ephemeral coordination, SSE fan-out | Source of truth, job broker, sole idempotency guard | core | P1 | 0007 |
-| RabbitMQ + Celery | Background jobs: ingestion, embeddings, indexing, scheduled evaluations, reports | Durable domain event log | core | P3 | 0006, 0018 |
+| RabbitMQ + Celery | Background jobs: ingestion, embeddings, indexing, agent executions, scheduled evaluations, reports | Durable domain event log | core | P3 | 0006, 0018, 0023 |
 | Kafka | Durable, replayable domain events between components | Task queues, request/response | enterprise | P8 | 0006 |
 | Qdrant | Vector retrieval with mandatory tenant filters | Source of truth | core | P3 | 0019 |
 | Elasticsearch | Lexical (BM25) retrieval for hybrid search | Source of truth, logs | enterprise | P7 | planned |
@@ -311,7 +322,8 @@ Host ports are configurable in `.env`. Defaults avoid common development ports; 
 | 8302 | llm-gateway | Direct gateway access for development (`127.0.0.1`) |
 | 8303 | knowledge-engine | Direct knowledge API access for development (`127.0.0.1`) |
 | 56372 / 56333 / 56390 | rabbitmq / qdrant / object-store (S3) | `127.0.0.1` only |
-| 8304, other 563xx | reserved | Agent engine, MCP hub (later phases) |
+| 8304 | agent-engine | Direct agent API access for development (`127.0.0.1`) |
+| other 563xx | reserved | MCP hub (later phases) |
 
 **Resource note:** the enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) needs roughly 6–8 GB of
 memory available to Docker in addition to the core profile. See [ROADMAP.md](ROADMAP.md) for the hardware
@@ -372,7 +384,8 @@ security updates at build time and are scanned with Trivy in CI. Rationale: [ADR
 | Edge and dashboard | NGINX 1.31.7 mainline (`nginxinc/nginx-unprivileged`) | Non-root; the 1.30.6 stable image ships NGINX CVEs fixed in 1.30.7, which has no image yet ([ADR-0013](docs/adr/0013-dependency-version-policy.md)) |
 | LLM gateway (P2) | FastAPI 0.165.2, Starlette 1.10, SQLAlchemy 2.1.10, Alembic 1.20.1, LiteLLM 1.112.2 (SDK), httpx 0.29, uvicorn 0.55 | Verified at Phase 2 start; compromised LiteLLM 1.82.7/1.82.8 are absent from PyPI |
 | Knowledge engine (P3) | Celery 5.7.0, qdrant-client 1.20.0, fastembed 0.9.1 (ONNX Runtime 1.32), pypdf 7.2.0, python-docx 1.2.0, boto3 1.44.19; images Qdrant 1.20.3, RabbitMQ 4.4.1, SeaweedFS 4.56 | Verified at Phase 3 start (2026-12-06); MinIO's community edition is archived (ADR-0018) |
-| Later phases (re-verify at phase start) | LangGraph 1.2.x, LangChain 1.5.x, MCP SDK 2.3.x | |
+| Agent engine (P4) | LangGraph 1.2.25, langgraph-checkpoint-postgres 3.2.1, psycopg 3.3.9, psycopg-pool 3.3.3, jsonschema 4.26.0, PyYAML 6.0.4, Celery 5.7.0 | Verified at Phase 4 start (2026-12-06) |
+| Later phases (re-verify at phase start) | MCP SDK 2.3.x | |
 
 ## 16. Constraints and open decisions
 
@@ -383,4 +396,5 @@ security updates at build time and are scanned with Trivy in CI. Rationale: [ADR
 | Domain event transport in the core profile (Kafka is enterprise-only) | Decide in P8: outbox relay to Kafka when enabled, otherwise to Celery-dispatched handlers with the same envelope and idempotency rules |
 | PostgreSQL row-level security as tenant-isolation defense in depth | Evaluate in P11 |
 | Developer machine used for Phase 0–2 | Apple M-series (arm64), 32 GB RAM; Docker Desktop VM limited to ~7.7 GB and shared with other running projects. Running a 19 GB local model alongside it caused 12 GB of swap and ~46 s time to first token (infrastructure-bound, not model-bound) |
+| Developer machine since Phase 3 | Docker Desktop VM raised to 12 GB (still shared with other projects). In the Phase 4 live run, loading the 20 GB local model raised swap to 14 GB; the first model call took ~58 s, later calls 4–30 s |
 | LLM gateway image size (~870 MB, LiteLLM provider SDKs) | Slimming (optional extras, distroless runtime) to be evaluated in P11 |

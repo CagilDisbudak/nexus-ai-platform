@@ -8,6 +8,12 @@ updates:
     groups:
       python-minor:
         update-types: [minor, patch]
+    # Django stays on the 5.2 LTS line (ADR-0013); django-stubs follows the Django series.
+    ignore:
+      - dependency-name: django
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: django-stubs
+        update-types: [version-update:semver-major, version-update:semver-minor]
 
   - package-ecosystem: npm
     directory: /apps/dashboard
@@ -18,7 +24,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: docker
-    directories: [/apps/control-plane, /services/llm-gateway, /services/knowledge-engine, /apps/dashboard, /infrastructure/docker/edge]
+    directories: [/apps/control-plane, /services/llm-gateway, /services/knowledge-engine, /services/agent-engine, /apps/dashboard, /infrastructure/docker/edge]
     schedule:
       interval: weekly
 

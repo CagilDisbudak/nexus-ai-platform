@@ -22,3 +22,5 @@ development.txt
 rules.txt
 *.md
 !apps/**/README.md
+# Bundled example skills are copied into the agent engine image.
+!skills/**
