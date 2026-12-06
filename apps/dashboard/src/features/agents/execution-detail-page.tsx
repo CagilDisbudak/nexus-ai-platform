@@ -6,6 +6,7 @@ import {
   PauseIcon,
   PlayIcon,
   RotateCcwIcon,
+  ShieldAlertIcon,
   SquareIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -29,9 +30,16 @@ import {
 } from "@/components/ui/table";
 import { type AgentsContext, AgentsWorkspaceGate } from "@/features/agents/agents-gate";
 import { ExecutionStatusBadge } from "@/features/agents/execution-parts";
+import type { TimelineEntry } from "@/features/agents/execution-stream";
 import { ExecutionTimeline } from "@/features/agents/execution-timeline";
 import { useExecutionTimeline } from "@/features/agents/use-execution-timeline";
-import { TOOL_LABELS, availableCommands, formatUsd, isTerminal } from "@/features/agents/labels";
+import {
+  TOOL_LABELS,
+  availableCommands,
+  formatUsd,
+  isFailureCode,
+  isTerminal,
+} from "@/features/agents/labels";
 import { useOrg } from "@/features/organizations/org-context";
 import {
   type ExecutionCommand,
@@ -49,7 +57,78 @@ const REFRESHING_EVENTS = new Set([
   "tool_result",
   "delegated",
   "final_answer",
+  "approval_requested",
+  "approval_decided",
 ]);
+
+/**
+ * Approval requests the execution tree is waiting for: calls of this execution in `waiting_approval`,
+ * plus requests announced on the timeline (which covers sub-agents) that were not decided yet.
+ */
+function pendingApprovals(
+  execution: ExecutionDetail,
+  entries: TimelineEntry[],
+): { id: string; tool: string }[] {
+  const pending = new Map<string, string>();
+  for (const invocation of execution.tool_invocations) {
+    if (invocation.status === "waiting_approval" && invocation.approval_id)
+      pending.set(invocation.approval_id, invocation.tool);
+  }
+  for (const entry of entries) {
+    if (entry.type === "approval_requested" && typeof entry.payload.approval_id === "string")
+      pending.set(
+        entry.payload.approval_id,
+        typeof entry.payload.tool === "string" ? entry.payload.tool : "",
+      );
+    if (entry.type === "approval_decided" && Array.isArray(entry.payload.approvals))
+      for (const id of entry.payload.approvals) if (typeof id === "string") pending.delete(id);
+  }
+  return [...pending].map(([id, tool]) => ({ id, tool }));
+}
+
+function WaitingForApproval({
+  approvals,
+  hrefFor,
+  centerHref,
+}: {
+  approvals: { id: string; tool: string }[];
+  hrefFor: (id: string) => string;
+  centerHref: string;
+}) {
+  return (
+    <div
+      role="status"
+      data-testid="waiting-for-approval"
+      className="flex gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+    >
+      <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+      <div className="space-y-1.5">
+        <p className="font-medium">Waiting for approval</p>
+        <p className="text-muted-foreground">
+          The run stopped before a sensitive tool call and released its worker. It continues
+          automatically once an approver decides; a rejection is reported to the agent with the
+          approver's comment.
+        </p>
+        {approvals.length > 0 ? (
+          <ul className="space-y-0.5" aria-label="Pending approvals">
+            {approvals.map((approval) => (
+              <li key={approval.id}>
+                <Link to={hrefFor(approval.id)} className="underline-offset-2 hover:underline">
+                  Open approval request{approval.tool ? ` for ${approval.tool}` : ""} (
+                  {shortId(approval.id)})
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Link to={centerHref} className="underline-offset-2 hover:underline">
+            Open the approval center
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
 
 const COMMANDS: Record<
   ExecutionCommand,
@@ -109,7 +188,13 @@ function UsageCard({ execution }: { execution: ExecutionDetail }) {
   );
 }
 
-function ToolInvocations({ execution }: { execution: ExecutionDetail }) {
+function ToolInvocations({
+  execution,
+  approvalHref,
+}: {
+  execution: ExecutionDetail;
+  approvalHref: (id: string) => string;
+}) {
   if (execution.tool_invocations.length === 0) return null;
   return (
     <Card className="overflow-hidden">
@@ -143,6 +228,17 @@ function ToolInvocations({ execution }: { execution: ExecutionDetail }) {
                   {invocation.error && (
                     <p className="text-xs text-destructive">{invocation.error}</p>
                   )}
+                  {invocation.approval_id && (
+                    <Link
+                      to={approvalHref(invocation.approval_id)}
+                      className="block text-xs underline-offset-2 hover:underline"
+                    >
+                      {invocation.status === "waiting_approval"
+                        ? "Waiting for approval"
+                        : "Approval"}{" "}
+                      {shortId(invocation.approval_id)}
+                    </Link>
+                  )}
                   <details className="text-xs">
                     <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
                       Arguments and result
@@ -163,10 +259,12 @@ function ToolInvocations({ execution }: { execution: ExecutionDetail }) {
                         ? "success"
                         : invocation.status === "denied" || invocation.status === "failed"
                           ? "destructive"
-                          : "secondary"
+                          : invocation.status === "waiting_approval"
+                            ? "warning"
+                            : "secondary"
                     }
                   >
-                    {invocation.status}
+                    {invocation.status.replaceAll("_", " ")}
                   </Badge>
                 </TableCell>
                 <TableCell
@@ -237,8 +335,12 @@ function ExecutionView({ workspace, permissions }: AgentsContext) {
     );
   const data = execution.data;
   const executionPath = (id: string) => orgPath(`w/${workspace.slug}/executions/${id}`);
+  const approvalHref = (id: string) => orgPath(`approvals/${id}`);
   const commands =
     permissions.has("agent:execute") && data.depth === 0 ? availableCommands(data.status) : [];
+  const waiting = data.status === "WAITING_FOR_APPROVAL";
+  const resumeRequired = data.status === "PAUSED" && data.error_code === "resume_required";
+  const showError = isFailureCode(data.status, data.error_code);
 
   return (
     <>
@@ -291,7 +393,29 @@ function ExecutionView({ workspace, permissions }: AgentsContext) {
           Created {formatRelative(data.created_at)}
         </span>
       </div>
-      {data.error_code && (
+      {waiting && (
+        <WaitingForApproval
+          approvals={pendingApprovals(data, timeline.entries)}
+          hrefFor={approvalHref}
+          centerHref={orgPath("approvals")}
+        />
+      )}
+      {resumeRequired && (
+        <div
+          role="status"
+          data-testid="resume-required"
+          className="space-y-1 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+        >
+          <p className="font-medium">Resume to continue</p>
+          <p className="text-muted-foreground">
+            The approval was decided after this execution's delegated access expired, so it paused.
+            {commands.includes("resume")
+              ? " Resume continues from the last checkpoint with fresh access, limited to the requester's current permissions."
+              : " Someone with agent:execute can resume it from the last checkpoint."}
+          </p>
+        </div>
+      )}
+      {showError && data.error_code && (
         <div
           role="alert"
           data-testid="execution-error"
@@ -318,7 +442,11 @@ function ExecutionView({ workspace, permissions }: AgentsContext) {
           )}
           <Card>
             <CardContent className="pt-6">
-              <ExecutionTimeline state={timeline} rootExecutionId={data.root_execution_id} />
+              <ExecutionTimeline
+                state={timeline}
+                rootExecutionId={data.root_execution_id}
+                approvalHref={approvalHref}
+              />
             </CardContent>
           </Card>
         </div>
@@ -369,7 +497,7 @@ function ExecutionView({ workspace, permissions }: AgentsContext) {
               </CardContent>
             </Card>
           )}
-          <ToolInvocations execution={data} />
+          <ToolInvocations execution={data} approvalHref={approvalHref} />
           <Card>
             <CardHeader>
               <CardTitle>Access</CardTitle>

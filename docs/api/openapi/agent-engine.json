@@ -42,6 +42,16 @@
             "title": "Max Output Tokens",
             "type": "integer"
           },
+          "mcp_tools": {
+            "description": "MCP tools as `<server key>/<tool name>`; they must be enabled in the MCP hub.",
+            "items": {
+              "pattern": "^[a-z0-9-]{1,48}/[A-Za-z0-9_.-]{1,128}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Mcp Tools",
+            "type": "array"
+          },
           "memory": {
             "$ref": "#/components/schemas/MemoryConfig"
           },
@@ -1781,6 +1791,19 @@
       },
       "ToolInvocationOut": {
         "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The approval request this call waits for or was approved by.",
+            "title": "Approval Id"
+          },
           "arguments": {
             "additionalProperties": true,
             "title": "Arguments",

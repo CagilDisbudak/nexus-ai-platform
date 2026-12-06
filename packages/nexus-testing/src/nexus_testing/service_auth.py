@@ -21,6 +21,9 @@ class Principal:
     permissions: frozenset[str]
     workspaces: dict[uuid.UUID, str]
     api_key_id: uuid.UUID | None = None
+    acting_service: str | None = None
+    delegation_reference: str | None = None
+    subject_type: str = "user"
 
 
 @dataclass
@@ -55,6 +58,9 @@ class FakeAuthorizer:
             workspace_slug="ws" if workspace_id else None,
             data_classification=classification,
             permissions=principal.permissions if scoped else frozenset(),
+            acting_service=principal.acting_service,
+            delegation_reference=principal.delegation_reference,
+            subject_type=principal.subject_type,
         )
 
 

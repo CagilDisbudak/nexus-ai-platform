@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     control_plane_url: str = "http://control-plane:8000"
     llm_gateway_url: str = "http://llm-gateway:8000"
     knowledge_url: str = "http://knowledge-engine:8000"
+    hub_url: str = "http://mcp-hub:8000"
     service_token: SecretStr | None = None
     authz_cache_ttl_seconds: float = Field(default=30.0, ge=0, le=300)
     broker_url: SecretStr | None = None
@@ -67,6 +68,11 @@ class Settings(BaseSettings):
     max_delegation_depth: int = Field(default=2, ge=0, le=5)
     # A running execution whose heartbeat is older than this is considered abandoned and resumed.
     stale_execution_seconds: int = Field(default=120, ge=30)
+    # Approvals: how often waiting executions poll for decisions, and how long a delegation should stay valid
+    # for an approval to arrive (capped by the control plane's maximum delegation lifetime).
+    approval_poll_seconds: float = Field(default=5.0, gt=0, le=300)
+    approval_wait_seconds: int = Field(default=3300, ge=0, le=86_400)
+    delegation_max_ttl_seconds: int = Field(default=3600, ge=300, le=86_400)
     model_call_timeout_seconds: float = Field(default=300.0, gt=0)
     # Bundled example skills (the image copies the repository's skills/ directory here).
     skills_catalog_dir: str = "skills"

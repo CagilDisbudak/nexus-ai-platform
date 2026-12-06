@@ -15,7 +15,10 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { TOOLS } from "@/features/agents/labels";
 import { type ConfigFormState, DEFAULT_EFFORT } from "@/features/agents/agent-config";
+import { ApprovalRequiredBadge, RiskBadge } from "@/features/integrations/parts";
 import { agentKeys, agentsApi } from "@/lib/api/agents";
+import { describeError, isApiError } from "@/lib/api/errors";
+import { integrationKeys, integrationsApi } from "@/lib/api/integrations";
 import { knowledgeApi, knowledgeKeys } from "@/lib/api/knowledge";
 import { shortId } from "@/lib/utils";
 
@@ -63,6 +66,101 @@ function FieldErrors({ messages }: { messages?: string[] }) {
   return <p className="text-xs text-destructive">{messages.join(" ")}</p>;
 }
 
+/**
+ * MCP tools from the hub's catalog (enabled tools only). Descriptions come from the MCP servers and are
+ * untrusted; the catalog may be unavailable or forbidden, in which case configured tools are kept.
+ */
+function McpToolsField({
+  workspaceId,
+  selected,
+  onChange,
+  canRead,
+  errors,
+}: {
+  workspaceId: string;
+  selected: string[];
+  onChange: (next: string[]) => void;
+  canRead: boolean;
+  errors?: string[];
+}) {
+  const catalog = useQuery({
+    queryKey: integrationKeys.catalog(workspaceId),
+    queryFn: () => integrationsApi.catalog(workspaceId),
+    enabled: canRead,
+  });
+  const available = catalog.data ?? [];
+  const unknown = selected.filter((name) => !available.some((tool) => tool.name === name));
+  let notice: string | null = null;
+  if (!canRead)
+    notice =
+      "Browsing MCP tools needs integration:read in this workspace. Configured tools are kept.";
+  else if (catalog.isPending) notice = "Loading MCP tools…";
+  else if (catalog.isError)
+    notice =
+      isApiError(catalog.error) && catalog.error.status === 403
+        ? "You can't browse MCP tools in this workspace. Configured tools are kept."
+        : `The MCP tool catalog is unavailable (${describeError(catalog.error).title}). Configured tools are kept.`;
+  else if (available.length === 0 && unknown.length === 0)
+    notice =
+      "No MCP tools are enabled in this workspace. Review and enable tools under Integrations.";
+
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-1 text-sm font-medium">MCP tools (optional)</legend>
+      <p className="text-xs text-muted-foreground">
+        Enabled tools from the workspace's MCP servers. The hub checks permissions on every call,
+        and sensitive tools wait for an approval.
+      </p>
+      {notice && (
+        <p className="text-xs text-muted-foreground" role={catalog.isError ? "alert" : undefined}>
+          {notice}
+        </p>
+      )}
+      {(available.length > 0 || unknown.length > 0) && (
+        <div className="grid gap-2">
+          {available.map((tool) => (
+            <CheckboxRow
+              key={tool.name}
+              id={`mcp-tool-${tool.name}`}
+              checked={selected.includes(tool.name)}
+              onCheckedChange={(on) => onChange(toggle(selected, tool.name, on))}
+              label={
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-xs">{tool.name}</span>
+                  <RiskBadge value={tool.risk_category} />
+                  {tool.requires_approval && <ApprovalRequiredBadge />}
+                </span>
+              }
+              description={
+                tool.description ? (
+                  <span className="line-clamp-2" title="Reported by the MCP server (untrusted)">
+                    <span className="font-medium">Server says (untrusted):</span> {tool.description}
+                  </span>
+                ) : undefined
+              }
+            />
+          ))}
+          {unknown.map((name) => (
+            <CheckboxRow
+              key={name}
+              id={`mcp-tool-${name}`}
+              checked
+              onCheckedChange={(on) => onChange(toggle(selected, name, on))}
+              label={<span className="font-mono text-xs">{name}</span>}
+              description={
+                canRead && catalog.isSuccess
+                  ? "Not enabled in the hub any more; the new version is refused until you remove it."
+                  : "Configured earlier."
+              }
+            />
+          ))}
+        </div>
+      )}
+      <FieldErrors messages={errors} />
+    </fieldset>
+  );
+}
+
 export function AgentConfigFields({
   form,
   onChange,
@@ -70,6 +168,7 @@ export function AgentConfigFields({
   workspaceId,
   selfKey,
   canReadKnowledge,
+  canReadIntegrations = false,
 }: {
   form: ConfigFormState;
   onChange: (next: ConfigFormState) => void;
@@ -78,6 +177,8 @@ export function AgentConfigFields({
   /** The agent being edited; it cannot be its own sub-agent. */
   selfKey?: string;
   canReadKnowledge: boolean;
+  /** Whether the caller holds integration:read (the MCP tool catalog). */
+  canReadIntegrations?: boolean;
 }) {
   const agents = useQuery({
     queryKey: agentKeys.agents(workspaceId),
@@ -219,6 +320,14 @@ export function AgentConfigFields({
         </div>
         <FieldErrors messages={error("tools")} />
       </fieldset>
+
+      <McpToolsField
+        workspaceId={workspaceId}
+        selected={form.mcpTools}
+        onChange={(next) => set("mcpTools", next)}
+        canRead={canReadIntegrations}
+        errors={error("mcp_tools")}
+      />
 
       {form.tools.includes("delegate_to_agent") && (
         <fieldset className="grid gap-2">

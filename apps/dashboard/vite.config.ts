@@ -8,14 +8,19 @@ import { defineConfig } from "vite";
 const apiTarget = process.env.NEXUS_API_PROXY_TARGET ?? "http://127.0.0.1:8301";
 const gatewayTarget = process.env.NEXUS_GATEWAY_PROXY_TARGET ?? "http://127.0.0.1:8302";
 const knowledgeTarget = process.env.NEXUS_KNOWLEDGE_PROXY_TARGET ?? "http://127.0.0.1:8303";
+const agentsTarget = process.env.NEXUS_AGENTS_PROXY_TARGET ?? "http://127.0.0.1:8304";
+const hubTarget = process.env.NEXUS_HUB_PROXY_TARGET ?? "http://127.0.0.1:8306";
 
 // Mirrors the edge routing (infrastructure/docker/edge/nginx.conf). The proxy keeps the browser's Host
 // header (changeOrigin: false) so the control plane's same-origin check for the refresh-token cookie
-// endpoints sees the dashboard origin. Gateway and knowledge engine keys come first: Vite matches proxy keys in order, and keys
-// starting with "^" are regular expressions. Responses are streamed, so SSE stays unbuffered.
+// endpoints sees the dashboard origin. Gateway, knowledge, agent engine, and MCP hub keys come first:
+// Vite matches proxy keys in order, and keys starting with "^" are regular expressions. Responses are
+// streamed, so SSE stays unbuffered.
 const proxy = {
   "/api/v1/llm": { target: gatewayTarget, changeOrigin: false },
   "/api/v1/knowledge": { target: knowledgeTarget, changeOrigin: false },
+  "/api/v1/agents": { target: agentsTarget, changeOrigin: false },
+  "/api/v1/integrations": { target: hubTarget, changeOrigin: false },
   "^/api/v1/organizations/[^/]+/(model-providers|models|budgets|llm-usage|model-health)(/|\\?|$)": {
     target: gatewayTarget,
     changeOrigin: false,

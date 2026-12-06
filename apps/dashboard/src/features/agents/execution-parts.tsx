@@ -9,7 +9,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { STATUS_LABELS, STATUS_VARIANTS, formatUsd } from "@/features/agents/labels";
+import { STATUS_LABELS, STATUS_VARIANTS, formatUsd, isFailureCode } from "@/features/agents/labels";
 import type { ExecutionStatus, ExecutionSummary } from "@/lib/api/agents";
 import { formatDateTime, formatRelative } from "@/lib/utils";
 
@@ -52,7 +52,7 @@ export function ExecutionsTable({
               >
                 {execution.task}
               </Link>
-              {execution.error_code && (
+              {isFailureCode(execution.status, execution.error_code) && (
                 <p className="truncate font-mono text-xs text-destructive">
                   {execution.error_code}
                 </p>

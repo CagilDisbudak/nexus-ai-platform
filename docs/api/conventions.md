@@ -202,6 +202,55 @@ Gateway-specific problem codes: `402 budget_exceeded`, `403 data_classification_
 If the provider fails after the first event, an `event: error` with a problem `code` precedes
 `nexus.usage`; fallback is only possible before the first event.
 
+## Phase 5 endpoint catalog (control plane: approvals, service accounts, invitations)
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/api/v1/organizations/{org_id}/approvals` (`status`, `workspace_id`, `execution_id`) | `approval:read` (only those workspaces) |
+| GET | `/api/v1/organizations/{org_id}/approvals/{id}` (with `decisions` and `can_decide`) | `approval:read` |
+| POST | `/api/v1/organizations/{org_id}/approvals/{id}/approve`, `/reject`, `/request-changes` (`comment`; required for reject and changes) | `approval:approve`, signed-in person, separation of duties |
+| POST | `/api/v1/organizations/{org_id}/approvals/{id}/cancel` | the requester or an approver |
+| GET, POST | `/api/v1/organizations/{org_id}/service-accounts` | `service_account:read`, `service_account:manage` |
+| GET, PATCH | `/api/v1/organizations/{org_id}/service-accounts/{id}`; POST `/disable`, `/enable` | `service_account:read`, `service_account:manage` |
+| GET, POST, DELETE | `/api/v1/organizations/{org_id}/service-accounts/{id}/role-assignments[/{assignment_id}]` | `service_account:read`, `service_account:manage` (no escalation) |
+| GET, POST, DELETE | `/api/v1/organizations/{org_id}/service-accounts/{id}/api-keys[/{key_id}]` (secret shown once) | `service_account:read`, `service_account:manage` |
+| GET, POST | `/api/v1/organizations/{org_id}/invitations`; POST `/invitations/{id}/revoke` | `member:manage` |
+| GET | `/api/v1/invitations/{token}` (organization name, masked email, expiry, status) | public |
+| POST | `/api/v1/invitations/{token}/accept` | signed-in person with the invited email |
+
+- **Approval problems:** `403 human_decision_required` (API keys and service accounts), `403 separation_of_duties`,
+  `409 invalid_transition` with `approval_status` (already decided or expired). Delegation tokens are refused (`401`) on
+  public endpoints.
+- **Registration:** `POST /api/v1/auth/register` accepts `invitation_token` (required in `invite_only` mode).
+- **Internal (services only):** `POST /internal/v1/approvals`, `GET /internal/v1/approvals/{id}`,
+  `POST /internal/v1/approvals/{id}/consume`, `POST /internal/v1/approvals/{id}/cancel` (ADR-0028).
+
+## Phase 5 endpoint catalog (MCP hub)
+
+The edge routes `/api/v1/integrations/` to the MCP hub. Resources belong to one workspace.
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/api/v1/integrations/stdio-servers?workspace_id=…` (operator allowlist) | `integration:read` |
+| GET, POST | `/api/v1/integrations/servers?workspace_id=…` (POST discovers the tools) | `integration:read`, `integration:manage` |
+| GET, PATCH, DELETE | `/api/v1/integrations/servers/{server_id}` (PATCH `credential: null` clears it) | `integration:read`, `integration:manage` |
+| POST | `/api/v1/integrations/servers/{server_id}/discover` | `integration:manage` |
+| POST | `/api/v1/integrations/servers/{server_id}/check` | `integration:read` |
+| GET | `/api/v1/integrations/tools?workspace_id=…&server_id=…` | `integration:read` |
+| GET | `/api/v1/integrations/tools/catalog?workspace_id=…` (enabled tools, as agents see them) | `integration:read` |
+| GET, PATCH | `/api/v1/integrations/tools/{tool_id}` (review: `enabled`, `risk_category`, `approval_required`, limits) | `integration:read`, `integration:manage` |
+| POST | `/api/v1/integrations/tools/invoke` | `tool:execute_read` (read-only) or `tool:execute_write` |
+| GET | `/api/v1/integrations/invocations?workspace_id=…&execution_id=…` | `integration:read` |
+
+- **Invoke:** body `{workspace_id, tool: "<server key>/<tool name>", arguments, approval_id?, context: {execution_id,
+  call_key, agent_key, evidence}}`. Problems: `404 tool_not_found`, `409 tool_disabled`, `400 invalid_arguments`,
+  `403 permission_denied`, `409 approval_required` (with `approval: {id, status, action_hash, expires_at}`), the
+  approval problems of ADR-0028 (`approval_pending`, `approval_rejected`, `approval_changes_requested`,
+  `approval_expired`, `approval_cancelled`, `approval_already_used`, `approval_mismatch`, with `decision_comment`),
+  `504 tool_timeout`, `502 server_unavailable`. The response's `content` is untrusted text from the tool.
+- **Servers:** `400 server_url_not_allowed` (SSRF rules), `400 stdio_server_unavailable`, `409 server_key_taken`.
+  Credentials are write-only: responses carry `has_credential`, `credential_header`, and `credential_hint`.
+
 ## Phase 4 endpoint catalog (agent engine)
 
 The edge routes `/api/v1/agents` (and everything below it) to the agent engine, without response buffering.

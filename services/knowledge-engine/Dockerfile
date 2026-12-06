@@ -20,6 +20,8 @@ COPY apps/control-plane/pyproject.toml apps/control-plane/pyproject.toml
 COPY services/llm-gateway/pyproject.toml services/llm-gateway/pyproject.toml
 COPY services/knowledge-engine/pyproject.toml services/knowledge-engine/pyproject.toml
 COPY services/agent-engine/pyproject.toml services/agent-engine/pyproject.toml
+COPY services/mcp-demo-server/pyproject.toml services/mcp-demo-server/pyproject.toml
+COPY services/mcp-hub/pyproject.toml services/mcp-hub/pyproject.toml
 COPY packages/nexus-common/pyproject.toml packages/nexus-common/pyproject.toml
 COPY packages/nexus-service/pyproject.toml packages/nexus-service/pyproject.toml
 COPY packages/nexus-testing/pyproject.toml packages/nexus-testing/pyproject.toml

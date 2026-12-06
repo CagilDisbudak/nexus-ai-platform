@@ -1,0 +1,24 @@
+[project]
+name = "nexus-mcp-demo"
+version = "0.1.0"
+description = "NexusAI demonstration MCP server: a credential-free service desk with tools in every risk category."
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+dependencies = [
+  "mcp==2.3.0",
+  "uvicorn==0.55.0",
+]
+
+[project.scripts]
+nexus-mcp-demo = "nexus_mcp_demo.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "nexus_mcp_demo"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"

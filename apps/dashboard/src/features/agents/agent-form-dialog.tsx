@@ -51,12 +51,14 @@ export function AgentFormDialog({
   onOpenChange,
   workspaceId,
   canReadKnowledge,
+  canReadIntegrations = false,
   onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
   canReadKnowledge: boolean;
+  canReadIntegrations?: boolean;
   onCreated?: (agent: Agent) => void;
 }) {
   const queryClient = useQueryClient();
@@ -169,6 +171,7 @@ export function AgentFormDialog({
             workspaceId={workspaceId}
             selfKey={key}
             canReadKnowledge={canReadKnowledge}
+            canReadIntegrations={canReadIntegrations}
           />
           <GeneralErrors errors={errors} />
           <DialogFooter>
@@ -191,11 +194,13 @@ export function AgentVersionDialog({
   onOpenChange,
   agent,
   canReadKnowledge,
+  canReadIntegrations = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   agent: Agent;
   canReadKnowledge: boolean;
+  canReadIntegrations?: boolean;
 }) {
   const queryClient = useQueryClient();
   const current = agent.current_version?.config ?? null;
@@ -256,6 +261,7 @@ export function AgentVersionDialog({
             workspaceId={agent.workspace_id}
             selfKey={agent.key}
             canReadKnowledge={canReadKnowledge}
+            canReadIntegrations={canReadIntegrations}
           />
           <FormField label="Change notes (optional)" errors={errors.notes}>
             {(props) => (
