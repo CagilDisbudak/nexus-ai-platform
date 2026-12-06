@@ -18,13 +18,42 @@ test.skip(
   "Set NEXUS_CAPTURE_SCREENSHOTS=1 to capture screenshots.",
 );
 test.use({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
-// A real local model can take a while to answer on a developer machine.
-test.setTimeout(6 * 60_000);
+// A real local model and the first knowledge ingestion can take a while on a developer machine.
+test.setTimeout(10 * 60_000);
 
 const OUTPUT_DIR = fileURLToPath(new URL("../../../docs/assets/screenshots/", import.meta.url));
 const PASSWORD = "Correct-Horse-Battery-Staple-2026";
 const LM_STUDIO_URL = process.env.NEXUS_SCREENSHOT_LM_STUDIO_URL ?? "";
 const LM_STUDIO_MODEL = process.env.NEXUS_SCREENSHOT_LM_STUDIO_MODEL ?? "";
+
+/** Synthetic policies for the knowledge screenshots: [filename, title, Markdown]. */
+const KNOWLEDGE_DOCUMENTS: [string, string, string][] = [
+  [
+    "refund-policy.md",
+    "Customer refund policy",
+    `# Customer refund policy
+
+Refunds are issued within 14 days after the returned item arrives at our warehouse.
+Store credit is available immediately for returns without a receipt.
+
+## Card limits
+
+Business accounts have a daily card limit of 5,000 EUR. Personal accounts have a daily card limit of 1,500 EUR.
+`,
+  ],
+  [
+    "travel-policy.md",
+    "Travel and expenses",
+    `# Travel and expenses
+
+Economy class is booked for flights under six hours; business class needs a director's approval.
+
+## Hotels
+
+Hotel stays are reimbursed up to 180 EUR per night, or 220 EUR in Paris and London.
+`,
+  ],
+];
 
 interface TokenBody {
   access_token: string;
@@ -163,6 +192,7 @@ test("capture README screenshots", async ({ page, baseURL }) => {
       input_cost_per_million: "0.20",
       output_cost_per_million: "0.60",
       priority: 100,
+      default_reasoning_effort: "none",
     });
   }
   await post(page.request, token, `${orgApi}/budgets`, {
@@ -199,6 +229,65 @@ test("capture README screenshots", async ({ page, baseURL }) => {
   await page.goto(`/o/${org.slug}/llm-usage`);
   await expect(page.getByRole("heading", { level: 1, name: "LLM usage" })).toBeVisible();
   await capture(page, "11-llm-usage");
+
+  // Phase 3: a knowledge base with ready documents and an answer with citations.
+  const headers = { Authorization: `Bearer ${token}` };
+  const workspaceList = (await (await page.request.get(workspaces, { headers })).json()) as {
+    id: string;
+    is_default: boolean;
+  }[];
+  const defaultWorkspace = workspaceList.find((item) => item.is_default);
+  expect(defaultWorkspace).toBeDefined();
+  const knowledgeBase = await post<{ id: string }>(page.request, token, "/api/v1/knowledge/bases", {
+    workspace_id: defaultWorkspace?.id,
+    name: "Customer policies",
+    description: "Refunds, card limits, and travel rules for support agents.",
+    chunking_strategy: "markdown",
+  });
+  for (const [filename, title, content] of KNOWLEDGE_DOCUMENTS) {
+    const uploaded = await page.request.post(
+      `/api/v1/knowledge/bases/${knowledgeBase.id}/documents`,
+      {
+        headers,
+        multipart: {
+          file: { name: filename, mimeType: "text/markdown", buffer: Buffer.from(content) },
+          title,
+        },
+      },
+    );
+    expect(uploaded.status(), await uploaded.text()).toBe(201);
+  }
+  await expect
+    .poll(
+      async () =>
+        (
+          (await (
+            await page.request.get(`/api/v1/knowledge/bases/${knowledgeBase.id}`, { headers })
+          ).json()) as { ready_document_count: number }
+        ).ready_document_count,
+      { timeout: 180_000 },
+    )
+    .toBe(KNOWLEDGE_DOCUMENTS.length);
+  await page.goto(`/o/${org.slug}/w/default/knowledge/${knowledgeBase.id}`);
+  await expect(page.getByRole("heading", { level: 1, name: "Customer policies" })).toBeVisible();
+  await expect(page.getByText("Ready").first()).toBeVisible();
+  await capture(page, "12-knowledge-base");
+
+  await page.goto(`/o/${org.slug}/w/default/knowledge?tab=ask`);
+  if (LM_STUDIO_URL && LM_STUDIO_MODEL) {
+    await page.getByRole("combobox", { name: "Model" }).click();
+    await page.getByRole("option", { name: /^qwen-local/ }).click();
+  } else {
+    await page.getByRole("button", { name: "Extractive" }).click();
+  }
+  await page
+    .getByLabel("Question")
+    .fill("How long does a refund take, and what is the daily limit on a business card?");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(page.getByRole("article", { name: "Knowledge answer" })).toBeVisible({
+    timeout: 5 * 60_000,
+  });
+  await capture(page, "13-knowledge-answer");
 
   // Captured last so the overview shows the gateway's models, requests, and cost.
   await page.goto(`/o/${org.slug}/w/default/overview`);
