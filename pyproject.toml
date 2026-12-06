@@ -6,6 +6,7 @@ members = [
   "apps/control-plane",
   "services/llm-gateway",
   "services/knowledge-engine",
+  "services/agent-engine",
   "packages/nexus-common",
   "packages/nexus-service",
   "packages/nexus-testing",
@@ -25,6 +26,7 @@ dev = [
   "ruff==0.17.6",
   "django-stubs[compatible-mypy]==5.2.9",
   "djangorestframework-stubs[compatible-mypy]==3.16.9",
+  "types-jsonschema==4.26.0.20261006",
   "pytest==9.2.0",
   "pytest-django==4.14.0",
   "pytest-cov==7.1.0",
@@ -61,7 +63,7 @@ ignore = [
 "services/*/src/*/api/*.py" = ["ARG001"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["nexus_control", "nexus_gateway", "nexus_knowledge", "nexus_common", "nexus_service", "nexus_testing"]
+known-first-party = ["nexus_control", "nexus_gateway", "nexus_knowledge", "nexus_agents", "nexus_common", "nexus_service", "nexus_testing"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
@@ -78,6 +80,7 @@ mypy_path = [
   "apps/control-plane/src",
   "services/llm-gateway/src",
   "services/knowledge-engine/src",
+  "services/agent-engine/src",
   "packages/nexus-common/src",
   "packages/nexus-service/src",
   "packages/nexus-testing/src",
@@ -100,7 +103,7 @@ ignore_missing_imports = true
 
 # Celery and kombu ship without type information; keep their untyped surface in these two modules.
 [[tool.mypy.overrides]]
-module = ["nexus_knowledge.jobs", "nexus_knowledge.worker"]
+module = ["nexus_knowledge.jobs", "nexus_knowledge.worker", "nexus_agents.jobs", "nexus_agents.worker"]
 disallow_untyped_calls = false
 disallow_untyped_decorators = false
 

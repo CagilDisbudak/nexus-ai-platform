@@ -1,0 +1,189 @@
+"""HTTP clients for the control plane (delegations), the LLM gateway, and the knowledge engine.
+
+Calls made by background workers carry the execution's delegation token, so the gateway and the knowledge
+engine apply the requesting principal's own permissions, budgets, and data classification (ADR-0022).
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+import httpx
+
+from nexus_service.context import get_request_context
+from nexus_service.errors import ProblemError
+
+
+class UpstreamError(Exception):
+    """A dependency answered with a problem; `code` and `status` come from its problem details."""
+
+    def __init__(self, status: int, code: str, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.code = code
+        self.detail = detail
+
+    @property
+    def retryable(self) -> bool:
+        return self.status in {429, 502, 503, 504} or self.code in {"connection_error", "timeout"}
+
+
+def _problem(response: httpx.Response, default: str) -> UpstreamError:
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    return UpstreamError(
+        response.status_code,
+        str(body.get("code", default)),
+        str(body.get("detail", response.text[:300])),
+    )
+
+
+def _headers(token: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {token}",
+        "X-Request-ID": get_request_context().correlation_id,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class Delegation:
+    token: str
+    delegation_id: str
+    expires_at: datetime
+    scopes: list[str]
+
+
+class ControlPlaneClient:
+    def __init__(self, client: httpx.AsyncClient, *, base_url: str, service_token: str) -> None:
+        self._client = client
+        self._url = base_url.rstrip("/")
+        self._service_token = service_token
+
+    async def delegate(
+        self,
+        credential: str,
+        *,
+        workspace_id: uuid.UUID,
+        scopes: list[str],
+        ttl_seconds: int,
+        reference: str,
+    ) -> Delegation:
+        try:
+            response = await self._client.post(
+                f"{self._url}/internal/v1/delegations",
+                json={
+                    "token": credential,
+                    "workspace_id": str(workspace_id),
+                    "scopes": scopes,
+                    "ttl_seconds": ttl_seconds,
+                    "reference": reference,
+                },
+                headers=_headers(self._service_token),
+                timeout=10.0,
+            )
+        except httpx.HTTPError as exc:
+            raise ProblemError(
+                503, "authorization_unavailable", "The authorization service is unavailable."
+            ) from exc
+        if response.status_code != 201:
+            problem = _problem(response, "delegation_refused")
+            status = problem.status if problem.status in {401, 403, 404} else 503
+            raise ProblemError(status, problem.code, problem.detail)
+        body = response.json()
+        return Delegation(
+            token=body["token"],
+            delegation_id=body["delegation_id"],
+            expires_at=datetime.fromisoformat(body["expires_at"]),
+            scopes=list(body["scopes"]),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ModelReply:
+    content: str
+    tool_calls: list[dict[str, Any]]
+    finish_reason: str
+    model_alias: str
+    simulated: bool
+    prompt_tokens: int
+    completion_tokens: int
+    cost_usd: str
+    cost_basis: str
+    warnings: list[str]
+
+
+class GatewayClient:
+    def __init__(self, client: httpx.AsyncClient, base_url: str) -> None:
+        self._client = client
+        self._url = base_url.rstrip("/") + "/api/v1/llm/chat/completions"
+
+    async def complete(self, token: str, body: dict[str, Any], *, timeout: float) -> ModelReply:
+        try:
+            response = await self._client.post(
+                self._url, json=body, headers=_headers(token), timeout=timeout
+            )
+        except httpx.TimeoutException as exc:
+            raise UpstreamError(504, "timeout", "The model call timed out.") from exc
+        except httpx.HTTPError as exc:
+            raise UpstreamError(503, "connection_error", "The LLM gateway is unavailable.") from exc
+        if response.status_code != 200:
+            raise _problem(response, "llm_gateway_error")
+        data = response.json()
+        choice = (data.get("choices") or [{}])[0]
+        message = choice.get("message") or {}
+        nexus = data.get("nexus") or {}
+        usage = data.get("usage") or {}
+        cost = nexus.get("cost") or {}
+        return ModelReply(
+            content=message.get("content") or "",
+            tool_calls=list(message.get("tool_calls") or []),
+            finish_reason=str(choice.get("finish_reason") or ""),
+            model_alias=str(nexus.get("model_alias") or data.get("model") or ""),
+            simulated=bool(nexus.get("simulated", False)),
+            prompt_tokens=int(usage.get("prompt_tokens", 0)),
+            completion_tokens=int(usage.get("completion_tokens", 0)),
+            cost_usd=str(cost.get("amount_usd", "0")),
+            cost_basis=str(cost.get("basis", "none")),
+            warnings=[str(w) for w in nexus.get("warnings") or []],
+        )
+
+
+class KnowledgeClient:
+    def __init__(self, client: httpx.AsyncClient, base_url: str) -> None:
+        self._client = client
+        self._url = base_url.rstrip("/") + "/api/v1/knowledge/query"
+
+    async def search(
+        self,
+        token: str,
+        *,
+        workspace_id: uuid.UUID,
+        query: str,
+        top_k: int,
+        knowledge_base_ids: list[uuid.UUID],
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "workspace_id": str(workspace_id),
+            "question": query,
+            "mode": "extractive",
+            "top_k": top_k,
+        }
+        if knowledge_base_ids:
+            body["knowledge_base_ids"] = [str(kb) for kb in knowledge_base_ids]
+        try:
+            response = await self._client.post(
+                self._url, json=body, headers=_headers(token), timeout=60.0
+            )
+        except httpx.HTTPError as exc:
+            raise UpstreamError(
+                503, "connection_error", "The knowledge engine is unavailable."
+            ) from exc
+        if response.status_code != 200:
+            raise _problem(response, "knowledge_error")
+        result: dict[str, Any] = response.json()
+        return result

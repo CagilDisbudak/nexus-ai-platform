@@ -376,14 +376,150 @@ erDiagram
 - **Deletion:** documents and knowledge bases are soft-deleted (`deleted_at`) and disappear from listings and
   retrieval at once; a purge job then deletes vectors, stored files, and rows (versions and chunks cascade).
 
+## Phase 4 schema (`nexus_agents`, implemented)
+
+The agent engine owns agent definitions as well as their executions (ADR-0022). Every table carries
+`organization_id` and `workspace_id`. Agent and skill versions are immutable; an execution pins the agent
+version and a snapshot of its skill versions. LangGraph's own tables (`checkpoints`, `checkpoint_blobs`,
+`checkpoint_writes`, `checkpoint_migrations`) live in the same database and are keyed by `thread_id` =
+execution ID; they are created by `nexus-agents migrate` and excluded from Alembic autogeneration.
+
+```mermaid
+erDiagram
+    agents ||--o{ agent_versions : versions
+    agents |o--o| agent_versions : "current_version_id"
+    skills ||--o{ skill_versions : versions
+    agent_versions }o--o{ skill_versions : "config.skills (IDs)"
+    agent_versions ||--o{ executions : "pinned by"
+    executions ||--o{ executions : "parent / root"
+    executions ||--o{ execution_events : timeline
+    executions ||--o{ tool_invocations : performs
+    executions ||--o{ artifacts : produces
+    executions ||--o{ idempotency_records : "deduplicates"
+    executions |o--o{ memory_records : "proposed by"
+    agents {
+        uuid id PK
+        string key "unique per workspace among active"
+        string name
+        uuid current_version_id FK
+        int latest_version_number
+        timestamptz archived_at
+    }
+    agent_versions {
+        uuid id PK
+        uuid agent_id FK
+        int version "unique per agent"
+        jsonb config "validated AgentConfig"
+        string notes
+    }
+    skills {
+        uuid id PK
+        string name "unique per workspace"
+        uuid latest_version_id FK
+    }
+    skill_versions {
+        uuid id PK
+        uuid skill_id FK
+        string version "semver, unique per skill"
+        text skill_md "as submitted"
+        jsonb allowed_tools "requested, never granted"
+        string security_classification
+        jsonb files "stored, never executed"
+        jsonb warnings
+        string content_hash
+    }
+    executions {
+        uuid id PK "also the LangGraph thread ID"
+        uuid agent_version_id FK
+        uuid parent_execution_id FK
+        uuid root_execution_id FK
+        int depth
+        string status "AGT-003 states"
+        text task
+        text output
+        string error_code
+        int iterations
+        int attempts
+        timestamptz deadline_at
+        bigint token_budget
+        numeric cost_budget_usd
+        bigint tokens_used
+        numeric cost_usd
+        uuid requested_by
+        text delegation_ciphertext "AES-256-GCM"
+        jsonb granted_permissions
+        timestamptz heartbeat_at
+        jsonb skills "snapshot"
+    }
+    execution_events {
+        bigint id PK
+        uuid root_execution_id
+        uuid execution_id FK
+        string type
+        jsonb payload
+        bigint tx_id "inserting transaction"
+    }
+    tool_invocations {
+        uuid id PK "key for side effects"
+        uuid execution_id FK
+        string call_key "unique per execution"
+        string tool
+        jsonb arguments
+        bool side_effect
+        string status "running | completed | failed | denied"
+        jsonb result
+    }
+    artifacts {
+        uuid id PK "= tool invocation ID"
+        uuid execution_id FK
+        string kind
+        string title
+        text content
+    }
+    idempotency_records {
+        uuid id PK
+        string principal
+        string key "unique per org + principal"
+        string fingerprint "SHA-256 of the payload"
+        uuid execution_id FK
+    }
+    memory_records {
+        uuid id PK
+        string scope "workspace | user"
+        uuid user_id
+        string kind "preference | insight | summary | knowledge"
+        text content
+        string content_hash "unique per workspace, scope, user"
+        string status "pending | approved | rejected"
+        string source "agent | user"
+        uuid source_execution_id
+        timestamptz expires_at
+        tsvector search "generated, GIN index"
+    }
+```
+
+- **Constraints:** execution `status` and memory `status`, `scope`, and `kind` are checked; `(agent_id,
+  version)`, `(skill_id, version)`, `(execution_id, call_key)`, and `(organization_id, principal, key)` are
+  unique; active agent keys are unique per workspace (partial unique index on `archived_at IS NULL`); memory
+  content is unique per workspace, scope, and user (`NULLS NOT DISTINCT`).
+- **Indexes:** `(root_execution_id, id)` and `(root_execution_id, tx_id, id)` on events (history and the live
+  stream), `(status, heartbeat_at)` for the sweeper, `(organization_id, workspace_id, created_at)` for
+  execution listings, `(organization_id, workspace_id, status)` for memory, the GIN index on
+  `memory_records.search`, and the pending-outbox partial index.
+- **Status transitions:** see ADR-0023 and `nexus_agents/lifecycle.py`; every transition writes an event,
+  terminal ones also an audit event.
+- **Deletion and retention:** agents are archived (their executions stay inspectable); memory is deleted on
+  request and purged after `expires_at`; executions, events, and checkpoints are kept until retention
+  policies arrive (Phase 11).
+
 ## Planned entities by owner
 
 | Owner (database) | Entities | Phase |
 |---|---|---|
-| Control plane (`nexus_control`) | ServiceAccount, Invitation, IntegrationCredential metadata, FeatureFlag, Agent, AgentVersion, Skill, SkillVersion, Workflow, WorkflowVersion (`version` for optimistic locking), ApprovalRequest, ApprovalDecision, Repository | P4–P8 |
+| Control plane (`nexus_control`) | ServiceAccount, Invitation, IntegrationCredential metadata, FeatureFlag, Workflow, WorkflowVersion (`version` for optimistic locking), ApprovalRequest, ApprovalDecision, Repository | P5–P8 |
 | LLM gateway (`nexus_gateway`) | Implemented in P2 (see above); planned: response cache entries, stored routing policies | P2+ |
 | Knowledge engine (`nexus_knowledge`) | Implemented in P3 (see above); planned: RepositoryIndex, EvaluationDataset, EvaluationCase, EvaluationRun, EvaluationResult | P6/P7 |
-| Agent engine (`nexus_agents`) | WorkflowExecution, AgentExecution, ExecutionCheckpoint (LangGraph), ExecutionEvent, ToolInvocation, MemoryRecord, Artifact metadata, IdempotencyRecord | P4 |
+| Agent engine (`nexus_agents`) | Implemented in P4 (see above; agents and skills moved here, ADR-0022); planned: WorkflowExecution, approval wait states, artifact files in object storage | P5–P8 |
 | Integration hub (`nexus_integrations`) | MCPServer, MCPTool, ToolPolicy, IntegrationCredential (encrypted), WebhookSubscription | P5 |
 | Every owner | OutboxEvent, ProcessedEvent, IdempotencyRecord (where it accepts idempotent commands) | P4/P8 |
 | Workflow bridge (`flowable`) | Flowable engine tables (managed by Flowable) | P8 |
