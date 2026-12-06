@@ -42,7 +42,7 @@ ps: ## Show service status
 	$(COMPOSE) ps
 
 restart: ## Rebuild and restart application services
-	$(COMPOSE) up -d --build --wait control-plane llm-gateway knowledge-engine knowledge-worker agent-engine agent-worker mcp-hub mcp-demo-server dashboard edge
+	$(COMPOSE) up -d --build --wait control-plane llm-gateway knowledge-engine knowledge-worker agent-engine agent-worker mcp-hub mcp-demo-server sandbox-runner dashboard edge
 
 ## --- Quality ----------------------------------------------------------------------------------
 .PHONY: lint lint-backend lint-frontend format typecheck typecheck-backend typecheck-frontend
@@ -64,7 +64,7 @@ format: ## Apply formatters (Ruff, Prettier)
 typecheck: typecheck-backend typecheck-frontend ## Run all type checkers
 
 typecheck-backend: ## Mypy (strict) for Python code
-	NEXUS_ENVIRONMENT=test NEXUS_GATEWAY_ENVIRONMENT=test NEXUS_KNOWLEDGE_ENVIRONMENT=test NEXUS_AGENTS_ENVIRONMENT=test NEXUS_HUB_ENVIRONMENT=test uv run mypy apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src services/mcp-hub/src services/mcp-demo-server/src packages/nexus-common/src packages/nexus-service/src packages/nexus-testing/src
+	NEXUS_ENVIRONMENT=test NEXUS_GATEWAY_ENVIRONMENT=test NEXUS_KNOWLEDGE_ENVIRONMENT=test NEXUS_AGENTS_ENVIRONMENT=test NEXUS_HUB_ENVIRONMENT=test NEXUS_SANDBOX_ENVIRONMENT=test uv run mypy apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src services/mcp-hub/src services/mcp-demo-server/src services/sandbox-runner/src packages/nexus-common/src packages/nexus-service/src packages/nexus-testing/src
 
 typecheck-frontend: ## TypeScript compiler check
 	$(PNPM) typecheck
@@ -80,6 +80,7 @@ test-backend: ## Backend tests on real PostgreSQL (Testcontainers unless databas
 	cd services/agent-engine && uv run pytest --cov=nexus_agents --cov-report=term-missing:skip-covered
 	cd services/mcp-hub && uv run pytest --cov=nexus_hub --cov-report=term-missing:skip-covered
 	cd services/mcp-demo-server && uv run pytest --cov=nexus_mcp_demo --cov-report=term-missing:skip-covered
+	cd services/sandbox-runner && uv run pytest --cov=nexus_sandbox --cov-report=term-missing:skip-covered
 
 test-frontend: ## Dashboard unit and component tests (Vitest)
 	$(PNPM) test
@@ -100,6 +101,7 @@ openapi: ## Export the OpenAPI schemas of every API service to docs/api/openapi
 	NEXUS_KNOWLEDGE_ENVIRONMENT=test uv run nexus-knowledge openapi --output docs/api/openapi/knowledge-engine.json
 	NEXUS_AGENTS_ENVIRONMENT=test uv run nexus-agents openapi --output docs/api/openapi/agent-engine.json
 	NEXUS_HUB_ENVIRONMENT=test uv run nexus-mcp-hub openapi --output docs/api/openapi/mcp-hub.json
+	NEXUS_SANDBOX_ENVIRONMENT=test uv run nexus-sandbox openapi --output docs/api/openapi/sandbox-runner.json
 
 openapi-check: ## Fail if the committed OpenAPI schema is out of date
 	cd $(CONTROL_PLANE) && NEXUS_ENVIRONMENT=test uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/nexus-openapi-check.yaml
@@ -112,9 +114,11 @@ openapi-check: ## Fail if the committed OpenAPI schema is out of date
 	diff -u docs/api/openapi/agent-engine.json /tmp/nexus-agents-openapi-check.json
 	NEXUS_HUB_ENVIRONMENT=test uv run nexus-mcp-hub openapi --output /tmp/nexus-hub-openapi-check.json
 	diff -u docs/api/openapi/mcp-hub.json /tmp/nexus-hub-openapi-check.json
+	NEXUS_SANDBOX_ENVIRONMENT=test uv run nexus-sandbox openapi --output /tmp/nexus-sandbox-openapi-check.json
+	diff -u docs/api/openapi/sandbox-runner.json /tmp/nexus-sandbox-openapi-check.json
 
 security: ## Bandit (Python) and Trivy filesystem scan (via Docker)
-	uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src services/mcp-hub/src services/mcp-demo-server/src packages -q
+	uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src services/mcp-hub/src services/mcp-demo-server/src services/sandbox-runner/src packages -q
 	docker run --rm -v "$(CURDIR):/src:ro" aquasec/trivy:0.77.0 fs --scanners vuln,secret,misconfig --exit-code 1 --severity HIGH,CRITICAL --skip-dirs node_modules --skip-dirs .venv /src
 
 ## --- Host-side development --------------------------------------------------------------------
@@ -135,7 +139,7 @@ KNOWLEDGE_ENV = NEXUS_KNOWLEDGE_DATABASE_URL="postgresql://nexus_knowledge:$(NEX
 	NEXUS_KNOWLEDGE_QDRANT_URL="http://127.0.0.1:$(NEXUS_QDRANT_PORT)" NEXUS_KNOWLEDGE_QDRANT_API_KEY="$(NEXUS_QDRANT_API_KEY)" \
 	NEXUS_KNOWLEDGE_S3_ENDPOINT_URL="http://127.0.0.1:$(NEXUS_S3_PORT)" \
 	NEXUS_KNOWLEDGE_S3_ACCESS_KEY="$(NEXUS_S3_ACCESS_KEY)" NEXUS_KNOWLEDGE_S3_SECRET_KEY="$(NEXUS_S3_SECRET_KEY)" \
-	NEXUS_KNOWLEDGE_LOG_FORMAT=console
+	NEXUS_KNOWLEDGE_CODE_EXAMPLES_DIR="$(CURDIR)/examples" NEXUS_KNOWLEDGE_LOG_FORMAT=console
 
 dev-gateway: ## Run the LLM gateway on the host (port 8302) against the Compose PostgreSQL
 	$(COMPOSE) up -d --wait postgres db-provision control-plane

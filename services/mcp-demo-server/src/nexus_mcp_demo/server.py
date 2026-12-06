@@ -123,6 +123,44 @@ def build_server(store: Store) -> MCPServer[Any]:
         _lookup(lambda: store.delete(partition_of(ctx), ticket_id))
         return {"ticket_id": ticket_id, "deleted": True}
 
+    # --- demo code hosting (a stand-in for GitHub; PRs are stored, nothing leaves the server) ------------------
+
+    @server.tool(annotations=EXTERNAL_WRITE)
+    def create_pull_request(
+        ctx: Context[Any, Any],
+        repository: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")],
+        branch: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")],
+        title: Annotated[str, Field(min_length=1, max_length=200)],
+        patch: Annotated[
+            str, Field(min_length=1, max_length=500_000, description="Unified diff (git format).")
+        ],
+        body: Annotated[str, Field(max_length=20_000)] = "",
+        base: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")] = "main",
+    ) -> dict[str, Any]:
+        """Open a pull request on the demo code host (one per branch; repeating returns the existing one)."""
+        if "\n+++ b/" not in "\n" + patch:
+            raise ValueError("The patch must be a unified diff with at least one changed file.")
+        pull, created = store.create_pull_request(
+            partition_of(ctx), repository, base, branch, title, body, patch
+        )
+        pull.pop("patch", None)
+        return {"created": created, "pull_request": pull}
+
+    @server.tool(annotations=READ_ONLY)
+    def list_pull_requests(
+        ctx: Context[Any, Any],
+        repository: Annotated[str | None, Field(max_length=64)] = None,
+    ) -> dict[str, Any]:
+        """List pull requests on the demo code host."""
+        return {"pull_requests": store.pull_requests(partition_of(ctx), repository)}
+
+    @server.tool(annotations=READ_ONLY)
+    def get_pull_request(
+        ctx: Context[Any, Any], number: Annotated[int, Field(ge=1)]
+    ) -> dict[str, Any]:
+        """Read one pull request including its patch."""
+        return {"pull_request": _lookup(lambda: store.pull_request(partition_of(ctx), number))}
+
     @server.resource(
         "servicedesk://runbook", name="runbook", description="How the service desk works."
     )

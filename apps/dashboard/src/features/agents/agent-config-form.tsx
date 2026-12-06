@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { TOOLS } from "@/features/agents/labels";
+import { TOOL_GROUP_LABELS, TOOLS, type ToolGroup } from "@/features/agents/labels";
 import { type ConfigFormState, DEFAULT_EFFORT } from "@/features/agents/agent-config";
 import { ApprovalRequiredBadge, RiskBadge } from "@/features/integrations/parts";
 import { agentKeys, agentsApi } from "@/lib/api/agents";
@@ -21,6 +21,8 @@ import { describeError, isApiError } from "@/lib/api/errors";
 import { integrationKeys, integrationsApi } from "@/lib/api/integrations";
 import { knowledgeApi, knowledgeKeys } from "@/lib/api/knowledge";
 import { shortId } from "@/lib/utils";
+
+const TOOL_GROUPS: ToolGroup[] = ["general", "code", "sandbox"];
 
 function toggle<T>(values: T[], value: T, on: boolean): T[] {
   return on
@@ -306,18 +308,27 @@ export function AgentConfigFields({
           The agent may use only these. Every call is re-authorized with the requester's
           permissions.
         </p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {TOOLS.map((tool) => (
-            <CheckboxRow
-              key={tool.value}
-              id={`tool-${tool.value}`}
-              checked={form.tools.includes(tool.value)}
-              onCheckedChange={(on) => set("tools", toggle(form.tools, tool.value, on))}
-              label={tool.label}
-              description={tool.description}
-            />
-          ))}
-        </div>
+        {TOOL_GROUPS.map((group) => (
+          <div key={group} className="grid gap-2">
+            {group !== "general" && (
+              <p className="pt-1 text-xs font-medium text-muted-foreground">
+                {TOOL_GROUP_LABELS[group]}
+              </p>
+            )}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {TOOLS.filter((tool) => tool.group === group).map((tool) => (
+                <CheckboxRow
+                  key={tool.value}
+                  id={`tool-${tool.value}`}
+                  checked={form.tools.includes(tool.value)}
+                  onCheckedChange={(on) => set("tools", toggle(form.tools, tool.value, on))}
+                  label={tool.label}
+                  description={tool.description}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
         <FieldErrors messages={error("tools")} />
       </fieldset>
 

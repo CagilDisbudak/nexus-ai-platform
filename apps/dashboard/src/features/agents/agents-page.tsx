@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BotIcon, PackagePlusIcon, PlayIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  BotIcon,
+  GitPullRequestIcon,
+  PackagePlusIcon,
+  PlayIcon,
+  PlusIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 
@@ -14,7 +21,7 @@ import { type AgentsContext, AgentsWorkspaceGate } from "@/features/agents/agent
 import { TOOL_LABELS } from "@/features/agents/labels";
 import { RunAgentDialog } from "@/features/agents/run-agent-dialog";
 import { useOrg } from "@/features/organizations/org-context";
-import { type Agent, agentKeys, agentsApi } from "@/lib/api/agents";
+import { type Agent, type AgentSet, agentKeys, agentsApi } from "@/lib/api/agents";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { formatRelative } from "@/lib/utils";
 
@@ -108,20 +115,29 @@ function AgentsList({ workspace, permissions }: AgentsContext) {
     queryFn: () => agentsApi.agents(workspace.id),
   });
   const install = useMutation({
-    mutationFn: () => agentsApi.installDefaults(workspace.id),
-    onSuccess: async (installed) => {
+    mutationFn: (set: AgentSet) => agentsApi.installDefaults(workspace.id, set),
+    onSuccess: async (installed, set) => {
       await queryClient.invalidateQueries({ queryKey: agentKeys.agents(workspace.id) });
+      const what = set === "sdlc" ? "SDLC agents" : "Default agents";
       if (installed.length === 0)
-        toastSuccess("Default agents are already installed", "Nothing was changed.");
-      else
-        toastSuccess("Default agents installed", installed.map((agent) => agent.name).join(", "));
+        toastSuccess(`${what} are already installed`, "Nothing was changed.");
+      else toastSuccess(`${what} installed`, installed.map((agent) => agent.name).join(", "));
     },
     onError: (error) => toastError(error),
   });
+  const installing = install.isPending ? install.variables : null;
   const actions = canConfigure ? (
     <>
-      <Button variant="outline" onClick={() => install.mutate()} disabled={install.isPending}>
-        <PackagePlusIcon /> {install.isPending ? "Installing…" : "Install default agents"}
+      <Button variant="outline" onClick={() => install.mutate("core")} disabled={install.isPending}>
+        <PackagePlusIcon /> {installing === "core" ? "Installing…" : "Install default agents"}
+      </Button>
+      <Button
+        variant="outline"
+        onClick={() => install.mutate("sdlc")}
+        disabled={install.isPending}
+        title="The Agentic SDLC lead and its Code Intelligence, Architect, Developer, QA, Security, Reviewer, and Documentation agents"
+      >
+        <GitPullRequestIcon /> {installing === "sdlc" ? "Installing…" : "Install SDLC agents"}
       </Button>
       <Button onClick={() => setCreating(true)}>
         <PlusIcon /> Create agent
@@ -155,7 +171,7 @@ function AgentsList({ workspace, permissions }: AgentsContext) {
           title="No agents yet"
           description={
             canConfigure
-              ? "Install the default Research and Supervisor agents, or create your own."
+              ? "Install the default Research and Supervisor agents, the Agentic SDLC agents, or create your own."
               : "Agents appear here once someone with agent:configure creates them."
           }
           action={actions ? <div className="flex gap-2">{actions}</div> : undefined}
@@ -186,6 +202,7 @@ function AgentsList({ workspace, permissions }: AgentsContext) {
           onOpenChange={(open) => !open && setRunning(null)}
           agent={running}
           workspace={workspace}
+          canReadRepositories={permissions.has("repository:read")}
         />
       )}
     </>

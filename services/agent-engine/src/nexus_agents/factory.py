@@ -10,7 +10,14 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from nexus_agents.clients import ControlPlaneClient, GatewayClient, HubClient, KnowledgeClient
+from nexus_agents.clients import (
+    CodeClient,
+    ControlPlaneClient,
+    GatewayClient,
+    HubClient,
+    KnowledgeClient,
+    SandboxClient,
+)
 from nexus_agents.config import Settings
 from nexus_agents.db import async_sessions, create_async
 from nexus_agents.runtime import Runtime
@@ -58,6 +65,8 @@ async def runtime(settings: Settings, *, with_checkpointer: bool) -> AsyncIterat
         gateway=GatewayClient(http, settings.llm_gateway_url),
         knowledge=KnowledgeClient(http, settings.knowledge_url),
         hub=HubClient(http, settings.hub_url),
+        code=CodeClient(http, settings.knowledge_url),
+        sandboxes=SandboxClient(http, settings.sandbox_url),
         box=SecretBox(settings.encryption_key_bytes),
     )
     try:

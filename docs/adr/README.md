@@ -37,6 +37,9 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | [0027](0027-tool-risk-categories-and-policy.md) | Tool risk categories and the policy check | Accepted |
 | [0028](0028-approval-center.md) | Approval center bound to exact actions | Accepted |
 | [0029](0029-service-accounts-and-invitations.md) | Service accounts and invitation links | Accepted |
+| [0030](0030-sandbox-runner-and-isolation-boundary.md) | Sandbox runner and its isolation boundary | Accepted |
+| [0031](0031-code-intelligence.md) | Code intelligence in the knowledge engine | Accepted |
+| [0032](0032-agentic-sdlc.md) | Agentic SDLC workflow | Accepted |
 
 ## Coverage of the brief's required ADR topics (brief §32)
 

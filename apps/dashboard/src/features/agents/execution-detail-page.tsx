@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/table";
 import { type AgentsContext, AgentsWorkspaceGate } from "@/features/agents/agents-gate";
 import { ExecutionStatusBadge } from "@/features/agents/execution-parts";
+import { SdlcWorkspacePanel } from "@/features/agents/sdlc/sdlc-workspace";
 import type { TimelineEntry } from "@/features/agents/execution-stream";
 import { ExecutionTimeline } from "@/features/agents/execution-timeline";
 import { useExecutionTimeline } from "@/features/agents/use-execution-timeline";
@@ -425,6 +426,14 @@ function ExecutionView({ workspace, permissions }: AgentsContext) {
           {data.error_message && <span> — {data.error_message}</span>}
         </div>
       )}
+
+      <SdlcWorkspacePanel
+        execution={data}
+        entries={timeline.entries}
+        workspace={workspace}
+        permissions={permissions}
+        approvalHref={approvalHref}
+      />
 
       <div className="grid gap-4 xl:grid-cols-[3fr_2fr]">
         <div className="space-y-4">

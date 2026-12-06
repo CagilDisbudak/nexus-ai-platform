@@ -70,6 +70,24 @@ class Settings(BaseSettings):
     outbox_poll_seconds: float = Field(default=2.0, gt=0)
     background_tasks_enabled: bool = True
 
+    # Code intelligence (ADR-0031). Bundled sample repositories are read from this directory; the image
+    # copies the repository's `examples/` directory there. For local runs, point it at `examples/`.
+    code_examples_dir: str = "/opt/nexus/examples"
+    code_max_archive_bytes: int = Field(default=50 * 1_048_576, ge=1024)
+    code_max_files: int = Field(default=20_000, ge=10)
+    # Files larger than this are left out of snapshots (and therefore out of the analysis).
+    code_max_file_bytes: int = Field(default=1_048_576, ge=1024)
+    # Total size of the files kept in one snapshot, and of everything an archive may expand to.
+    code_max_snapshot_bytes: int = Field(default=100 * 1_048_576, ge=1024)
+    code_max_extracted_bytes: int = Field(default=500 * 1_048_576, ge=1024)
+    code_git_binary: str = "git"
+    code_git_timeout_seconds: float = Field(default=180.0, gt=0, le=3600)
+    code_git_max_bytes: int = Field(default=300 * 1_048_576, ge=1024)
+    # Git hosts: link-local, metadata, multicast, reserved, and unspecified addresses are always refused.
+    code_git_allow_private_networks: bool = False
+    code_git_allow_loopback: bool = False
+    code_max_search_chunks: int = Field(default=10_000, ge=1)
+
     @model_validator(mode="after")
     def _validate_for_environment(self) -> Self:
         if self.environment == "test":
@@ -112,7 +130,8 @@ class Settings(BaseSettings):
 
     @property
     def max_request_bytes(self) -> int:
-        return self.max_upload_bytes + 64 * 1024
+        # Repository archives may be larger than documents; each endpoint enforces its own limit.
+        return max(self.max_upload_bytes, self.code_max_archive_bytes) + 64 * 1024
 
 
 @lru_cache(maxsize=1)

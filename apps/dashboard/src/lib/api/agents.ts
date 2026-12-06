@@ -5,7 +5,34 @@ import type { DataClassification, ISODateTime, UUID } from "@/lib/api/types";
 import type { ReasoningEffort } from "@/lib/api/gateway";
 
 export type ToolName =
-  "knowledge_search" | "delegate_to_agent" | "recall_memory" | "propose_memory" | "create_report";
+  | "knowledge_search"
+  | "delegate_to_agent"
+  | "recall_memory"
+  | "propose_memory"
+  | "create_report"
+  // Code intelligence (knowledge engine) and sandbox tools of the Agentic SDLC (ADR-0032).
+  | "repo_summary"
+  | "repo_tree"
+  | "read_file"
+  | "search_code"
+  | "code_impact"
+  | "sandbox_read_file"
+  | "sandbox_write_file"
+  | "sandbox_apply_patch"
+  | "sandbox_run_tests"
+  | "sandbox_security_scan"
+  | "sandbox_diff"
+  | "sandbox_commit"
+  | "request_approval";
+
+/** Default agent sets: the Research and Supervisor agents, or the Agentic SDLC agents. */
+export type AgentSet = "core" | "sdlc";
+
+/** Execution context, inherited by every sub-agent of the tree. */
+export interface ExecutionContext {
+  /** Knowledge engine repository that code and sandbox tools work on. */
+  repository_id?: UUID | null;
+}
 
 export type ExecutionStatus =
   | "CREATED"
@@ -175,6 +202,7 @@ export interface ExecutionSummary {
   created_at: ISODateTime;
   started_at: ISODateTime | null;
   completed_at: ISODateTime | null;
+  context?: ExecutionContext;
 }
 
 export interface ToolInvocation {
@@ -209,6 +237,54 @@ export interface ExecutionDetail extends ExecutionSummary {
   artifacts: Artifact[];
   skills: SkillSnapshot[];
   granted_permissions: string[];
+}
+
+export interface ReportAgent {
+  execution_id: UUID;
+  agent_key: string;
+  depth: number;
+  status: ExecutionStatus;
+  iterations: number;
+  tokens_used: number;
+  cost_usd: string;
+  duration_seconds: number | null;
+}
+
+export interface ToolCallStats {
+  tool: string;
+  total: number;
+  completed: number;
+  failed: number;
+  denied: number;
+  waiting_approval: number;
+}
+
+export interface ReportApproval {
+  approval_id: UUID;
+  tool: string;
+  /** The tool call's status: waiting_approval, completed, denied, or failed. */
+  status: string;
+}
+
+/** Facts about an execution tree, computed from records (not written by a model). */
+export interface ExecutionReport {
+  execution: ExecutionSummary;
+  duration_seconds: number | null;
+  model_calls: number;
+  tokens_used: number;
+  cost_usd: string;
+  agents: ReportAgent[];
+  tool_calls: ToolCallStats[];
+  approvals: ReportApproval[];
+  /** Results of the latest test run in the sandbox. */
+  tests: Record<string, unknown> | null;
+  /** Results of the latest security scan in the sandbox. */
+  security: Record<string, unknown> | null;
+  diff_stat: string | null;
+  pull_requests: Record<string, unknown>[];
+  artifacts: Artifact[];
+  /** Audit events the agent engine recorded for the tree, by action. */
+  audit_actions: Record<string, number>;
 }
 
 export interface ExecutionPage {
@@ -296,10 +372,11 @@ export const agentsApi = {
   updateAgent: (agentId: string, body: { name?: string; description?: string }) =>
     apiRequest<Agent>(`${base}/${agentId}`, { method: "PATCH", body }),
   archiveAgent: (agentId: string) => apiRequest<void>(`${base}/${agentId}`, { method: "DELETE" }),
-  installDefaults: (workspaceId: string) =>
-    apiRequest<Agent[]>(`${base}/defaults${query({ workspace_id: workspaceId })}`, {
-      method: "POST",
-    }),
+  installDefaults: (workspaceId: string, set: AgentSet = "core") =>
+    apiRequest<Agent[]>(
+      `${base}/defaults${query({ workspace_id: workspaceId, set: set === "core" ? undefined : set })}`,
+      { method: "POST" },
+    ),
   versions: (agentId: string) => apiRequest<AgentVersion[]>(`${base}/${agentId}/versions`),
   createVersion: (agentId: string, body: { config: AgentConfig; notes?: string }) =>
     apiRequest<AgentVersion>(`${base}/${agentId}/versions`, { method: "POST", body }),
@@ -333,7 +410,13 @@ export const agentsApi = {
     apiRequest<ExecutionDetail>(`${base}/executions/${executionId}`),
   /** `idempotencyKey` makes a retried submission return the original execution. */
   submit: (
-    body: { workspace_id: UUID; agent: string; task: string; version?: number },
+    body: {
+      workspace_id: UUID;
+      agent: string;
+      task: string;
+      version?: number;
+      context?: ExecutionContext;
+    },
     idempotencyKey: string,
   ) =>
     apiRequest<ExecutionSummary>(`${base}/executions`, {
@@ -341,6 +424,9 @@ export const agentsApi = {
       body,
       headers: { "Idempotency-Key": idempotencyKey },
     }),
+  /** Duration, usage, tool calls, approvals, test and scan results, and audit actions of the tree. */
+  report: (executionId: string) =>
+    apiRequest<ExecutionReport>(`${base}/executions/${executionId}/report`),
   events: (executionId: string, after = 0) =>
     apiRequest<ExecutionEvent[]>(`${base}/executions/${executionId}/events${query({ after })}`),
   /** The live timeline (SSE) of the execution tree, resuming after `lastEventId`. */
@@ -384,6 +470,7 @@ export const agentKeys = {
   executions: (workspaceId: string, filters: ExecutionFilters) =>
     ["workspaces", workspaceId, "executions", filters] as const,
   execution: (executionId: string) => ["executions", executionId] as const,
+  report: (executionId: string) => ["executions", executionId, "report"] as const,
   memoriesRoot: (workspaceId: string) => ["workspaces", workspaceId, "memory"] as const,
   memories: (workspaceId: string, filters: MemoryFilters) =>
     ["workspaces", workspaceId, "memory", filters] as const,

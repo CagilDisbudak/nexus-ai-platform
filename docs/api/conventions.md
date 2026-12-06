@@ -202,6 +202,27 @@ Gateway-specific problem codes: `402 budget_exceeded`, `403 data_classification_
 If the provider fails after the first event, an `event: error` with a problem `code` precedes
 `nexus.usage`; fallback is only possible before the first event.
 
+## Phase 6 endpoint catalog (repositories, sandboxes, Agentic SDLC)
+
+| Method | Path | Permission |
+|---|---|---|
+| GET, POST | `/api/v1/knowledge/repositories?workspace_id=…` (POST: JSON `source` git/sample, or multipart archive ≤ 50 MiB → 202) | `repository:read`, `repository:manage` |
+| GET, DELETE | `/api/v1/knowledge/repositories/{id}`; POST `/sync`; GET `/versions` | `repository:read`, `repository:manage` |
+| GET | `/tree`, `/files?path=`, `/symbols?kind=&q=&path=`, `/graph?level=file|symbol&focus=&depth=`, `/impact?path=|symbol_id=`, `/summary`, `/archive?version_id=` | `repository:read` |
+| POST | `/api/v1/knowledge/repositories/{id}/search` (`query`, `top_k`) | `repository:read` |
+| GET, POST | `/api/v1/sandboxes?workspace_id=&execution_id=` (POST idempotent per execution: 201 created, 200 existing, 409 `sandbox_creating`) | `repository:read`, `sandbox:execute` |
+| GET | `/api/v1/sandboxes/{id}`, `/tree`, `/files?path=`, `/diff`, `/runs` | `repository:read` |
+| PUT, POST, DELETE | `/api/v1/sandboxes/{id}/files`, `/patch`, `/runs` (`tests`, `security_scan`, `diff`, `commit`), `DELETE /{id}` | `sandbox:execute` |
+| POST | `/api/v1/agents/defaults?workspace_id=…&set=sdlc` | `agent:configure` |
+| POST | `/api/v1/agents/executions` with `context.repository_id` (checked: `400 unknown_repository`) | `agent:execute` |
+| GET | `/api/v1/agents/executions/{id}/report` | `agent:read` |
+
+- **Reads** use a repository's current (newest ready) version unless `version_id` is given; `409 repository_not_ready`
+  otherwise. Graph and impact edges carry `provenance` (`static` or `inferred`) and `confidence`.
+- **Sandbox problems:** `400 invalid_path` (traversal, absolute, `.git`), `400 patch_failed`, `409 sandbox_not_ready`
+  (destroyed or expired), `409 sandbox_conflict` (another repository or version for the same execution). Run output is
+  untrusted text, capped per stream.
+
 ## Phase 5 endpoint catalog (control plane: approvals, service accounts, invitations)
 
 | Method | Path | Permission |

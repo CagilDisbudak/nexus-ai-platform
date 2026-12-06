@@ -6,6 +6,7 @@ import {
   Building2Icon,
   BoxesIcon,
   CpuIcon,
+  FolderGit2Icon,
   KeyRoundIcon,
   LibraryBigIcon,
   LayoutDashboardIcon,
@@ -68,6 +69,12 @@ export function buildNavigation(
       label: "Knowledge",
       icon: LibraryBigIcon,
       to: org.orgPath(`w/${workspace.slug}/knowledge`),
+    });
+  if (workspace && (workspacePermissions.has("repository:read") || org.can("repository:read")))
+    intelligence.push({
+      label: "Repositories",
+      icon: FolderGit2Icon,
+      to: org.orgPath(`w/${workspace.slug}/repositories`),
     });
   if (workspace && (workspacePermissions.has("agent:read") || org.can("agent:read")))
     intelligence.push(
