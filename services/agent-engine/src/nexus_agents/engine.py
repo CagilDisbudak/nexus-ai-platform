@@ -39,7 +39,7 @@ from nexus_agents.runtime import (
     transition,
 )
 from nexus_agents.secrets_box import SecretBoxError
-from nexus_agents.tool_catalog import TOOLS
+from nexus_agents.tool_catalog import TOOLS, McpToolSpec
 from nexus_agents.tools import ToolContext, call_tool, search_memory
 
 logger = structlog.get_logger("nexus.agents.engine")
@@ -110,12 +110,21 @@ class Run:
     """One attempt at running an execution's graph."""
 
     def __init__(
-        self, rt: Runtime, execution: Execution, version: AgentVersion, token: str
+        self,
+        rt: Runtime,
+        execution: Execution,
+        version: AgentVersion,
+        token: str,
+        *,
+        agent_key: str = "",
+        mcp_tools: list[McpToolSpec] | None = None,
     ) -> None:
         self.rt = rt
         self.execution = execution
         self.config = version.config
         self.token = token
+        self.agent_key = agent_key
+        self.mcp_tools = {spec.function: spec for spec in mcp_tools or []}
         tools = [name for name in self.config.get("tools", []) if name in TOOLS]
         self.effective_tools = tools
         self.tool_schemas = [
@@ -125,7 +134,7 @@ class Run:
                 else None
             )
             for name in tools
-        ]
+        ] + [spec.openai_schema() for spec in self.mcp_tools.values()]
 
     async def model_node(self, state: AgentState) -> dict[str, Any]:
         execution = await check_controls(self.rt, self.execution.id)
@@ -256,13 +265,20 @@ class Run:
             effective_tools=self.effective_tools,
             token=self.token,
             run_child=lambda child_id: run_execution(self.rt, child_id, inline=True),
+            agent_key=self.agent_key,
+            mcp_tools=self.mcp_tools,
         )
+        evidence = str(last.get("content") or "")[:4000]
 
         async def one(index: int, call: dict[str, Any]) -> dict[str, Any]:
             function = call.get("function", {})
             key = f"{state['iterations']}:{index}:{call.get('id', '')}"[:128]
             result = await call_tool(
-                context, key, str(function.get("name", "")), str(function.get("arguments") or "{}")
+                context,
+                key,
+                str(function.get("name", "")),
+                str(function.get("arguments") or "{}"),
+                evidence=evidence,
             )
             return {
                 "role": "tool",
@@ -270,8 +286,15 @@ class Run:
                 "content": json.dumps(result, default=str),
             }
 
-        # Independent calls (for example several delegations) run concurrently (AGT-006).
-        results = await asyncio.gather(*(one(i, call) for i, call in enumerate(calls)))
+        # Independent calls (for example several delegations) run concurrently (AGT-006). Every call finishes
+        # (and records its outcome) before a stop signal, such as a pending approval, ends the step.
+        outcomes = await asyncio.gather(
+            *(one(i, call) for i, call in enumerate(calls)), return_exceptions=True
+        )
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException):
+                raise outcome
+        results = [outcome for outcome in outcomes if not isinstance(outcome, BaseException)]
         async with self.rt.sessions() as session, session.begin():
             row = await lock(session, self.execution.id)
             if row.status == "WAITING_FOR_TOOL":
@@ -326,8 +349,21 @@ async def _claim(rt: Runtime, execution_id: uuid.UUID) -> Execution | None:
                 await transition(session, execution, "RETRYING")
             emit(session, execution, "resumed", {"attempt": execution.attempts + 1})
             await transition(session, execution, "RUNNING")
+        elif execution.status == "WAITING_FOR_APPROVAL" and execution.depth > 0:
+            # A sub-agent resumes inside its parent once the root was re-queued after a decision.
+            emit(
+                session,
+                execution,
+                "resumed",
+                {"attempt": execution.attempts + 1, "after": "approval"},
+            )
+            await transition(session, execution, "RUNNING")
         else:
             return None
+        if execution.approval_wait_started_at is not None:
+            # Time spent waiting for a person does not count against the execution's own deadline.
+            execution.deadline_at += now - execution.approval_wait_started_at
+            execution.approval_wait_started_at = None
         execution.attempts += 1
         execution.heartbeat_at = now
         return execution
@@ -400,7 +436,26 @@ async def run_execution(
         )
         return "FAILED"
 
-    run = Run(rt, execution, version, token)
+    mcp_specs: list[McpToolSpec] = []
+    wanted = version.config.get("mcp_tools", [])
+    if wanted:
+        try:
+            catalog = await rt.hub.catalog(token, workspace_id=execution.workspace_id)
+        except UpstreamError as exc:
+            await _stop(
+                rt,
+                execution.id,
+                ExecutionStop(
+                    "FAILED",
+                    "mcp_hub_unavailable",
+                    f"The MCP tool catalog is unavailable ({exc.code}); the execution can be retried.",
+                ),
+            )
+            return "FAILED"
+        # Tools disabled in the hub since the agent version was created are simply not offered.
+        offered = {entry["name"]: entry for entry in catalog}
+        mcp_specs = [McpToolSpec.from_catalog(offered[name]) for name in wanted if name in offered]
+    run = Run(rt, execution, version, token, agent_key=agent.key, mcp_tools=mcp_specs)
     graph = run.graph()
     thread = {
         "configurable": {"thread_id": str(execution.id)},
@@ -474,3 +529,5 @@ async def _stop(rt: Runtime, execution_id: uuid.UUID, signal: ExecutionStop) -> 
         ):
             await transition(session, row, "RUNNING")
         await transition(session, row, signal.status, code=signal.code, message=signal.message)
+        if signal.status == "WAITING_FOR_APPROVAL":
+            row.approval_wait_started_at = datetime.now(UTC)

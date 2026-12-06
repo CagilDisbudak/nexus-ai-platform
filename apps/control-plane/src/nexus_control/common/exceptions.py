@@ -19,12 +19,26 @@ PROBLEM_CONTENT_TYPE = "application/problem+json"
 
 
 class ProblemError(exceptions.APIException):
-    """Base class for domain errors that map to a specific HTTP status and stable error code."""
+    """Base class for domain errors that map to a specific HTTP status and stable error code.
+
+    ``extra`` adds problem-specific members to the response body (RFC 9457 extension members); it can never
+    replace the standard members.
+    """
 
     status_code: int = status.HTTP_400_BAD_REQUEST
     default_detail = "The request could not be processed."
     default_code = "bad_request"
     title = "Bad request"
+
+    def __init__(
+        self,
+        detail: str | None = None,
+        code: str | None = None,
+        *,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(detail, code)
+        self.extra: dict[str, Any] = dict(extra or {})
 
 
 class ConflictError(ProblemError):
@@ -44,6 +58,23 @@ class RegistrationDisabledError(ProblemError):
     default_detail = "Self-service registration is not available on this installation."
     default_code = "registration_disabled"
     title = "Registration disabled"
+
+
+class InvitationRequiredError(ProblemError):
+    status_code = status.HTTP_403_FORBIDDEN
+    default_detail = "Registration on this installation requires an invitation."
+    default_code = "invitation_required"
+    title = "Invitation required"
+
+
+class HumanDecisionRequiredError(ProblemError):
+    status_code = status.HTTP_403_FORBIDDEN
+    default_detail = (
+        "This decision requires a signed-in person; API keys, service accounts, and delegations "
+        "are not accepted."
+    )
+    default_code = "human_decision_required"
+    title = "Permission denied"
 
 
 class OriginNotAllowedError(ProblemError):
@@ -141,6 +172,8 @@ def problem_details_exception_handler(exc: Exception, context: dict[str, Any]) -
     }
     if errors:
         body["errors"] = errors
+    for key, value in getattr(exc, "extra", {}).items():
+        body.setdefault(key, value)
     response.data = body
     response.content_type = PROBLEM_CONTENT_TYPE
     return response

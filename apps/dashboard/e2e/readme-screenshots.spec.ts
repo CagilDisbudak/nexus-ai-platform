@@ -22,7 +22,7 @@ test.skip(
 );
 test.use({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
 // A real local model and the first knowledge ingestion can take a while on a developer machine.
-test.setTimeout(10 * 60_000);
+test.setTimeout(20 * 60_000);
 
 const OUTPUT_DIR = fileURLToPath(new URL("../../../docs/assets/screenshots/", import.meta.url));
 const PASSWORD = "Correct-Horse-Battery-Staple-2026";
@@ -91,11 +91,12 @@ async function post<T>(
   return (await response.json()) as T;
 }
 
-async function capture(page: Page, name: string): Promise<void> {
+async function capture(page: Page, name: string, { live = false } = {}): Promise<void> {
   if (ONLY.size > 0 && !ONLY.has(name)) {
     return;
   }
-  await page.waitForLoadState("networkidle");
+  // Pages with a live stream (an execution waiting for approval) never become network-idle.
+  await (live ? page.waitForTimeout(1_000) : page.waitForLoadState("networkidle"));
   await page.screenshot({ path: `${OUTPUT_DIR}${name}.png` });
 }
 
@@ -139,9 +140,10 @@ test("capture README screenshots", async ({ page, baseURL }) => {
     { name: "Priya Raman", key: "priya.raman", roles: [{ role: "security_reviewer" }] },
     { name: "Lucas Moreau", key: "lucas.moreau", roles: [{ role: "auditor" }] },
   ];
+  const teammateTokens: Record<string, string> = {};
   for (const person of people) {
     const email = `${person.key}.${stamp}@example.com`;
-    await register(teammates, email, person.name);
+    teammateTokens[person.key] = await register(teammates, email, person.name);
     await post(page.request, token, `/api/v1/organizations/${org.id}/members`, {
       email,
       role_assignments: person.roles,
@@ -358,6 +360,117 @@ test("capture README screenshots", async ({ page, baseURL }) => {
   await page.goto(`/o/${org.slug}/w/default/memory`);
   await expect(page.getByText(/finance team leads/)).toBeVisible();
   await capture(page, "17-memory");
+
+  // Phase 5: an MCP server with reviewed tools, an approval of an exact action, and (with a real model) an agent
+  // that waits for it. Priya Raman (security reviewer) approves; the requester cannot (separation of duties).
+  const hub = "/api/v1/integrations";
+  const server = await post<{ id: string }>(page.request, token, `${hub}/servers`, {
+    workspace_id: defaultWorkspace?.id,
+    key: "desk",
+    name: "Service desk (demo)",
+    description: "Credential-free demonstration MCP server.",
+    transport: "streamable_http",
+    url: "http://mcp-demo-server:8000/mcp",
+  });
+  const discovered = (await (
+    await page.request.get(
+      `${hub}/tools?workspace_id=${defaultWorkspace?.id}&server_id=${server.id}`,
+      {
+        headers,
+      },
+    )
+  ).json()) as { id: string; name: string }[];
+  for (const tool of discovered.filter((t) =>
+    ["search_tickets", "get_ticket", "notify_customer"].includes(t.name),
+  )) {
+    const reviewed = await page.request.patch(`${hub}/tools/${tool.id}`, {
+      headers,
+      data: { enabled: true },
+    });
+    expect(reviewed.ok(), await reviewed.text()).toBeTruthy();
+  }
+  await page.goto(`/o/${org.slug}/w/default/integrations/${server.id}`);
+  await expect(page.getByRole("heading", { level: 1, name: /Service desk/ })).toBeVisible();
+  await capture(page, "18-mcp-server");
+
+  let approvalId: string;
+  let executionId = "";
+  if (LM_STUDIO_URL && LM_STUDIO_MODEL) {
+    await post(page.request, token, `/api/v1/agents`, {
+      workspace_id: defaultWorkspace?.id,
+      key: "support",
+      name: "Support",
+      description: "Answers service desk tickets and keeps customers informed.",
+      config: {
+        system_prompt:
+          "You are the service desk agent. Look tickets up with the tools and notify customers when asked. " +
+          "Keep messages short and factual.",
+        model: "qwen-local",
+        mcp_tools: ["desk/search_tickets", "desk/get_ticket", "desk/notify_customer"],
+        max_iterations: 6,
+      },
+    });
+    await page.goto(`/o/${org.slug}/w/default/agents`);
+    await page.getByRole("button", { name: "Run Support" }).click();
+    const runDialog = page.getByRole("dialog", { name: "Run Support" });
+    await runDialog
+      .getByLabel("Task")
+      .fill(
+        "Find the ticket about the refund that was not received and notify that customer that the refund " +
+          "was issued today.",
+      );
+    await runDialog.getByRole("button", { name: "Run agent" }).click();
+    await expect(page).toHaveURL(/\/w\/default\/executions\/[0-9a-f-]{36}$/);
+    executionId = page.url().split("/").pop() ?? "";
+    await expect(page.getByText("Waiting for approval").first()).toBeVisible({
+      timeout: 6 * 60_000,
+    });
+    await capture(page, "20-agent-waiting-for-approval", { live: true });
+    const execution = (await (
+      await page.request.get(`/api/v1/agents/executions/${executionId}`, { headers })
+    ).json()) as { tool_invocations: { status: string; approval_id: string | null }[] };
+    approvalId =
+      execution.tool_invocations.find((call) => call.status === "waiting_approval")?.approval_id ??
+      "";
+  } else {
+    const blocked = await page.request.post(`${hub}/tools/invoke`, {
+      headers,
+      data: {
+        workspace_id: defaultWorkspace?.id,
+        tool: "desk/notify_customer",
+        arguments: { ticket_id: "SD-1001", message: "Your refund was issued today." },
+        context: { evidence: "The customer asked for a status update twice." },
+      },
+    });
+    expect(blocked.status()).toBe(409);
+    approvalId = ((await blocked.json()) as { approval: { id: string } }).approval.id;
+  }
+  expect(approvalId).not.toBe("");
+  await page.goto(`/o/${org.slug}/approvals/${approvalId}`);
+  await expect(page.getByText("You requested this action")).toBeVisible();
+  await capture(page, "19-approval");
+  if (executionId) {
+    // The security reviewer approves; the agent resumes from its checkpoint and sends the message once.
+    const approved = await page.request.post(
+      `/api/v1/organizations/${org.id}/approvals/${approvalId}/approve`,
+      {
+        headers: { Authorization: `Bearer ${teammateTokens["priya.raman"]}` },
+        data: { comment: "Refund confirmed in the ledger." },
+      },
+    );
+    expect(approved.ok(), await approved.text()).toBeTruthy();
+    await expect
+      .poll(
+        async () =>
+          (
+            (await (
+              await page.request.get(`/api/v1/agents/executions/${executionId}`, { headers })
+            ).json()) as { status: string }
+          ).status,
+        { timeout: 6 * 60_000, intervals: [2_000] },
+      )
+      .toBe("COMPLETED");
+  }
 
   // Captured last so the overview shows the gateway's models, requests, and cost.
   await page.goto(`/o/${org.slug}/w/default/overview`);

@@ -21,6 +21,8 @@ class ImmutableAuditEventError(RuntimeError):
 class ActorType(models.TextChoices):
     USER = "user", "User"
     API_KEY = "api_key", "API key"
+    SERVICE_ACCOUNT = "service_account", "Service account"
+    SERVICE = "service", "Platform service"
     SYSTEM = "system", "System"
     ANONYMOUS = "anonymous", "Anonymous"
 

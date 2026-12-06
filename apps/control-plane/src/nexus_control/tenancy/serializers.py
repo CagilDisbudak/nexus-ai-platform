@@ -1,4 +1,4 @@
-"""Schemas for organizations, workspaces, members, and role assignments."""
+"""Schemas for organizations, workspaces, members, role assignments, and invitations."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from rest_framework import serializers
 from nexus_control.accounts.models import User
 from nexus_control.iam.models import RoleAssignment
 from nexus_control.tenancy.models import (
+    Invitation,
     Organization,
     OrganizationMembership,
     Workspace,
@@ -195,3 +196,66 @@ class RoleAssignmentCreateSerializer(serializers.Serializer[Any]):
     user_id = serializers.UUIDField()
     role = serializers.CharField(max_length=64)
     workspace_id = serializers.UUIDField(required=False, allow_null=True)
+
+
+class InvitationCreateSerializer(AddMemberSerializer):
+    """Same payload and validation as adding a member directly."""
+
+
+class InvitationRoleGrantSerializer(serializers.Serializer[Any]):
+    role = serializers.CharField()
+    workspace_id = serializers.UUIDField(allow_null=True)
+
+
+class InvitationSerializer(serializers.ModelSerializer[Invitation]):
+    role_assignments = InvitationRoleGrantSerializer(many=True)
+    status = serializers.ChoiceField(choices=Invitation.Status.choices)
+    created_by = UserSummarySerializer(allow_null=True)
+    accepted_by = UserSummarySerializer(allow_null=True)
+
+    class Meta:
+        model = Invitation
+        fields = [
+            "id",
+            "email",
+            "role_assignments",
+            "status",
+            "created_by",
+            "created_at",
+            "expires_at",
+            "accepted_at",
+            "accepted_by",
+            "revoked_at",
+        ]
+        read_only_fields = fields
+
+
+class InvitationCreatedSerializer(serializers.Serializer[Any]):
+    invitation = InvitationSerializer()
+    token = serializers.CharField(
+        help_text="The invitation link token. It is shown only once and cannot be retrieved later."
+    )
+    accept_path = serializers.CharField(help_text="Dashboard path of the invitation link.")
+
+
+def mask_email(email: str) -> str:
+    local, _, domain = email.partition("@")
+    return f"{local[:1]}***@{domain}"
+
+
+class InvitationPreviewSerializer(serializers.Serializer[Any]):
+    """The only information an invitation link reveals without signing in."""
+
+    organization_name = serializers.CharField()
+    email_masked = serializers.CharField()
+    expires_at = serializers.DateTimeField()
+    status = serializers.ChoiceField(choices=Invitation.Status.choices)
+
+    def to_representation(self, instance: Any) -> dict[str, Any]:
+        invitation: Invitation = instance
+        return {
+            "organization_name": invitation.organization.name,
+            "email_masked": mask_email(invitation.email),
+            "expires_at": serializers.DateTimeField().to_representation(invitation.expires_at),
+            "status": invitation.status,
+        }

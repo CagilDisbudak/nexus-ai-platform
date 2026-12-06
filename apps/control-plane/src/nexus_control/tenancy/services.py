@@ -1,19 +1,27 @@
-"""Business rules for organizations, memberships, and workspaces."""
+"""Business rules for organizations, memberships, workspaces, and invitations."""
 
 from __future__ import annotations
 
+import re
 import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.text import slugify
-from rest_framework.exceptions import ValidationError
+from rest_framework import status
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from nexus_control.accounts.models import User, normalize_email
 from nexus_control.audit.actors import Actor
 from nexus_control.audit.services import record_event
-from nexus_control.common.exceptions import ConflictError, LastAdministratorError
+from nexus_control.common.crypto import keyed_hash
+from nexus_control.common.exceptions import ConflictError, LastAdministratorError, ProblemError
+from nexus_control.iam.authorization import user_permissions
 from nexus_control.iam.catalog import ORG_ADMIN
 from nexus_control.iam.models import APIKey, Role, RoleAssignment
 from nexus_control.iam.services import (
@@ -23,7 +31,12 @@ from nexus_control.iam.services import (
     ensure_can_grant,
     get_assignable_role,
 )
-from nexus_control.tenancy.models import Organization, OrganizationMembership, Workspace
+from nexus_control.tenancy.models import (
+    Invitation,
+    Organization,
+    OrganizationMembership,
+    Workspace,
+)
 
 DEFAULT_WORKSPACE_NAME = "Default"
 DEFAULT_WORKSPACE_SLUG = "default"
@@ -231,7 +244,7 @@ def remove_member(
 def create_workspace(
     *,
     actor: Actor,
-    user: User,
+    user: User | None,
     organization: Organization,
     name: str,
     slug: str | None,
@@ -295,3 +308,249 @@ def update_workspace(*, actor: Actor, workspace: Workspace, changes: dict[str, A
             "A workspace with this slug already exists in the organization.", code="slug_taken"
         ) from exc
     return workspace
+
+
+# ---------------------------------------------------------------------------------------------
+# Invitations (IAM-016)
+# ---------------------------------------------------------------------------------------------
+
+INVITATION_TTL = timedelta(days=7)
+INVITATION_TOKEN_PREFIX = "nxi_"  # noqa: S105 # nosec B105 - a public marker, not a credential
+_INVITATION_TOKEN_PATTERN = re.compile(r"^nxi_[A-Za-z0-9_\-]{43}$")
+_INVITATION_HASH_PURPOSE = "nexus.invitations.v1"
+
+
+class InvitationEmailMismatchError(ProblemError):
+    status_code = status.HTTP_403_FORBIDDEN
+    default_detail = "This invitation was sent to a different email address."
+    default_code = "invitation_email_mismatch"
+    title = "Permission denied"
+
+
+@dataclass(frozen=True, slots=True)
+class CreatedInvitation:
+    invitation: Invitation
+    token: str
+
+
+def hash_invitation_token(token: str) -> str:
+    return keyed_hash(_INVITATION_HASH_PURPOSE, token.encode())
+
+
+def invitation_by_token(token: str) -> Invitation | None:
+    """The invitation for a link token, or ``None``; only the keyed hash is ever compared."""
+    if not _INVITATION_TOKEN_PATTERN.match(token):
+        return None
+    return (
+        Invitation.objects.select_related("organization")
+        .filter(token_hash=hash_invitation_token(token))
+        .first()
+    )
+
+
+def _validate_grants(
+    request: Any, organization: Organization, grants: list[RoleGrant]
+) -> list[Role]:
+    """Every grant must be assignable here and within the granter's own permissions (no escalation)."""
+    roles: list[Role] = []
+    for grant in grants:
+        if grant.workspace is not None and grant.workspace.organization_id != organization.pk:
+            raise ValidationError(
+                {"role_assignments": ["A workspace does not belong to this organization."]}
+            )
+        role = get_assignable_role(organization, grant.role_key)
+        ensure_can_grant(request, organization, role, grant.workspace)
+        roles.append(role)
+    return roles
+
+
+def create_invitation(
+    *,
+    request: Any,
+    actor: Actor,
+    organization: Organization,
+    inviter: User,
+    email: str,
+    grants: list[RoleGrant],
+) -> CreatedInvitation:
+    """Create an invitation link. The outcome never depends on whether the email has an account."""
+    if not grants:
+        raise ValidationError({"role_assignments": ["Assign at least one role."]})
+    _validate_grants(request, organization, grants)
+    token = INVITATION_TOKEN_PREFIX + secrets.token_urlsafe(32)
+    stored_grants = [
+        {
+            "role": grant.role_key,
+            "workspace_id": str(grant.workspace.pk) if grant.workspace else None,
+        }
+        for grant in grants
+    ]
+    with transaction.atomic():
+        invitation = Invitation.objects.create(
+            organization=organization,
+            email=normalize_email(email),
+            role_assignments=stored_grants,
+            token_hash=hash_invitation_token(token),
+            created_by=inviter,
+            expires_at=timezone.now() + INVITATION_TTL,
+        )
+        record_event(
+            action="invitation.created",
+            actor=actor,
+            organization_id=organization.pk,
+            resource_type="invitation",
+            resource_id=invitation.pk,
+            metadata={
+                "email": invitation.email,
+                "role_assignments": stored_grants,
+                "expires_at": invitation.expires_at,
+            },
+        )
+    return CreatedInvitation(invitation=invitation, token=token)
+
+
+def revoke_invitation(*, actor: Actor, invitation: Invitation) -> Invitation:
+    with transaction.atomic():
+        locked = Invitation.objects.select_for_update().get(pk=invitation.pk)
+        if locked.accepted_at is not None:
+            raise ConflictError(
+                "The invitation was already accepted.", code="invitation_already_accepted"
+            )
+        if locked.revoked_at is not None:
+            return locked
+        locked.revoked_at = timezone.now()
+        locked.save(update_fields=["revoked_at"])
+        record_event(
+            action="invitation.revoked",
+            actor=actor,
+            organization_id=locked.organization_id,
+            resource_type="invitation",
+            resource_id=locked.pk,
+            metadata={"email": locked.email},
+        )
+    return locked
+
+
+def ensure_invitation_usable(invitation: Invitation, email: str) -> None:
+    """Raise unless ``invitation`` can still be accepted by the account with ``email``."""
+    current = invitation.status
+    if current == Invitation.Status.ACCEPTED:
+        raise ConflictError(
+            "The invitation was already accepted.", code="invitation_already_accepted"
+        )
+    if current == Invitation.Status.REVOKED or (
+        invitation.organization.status != Organization.Status.ACTIVE
+    ):
+        raise ConflictError("The invitation was revoked.", code="invitation_revoked")
+    if current == Invitation.Status.EXPIRED:
+        raise ConflictError("The invitation has expired.", code="invitation_expired")
+    if normalize_email(email) != invitation.email:
+        raise InvitationEmailMismatchError()
+
+
+def _invitation_grants(invitation: Invitation) -> list[RoleGrant]:
+    grants: list[RoleGrant] = []
+    for item in invitation.role_assignments:
+        workspace = None
+        if item.get("workspace_id"):
+            workspace = Workspace.objects.filter(
+                pk=uuid.UUID(str(item["workspace_id"])), organization_id=invitation.organization_id
+            ).first()
+            if workspace is None:
+                raise _invitation_no_longer_valid()
+        grants.append(RoleGrant(role_key=str(item["role"]), workspace=workspace))
+    return grants
+
+
+def _invitation_no_longer_valid() -> ConflictError:
+    return ConflictError(
+        "The invitation is no longer valid; ask an administrator for a new one.",
+        code="invitation_invalid",
+    )
+
+
+def accept_invitation(*, invitation_id: uuid.UUID, user: User) -> OrganizationMembership:
+    """Join the organization with the invited roles (single use, row-locked).
+
+    The grants are re-validated against the inviter's current permissions, so an invitation stops working
+    when its creator can no longer manage members or grant those roles.
+    """
+    actor = Actor.for_user(user)
+    with transaction.atomic():
+        invitation = (
+            Invitation.objects.select_for_update(of=("self",))
+            .select_related("organization", "created_by")
+            .get(pk=invitation_id)
+        )
+        ensure_invitation_usable(invitation, user.email)
+        organization = invitation.organization
+        if OrganizationMembership.objects.filter(organization=organization, user=user).exists():
+            raise ConflictError(
+                "You are already a member of this organization.", code="already_member"
+            )
+        inviter = invitation.created_by
+        inviter_permissions = (
+            user_permissions(inviter.pk, organization.pk) if inviter and inviter.is_active else None
+        )
+        if inviter is None or "member:manage" not in (inviter_permissions or frozenset()):
+            raise _invitation_no_longer_valid()
+        grants = _invitation_grants(invitation)
+        try:
+            roles = _validate_grants(SimpleNamespace(user=inviter, auth=None), organization, grants)
+        except (PermissionDenied, ValidationError) as exc:
+            raise _invitation_no_longer_valid() from exc
+
+        membership = OrganizationMembership.objects.create(
+            organization=organization, user=user, added_by=inviter
+        )
+        invitation.accepted_at = timezone.now()
+        invitation.accepted_by = user
+        invitation.save(update_fields=["accepted_at", "accepted_by"])
+        record_event(
+            action="invitation.accepted",
+            actor=actor,
+            organization_id=organization.pk,
+            resource_type="invitation",
+            resource_id=invitation.pk,
+            metadata={"user_id": user.pk, "invited_by": inviter.pk},
+        )
+        record_event(
+            action="member.added",
+            actor=actor,
+            organization_id=organization.pk,
+            resource_type="membership",
+            resource_id=membership.pk,
+            metadata={
+                "user_id": user.pk,
+                "email": user.email,
+                "invitation_id": invitation.pk,
+                "invited_by": inviter.pk,
+            },
+        )
+        for grant, role in zip(grants, roles, strict=True):
+            assignment = RoleAssignment.objects.create(
+                scope_type=RoleAssignment.ScopeType.WORKSPACE
+                if grant.workspace
+                else RoleAssignment.ScopeType.ORGANIZATION,
+                organization=organization,
+                workspace=grant.workspace,
+                role=role,
+                user=user,
+                created_by=inviter,
+            )
+            record_event(
+                action="role_assignment.created",
+                actor=actor,
+                organization_id=organization.pk,
+                workspace_id=assignment.workspace_id,
+                resource_type="role_assignment",
+                resource_id=assignment.pk,
+                metadata={
+                    "user_id": user.pk,
+                    "role": role.key,
+                    "scope_type": assignment.scope_type,
+                    "invitation_id": invitation.pk,
+                    "granted_by": inviter.pk,
+                },
+            )
+    return membership

@@ -12,7 +12,7 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
 |---|---|---|
 | User | Email + password → access/refresh tokens | Interactive use (dashboard) |
 | API key | `nxs_…` secret | Acts for its owner, limited to its scopes, organization, and optional workspace |
-| Service account *(planned, P5)* | API key or workload identity | Non-human automation with its own role assignments |
+| Service account (P5) | Its own `nxs_…` API keys | Non-human automation with its own role assignments; never a member, cannot decide approvals ([ADR-0029](../adr/0029-service-accounts-and-invitations.md)) |
 | System | Internal | Background processes; recorded as `actor_type=system` in audit events |
 
 ## 2. Authentication
@@ -25,8 +25,11 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
 - Login failures return a generic `authentication_failed` error; a dummy hash is computed for unknown emails
   so response timing does not reveal account existence.
 - Registration mode (`NEXUS_REGISTRATION_MODE`): `open` (default for local development), `invite_only`
-  (registration requires an invitation — invitations are planned for P5, so this mode currently rejects
-  self-registration), `disabled`.
+  (registration requires a valid `invitation_token` for the same email), `disabled` (nobody can register).
+- Invitation links (P5): administrators with `member:manage` create an invitation for an email and roles; the
+  response is identical whether or not the email is registered, and the link is shown once. The public preview
+  shows only the organization name, a masked email, the expiry, and the status; accepting requires a signed-in
+  person with the same email and is single-use (expiry 7 days).
 
 ### 2.2 Tokens and sessions
 
@@ -88,7 +91,7 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
   permission in it (for example an API key bound to the workspace with only `model:invoke`); otherwise the
   workspace is reported as not found. Listing workspaces requires `workspace:read`.
 
-### 3.2 Permission catalog and system roles (Phases 1–4)
+### 3.2 Permission catalog and system roles (Phases 1–5)
 
 | Permission | Scope | Platform Admin | Org Admin | Developer | AI Engineer | Operator | Security Reviewer | Auditor | Viewer |
 |---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
@@ -118,9 +121,17 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
 | `agent:execute` | workspace | | ✓ | ✓ | ✓ | ✓ | | | |
 | `memory:read` | workspace | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | `memory:manage` | workspace | | ✓ | | ✓ | | | | |
+| `integration:read` | workspace | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `integration:manage` | workspace | | ✓ | | ✓ | | | | |
+| `tool:execute_read` | workspace | | ✓ | ✓ | ✓ | ✓ | | | |
+| `tool:execute_write` | workspace | | ✓ | ✓ | ✓ | ✓ | | | |
+| `approval:read` | workspace | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `approval:approve` | workspace | | ✓ | | | | ✓ | | |
+| `service_account:read` | organization | | ✓ | | | | ✓ | ✓ | |
+| `service_account:manage` | organization | | ✓ | | | | | | |
 
-Later phases extend the catalog (for example `tool:execute_write`, `approval:approve`) and update this
-table. Running an agent needs `agent:execute` and `model:invoke`; each tool additionally needs its own
+Later phases extend the catalog and update this table. `approval:approve` and `service_account:manage` are not
+grantable to API keys; approval decisions additionally require a signed-in person. Running an agent needs `agent:execute` and `model:invoke`; each tool additionally needs its own
 permission (`knowledge:query`, `memory:read`, or `agent:execute`), checked on every call. `model:configure` is never grantable to API keys.
 
 ### 3.3 Rules
@@ -162,6 +173,16 @@ permission (`knowledge:query`, `memory:read`, or `agent:execute`), checked on ev
 - **Agent tools:** the model is offered only the agent's configured tools; skills cannot add tools
   ([ADR-0024](../adr/0024-skills-framework.md)). Every call is re-authorized with the delegation token,
   denials are recorded and audited, and side-effecting calls are audited as `agent.tool_invoked`.
+- **MCP tools (P5, [ADR-0026](../adr/0026-mcp-integration-hub.md), [ADR-0027](../adr/0027-tool-risk-categories-and-policy.md)):**
+  the hub is the only component that talks to MCP servers. stdio commands come only from the operator allowlist;
+  HTTP server URLs pass the SSRF rules before every connection; credentials are AES-256-GCM encrypted and
+  write-only. Discovered tools stay disabled until an administrator confirms their risk category; a changed tool
+  is disabled again. Read-only tools need `tool:execute_read`, all others `tool:execute_write`; arguments are
+  validated, outputs size-limited, calls time-limited, and descriptions and outputs are treated as untrusted data.
+- **Approvals (P5, [ADR-0028](../adr/0028-approval-center.md)):** external writes, privileged, and destructive tools
+  (and internal writes when configured) need an approval bound to the SHA-256 hash of the exact action; approvals
+  are single-use, bound to the requester, decided only by signed-in people with `approval:approve`, with separation
+  of duties by default; the decision history is append-only (PostgreSQL triggers).
 - **Agent memory:** agents can only propose long-term memory; nothing is used until a person with
   `memory:manage` approves it, and proposals containing personal data are refused
   ([ADR-0025](../adr/0025-agent-memory.md)).

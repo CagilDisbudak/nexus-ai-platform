@@ -28,6 +28,7 @@ INSTALLED_APPS = [
     "nexus_control.tenancy",
     "nexus_control.iam",
     "nexus_control.audit",
+    "nexus_control.approvals",
 ]
 
 MIDDLEWARE = [
@@ -180,6 +181,12 @@ SPECTACULAR_SETTINGS = {
         # Organizations and memberships share the same lifecycle choices (active, suspended).
         "LifecycleStatusEnum": "nexus_control.tenancy.models.Organization.Status",
         "APIKeyStatusEnum": ["active", "expired", "revoked"],
+        "ServiceAccountStatusEnum": ["active", "disabled"],
+        "InvitationStatusEnum": "nexus_control.tenancy.models.Invitation.Status",
+        "ApprovalStatusEnum": "nexus_control.approvals.models.ApprovalStatus",
+        "RiskCategoryEnum": "nexus_control.approvals.models.RiskCategory",
+        "ApprovalDecisionKindEnum": "nexus_control.approvals.models.DecisionKind",
+        "ApprovalActorTypeEnum": "nexus_control.approvals.models.DecisionActorType",
         "SystemHealthStatusEnum": ["up", "degraded", "down"],
     },
     "POSTPROCESSING_HOOKS": ["drf_spectacular.hooks.postprocess_schema_enums"],

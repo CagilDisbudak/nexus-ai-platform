@@ -38,6 +38,14 @@ function ConfigSummary({ config }: { config: AgentConfig }) {
         "None"
       ),
     ],
+    [
+      "MCP tools",
+      config.mcp_tools?.length ? (
+        <span className="font-mono">{config.mcp_tools.join(", ")}</span>
+      ) : (
+        "None"
+      ),
+    ],
     ["Skills", config.skills?.length ? `${config.skills.length} pinned version(s)` : "None"],
     [
       "Knowledge bases",
@@ -265,6 +273,7 @@ function AgentDetail({ workspace, permissions }: AgentsContext) {
         onOpenChange={setVersioning}
         agent={data}
         canReadKnowledge={permissions.has("knowledge:read")}
+        canReadIntegrations={permissions.has("integration:read")}
       />
       <ConfirmDialog
         open={archiving}

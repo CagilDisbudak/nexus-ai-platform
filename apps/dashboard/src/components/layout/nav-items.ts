@@ -1,6 +1,7 @@
 import {
   BarChart3Icon,
   BotIcon,
+  BotMessageSquareIcon,
   BrainIcon,
   Building2Icon,
   BoxesIcon,
@@ -12,9 +13,11 @@ import {
   LockKeyholeIcon,
   type LucideIcon,
   MessageSquareTextIcon,
+  PlugIcon,
   PuzzleIcon,
   ScrollTextIcon,
   ShieldCheckIcon,
+  StampIcon,
   UsersIcon,
 } from "lucide-react";
 
@@ -82,6 +85,17 @@ export function buildNavigation(
       icon: BrainIcon,
       to: org.orgPath(`w/${workspace.slug}/memory`),
     });
+  if (workspace && (workspacePermissions.has("integration:read") || org.can("integration:read")))
+    intelligence.push({
+      label: "Integrations",
+      icon: PlugIcon,
+      to: org.orgPath(`w/${workspace.slug}/integrations`),
+    });
+  // The queue spans workspaces; organization-wide roles show up in `org.can`, workspace roles in the
+  // current workspace's permissions (the API filters requests to workspaces with approval:read).
+  const governance: NavItem[] = [];
+  if (org.can("approval:read") || workspacePermissions.has("approval:read"))
+    governance.push({ label: "Approvals", icon: StampIcon, to: org.orgPath("approvals") });
   const monitoring: NavItem[] = [
     { label: "Audit log", icon: ScrollTextIcon, to: org.orgPath("audit") },
   ];
@@ -100,17 +114,19 @@ export function buildNavigation(
   ];
   if (intelligence.length > 0)
     sections.push({ title: "Artificial Intelligence", items: intelligence });
-  sections.push(
-    { title: "Monitoring", items: monitoring },
-    {
-      title: "Settings",
-      items: [
-        { label: "Organization", icon: Building2Icon, to: org.orgPath("settings/organization") },
-        { label: "Roles & permissions", icon: ShieldCheckIcon, to: org.orgPath("settings/roles") },
-        { label: "API keys", icon: KeyRoundIcon, to: org.orgPath("settings/api-keys") },
-        { label: "Security", icon: LockKeyholeIcon, to: org.orgPath("settings/security") },
-      ],
-    },
-  );
+  if (governance.length > 0) sections.push({ title: "Governance", items: governance });
+  const settings: NavItem[] = [
+    { label: "Organization", icon: Building2Icon, to: org.orgPath("settings/organization") },
+    { label: "Roles & permissions", icon: ShieldCheckIcon, to: org.orgPath("settings/roles") },
+    { label: "API keys", icon: KeyRoundIcon, to: org.orgPath("settings/api-keys") },
+  ];
+  if (org.can("service_account:read"))
+    settings.push({
+      label: "Service accounts",
+      icon: BotMessageSquareIcon,
+      to: org.orgPath("settings/service-accounts"),
+    });
+  settings.push({ label: "Security", icon: LockKeyholeIcon, to: org.orgPath("settings/security") });
+  sections.push({ title: "Monitoring", items: monitoring }, { title: "Settings", items: settings });
   return sections;
 }

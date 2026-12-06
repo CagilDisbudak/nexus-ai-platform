@@ -13,7 +13,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nexus_agents import lifecycle
-from nexus_agents.clients import ControlPlaneClient, GatewayClient, KnowledgeClient
+from nexus_agents.clients import ControlPlaneClient, GatewayClient, HubClient, KnowledgeClient
 from nexus_agents.config import Settings
 from nexus_agents.models import Execution, ExecutionEvent, OutboxEvent
 from nexus_agents.secrets_box import SecretBox
@@ -32,6 +32,7 @@ class Runtime:
     authorizer: ControlPlaneAuthorizer
     gateway: GatewayClient
     knowledge: KnowledgeClient
+    hub: HubClient
     box: SecretBox
     checkpointer: Any = None  # AsyncPostgresSaver; only workers need it
 
@@ -88,6 +89,10 @@ async def transition(
     if code is not None:
         execution.error_code = code
         execution.error_message = (message or "")[:1000]
+    elif target in {"QUEUED", "RUNNING"}:
+        # Running again: a previous pause or failure reason no longer describes the execution (the timeline keeps it).
+        execution.error_code = None
+        execution.error_message = None
     payload: dict[str, Any] = {"from": previous, "to": target}
     if code:
         payload.update(code=code, message=message)

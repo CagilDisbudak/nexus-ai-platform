@@ -17,6 +17,8 @@ export interface ConfigFormState {
   maxIterations: string;
   timeoutSeconds: string;
   tools: ToolName[];
+  /** Qualified MCP tool names (`<server key>/<tool name>`). */
+  mcpTools: string[];
   subAgents: string[];
   skills: string[];
   knowledgeBaseIds: string[];
@@ -37,6 +39,7 @@ export function configToForm(config?: AgentConfig | null): ConfigFormState {
     maxIterations: String(config?.max_iterations ?? 8),
     timeoutSeconds: String(config?.timeout_seconds ?? 300),
     tools: [...(config?.tools ?? [])],
+    mcpTools: [...(config?.mcp_tools ?? [])],
     subAgents: [...(config?.sub_agents ?? [])],
     skills: [...(config?.skills ?? [])],
     knowledgeBaseIds: [...(config?.knowledge_base_ids ?? [])],
@@ -88,6 +91,8 @@ export function validateConfigForm(
   if (form.recallAtStart && maxRecalled === null)
     fail("memory", "Recall between 1 and 20 memories.");
 
+  if (form.mcpTools.length > 20) fail("mcp_tools", "Select at most 20 MCP tools.");
+
   const delegates = form.tools.includes("delegate_to_agent");
   if (delegates && form.subAgents.length === 0)
     fail("sub_agents", "Delegation needs at least one sub-agent.");
@@ -128,6 +133,7 @@ export function validateConfigForm(
       max_iterations: maxIterations ?? 8,
       timeout_seconds: timeoutSeconds ?? 300,
       tools: TOOLS.map((tool) => tool.value).filter((tool) => form.tools.includes(tool)),
+      mcp_tools: form.mcpTools,
       sub_agents: delegates ? form.subAgents : [],
       skills: form.skills,
       knowledge_base_ids: form.knowledgeBaseIds,
