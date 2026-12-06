@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_agents.api.deps import MEMORY_MANAGE, MEMORY_READ, audit, authorize, get_session, owned
 from nexus_agents.models import MemoryRecord
-from nexus_agents.schemas import MemoryCreate, MemoryOut, MemoryPage, MemoryReview
+from nexus_agents.schemas import MemoryCreate, MemoryExport, MemoryOut, MemoryPage, MemoryReview
 from nexus_agents.tools import find_pii
 from nexus_common.ids import uuid7
 from nexus_service.authz import AuthContext
@@ -117,9 +117,10 @@ async def create_memory(
                 )
             )
         ).scalar_one()
+        out = MemoryOut.model_validate(existing)  # before the rollback expires the instance
         await session.rollback()
         response.status_code = 200
-        return MemoryOut.model_validate(existing)
+        return out
     audit(
         session,
         auth=auth,
@@ -183,7 +184,7 @@ async def delete_memory(request: Request, session: Session, memory_id: uuid.UUID
     return Response(status_code=204)
 
 
-@router.get("/export", response_class=JSONResponse)
+@router.get("/export", response_class=JSONResponse, response_model=MemoryExport)
 async def export_memory(
     request: Request, session: Session, workspace_id: Annotated[uuid.UUID, Query()]
 ) -> JSONResponse:

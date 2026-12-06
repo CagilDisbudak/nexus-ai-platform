@@ -52,6 +52,39 @@ All notable changes to this project are documented here. The format follows
   scans, end-to-end tests, dependency review, and filesystem scanning (actions pinned to commit SHAs);
   Dependabot configuration; pre-commit hooks.
 
+### Added — Phase 4 (agent engine)
+- `services/agent-engine` (FastAPI API, Celery execution worker, migration job) owning the `nexus_agents`
+  database: agents and immutable versions, skills and versions, executions, timeline events, tool invocations,
+  artifacts, idempotency records, long-term memory, an audit outbox, and LangGraph checkpoints (ADR-0022).
+- Delegated authorization: the control plane issues delegation tokens (`POST /internal/v1/delegations`) bound
+  to the requester, one workspace, and the scopes an agent tree needs; every use re-validates the session or
+  API key and intersects with current permissions. Tokens are stored encrypted per execution (ADR-0022).
+- LangGraph executions (model ⇄ tools) with a PostgreSQL checkpointer and the AGT-003 lifecycle state machine:
+  - Supervisor and Research default agents; parallel sub-agent delegation with depth limits;
+  - built-in tools `knowledge_search`, `delegate_to_agent`, `recall_memory`, `propose_memory`, and
+    `create_report`, each re-authorized on every call, with side effects keyed by the tool invocation;
+  - iteration limits, deadlines, token and cost budgets on the execution tree, cancellation, pause, resume, and
+    retry from the last checkpoint; optional JSON Schema output with one correction turn;
+  - heartbeats, stale-run takeover, and a sweeper, so a killed worker resumes without repeating completed side
+    effects (ADR-0023).
+- Idempotent submission with `Idempotency-Key` (replay `200`, different payload `409`).
+- Execution timeline over Server-Sent Events with opaque resumable cursors that never skip events committed
+  out of order by parallel sub-agents.
+- Skills: `SKILL.md` packages with YAML frontmatter, validation, warnings for permission-changing wording and
+  scripts (never executed), immutable semver versions, a bundled catalog (`skills/`), and a hard rule that
+  skills cannot grant tools (ADR-0024).
+- Long-term memory that agents can only propose; people approve, reject, add, search, delete, and export it;
+  personal data is refused; expired memory is purged (ADR-0025).
+- Control plane permissions `agent:read`, `agent:configure`, `agent:execute`, `memory:read`, and
+  `memory:manage`, mapped to the system roles.
+- Dashboard: Agents (create, versions, default agents, run), Executions (list, detail with sub-agents, tool
+  calls, artifacts, usage, controls, and a live timeline read with `fetch` streaming), Skills (catalog,
+  validation, versions), and Memory (review queue, search, add, delete, export).
+- Compose services `agent-migrate`, `agent-engine` (port 8304), and `agent-worker`; edge route
+  `/api/v1/agents` without response buffering; CI coverage gate, image build, and Trivy scan for the agent
+  engine.
+- ADRs 0022–0025; OpenAPI schema `docs/api/openapi/agent-engine.json`.
+
 ### Added — Phase 3 (knowledge engine)
 - `services/knowledge-engine` (FastAPI API, Celery worker, migration job) owning the `nexus_knowledge` database:
   knowledge bases, documents, versions, chunks, and an audit outbox (ADR-0018).
@@ -143,6 +176,8 @@ All notable changes to this project are documented here. The format follows
   - README screenshots for the new pages, including a real LM Studio answer.
 
 ### Changed
+- Agent and skill definitions are owned by the agent engine instead of the control plane (ADR-0022).
+- Coverage for the agent engine traces SQLAlchemy's greenlets, so lines after `await` are measured.
 - A workspace is addressable with any workspace-level permission instead of only `workspace:read`, so API
   keys scoped to `model:invoke` can call the gateway.
 

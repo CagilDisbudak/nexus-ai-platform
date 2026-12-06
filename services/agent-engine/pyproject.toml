@@ -49,3 +49,9 @@ nexus_postgres_url_env = "NEXUS_AGENTS_DATABASE_URL"
 nexus_env = [
   "NEXUS_AGENTS_ENVIRONMENT=test",
 ]
+
+[tool.coverage.run]
+branch = true
+# SQLAlchemy's asyncio layer runs ORM code in greenlets; without this, lines after awaits are not traced.
+concurrency = ["greenlet", "thread"]
+omit = ["*/migrations/*"]

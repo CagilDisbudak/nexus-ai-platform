@@ -119,6 +119,7 @@ async def skill_snapshot(session: AsyncSession, version: AgentVersion) -> list[d
             "name": s.metadata_.get("name"),
             "version": s.version,
             "allowed_tools": s.allowed_tools,
+            "content_hash": s.content_hash,
         }
         for s in rows.scalars()
     ]
@@ -158,7 +159,8 @@ async def submit(
                     "This Idempotency-Key was already used with a different request.",
                 )
             existing = await session.get(Execution, record.execution_id)
-            assert existing is not None  # noqa: S101 - cascade keeps them together
+            if existing is None:  # cascade keeps them together
+                raise RuntimeError("The idempotency record points to a missing execution.")
             return existing, False
 
     agent, version = await resolve_agent(
@@ -301,7 +303,8 @@ async def create_child(
             .on_conflict_do_nothing()
         )
         child = await session.get(Execution, child_id)
-        assert child is not None  # noqa: S101 - just inserted
+        if child is None:  # just inserted
+            raise RuntimeError("The child execution is missing after it was created.")
         emit(
             session,
             child,

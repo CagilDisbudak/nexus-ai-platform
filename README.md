@@ -13,10 +13,10 @@
 
 ---
 
-> **Project status: Phase 3 (knowledge engine) complete; Phase 4 next.** The control plane (identity,
-> tenancy, access control, audit), the LLM gateway, the knowledge engine (documents and cited answers), and
-> the dashboard are implemented and tested. Agents, MCP tools, and workflows arrive in Phases 4–10 as
-> described in the [roadmap](ROADMAP.md). Nothing in
+> **Project status: Phase 4 (agent engine) complete; Phase 5 next.** The control plane (identity,
+> tenancy, access control, audit), the LLM gateway, the knowledge engine (documents and cited answers), the
+> agent engine (multi-agent executions, skills, memory), and the dashboard are implemented and tested. MCP
+> tools, approvals, and workflows arrive in Phases 5–10 as described in the [roadmap](ROADMAP.md). Nothing in
 > this README describes functionality that does not exist yet unless it is explicitly marked as planned.
 
 <p align="center">
@@ -49,6 +49,10 @@ giving up control. NexusAI is designed around that constraint:
 | Simulated provider | A deterministic provider for offline development and resilience demonstrations, labeled `simulated` in every response, with fault injection |
 | Knowledge bases | Upload PDF, DOCX, Markdown, text, HTML, and CSV (type checked from content, unsafe files rejected); background ingestion with live progress, retries, versions, and deduplication; fixed, recursive, token, and Markdown-heading chunking; local embeddings (sentence-transformers MiniLM on ONNX Runtime), no download at runtime |
 | Cited answers | Questions answered only from a workspace's documents, with citations to document, version, section, page, and passage. Generative answers go through the LLM gateway (permissions, budgets, data classification apply); extractive answers quote passages without a model. Unsupported questions get an explicit insufficient-evidence response; invented citations are removed |
+| Agents | Versioned agents (system prompt, model, tools, sub-agents, skills, knowledge bases, memory, output schema, budgets); default Supervisor and Research agents; executions on LangGraph with PostgreSQL checkpoints, parallel sub-agents, and a live timeline in the dashboard |
+| Reliable executions | Lifecycle state machine; iteration limits, deadlines, token and cost budgets, cancellation, pause, resume, and retry; a killed worker resumes from the last checkpoint without repeating completed side effects; idempotent submission with `Idempotency-Key` |
+| Agent security | Agents act for their requester through short-lived delegation tokens limited to one workspace and the scopes they need; every tool call is re-authorized and audited; skills cannot grant tools; long-term memory is used only after a person approves it, and personal data is refused |
+| Skills | `SKILL.md` packages with validation, warnings for suspicious instructions, immutable semantic versions, and a bundled catalog; scripts are stored for review and never executed |
 | Tenant-safe retrieval | Every vector query carries the organization and workspace filter in Qdrant, and every hit is re-checked in PostgreSQL; cross-tenant tests prove isolation |
 | Authentication | Registration and login (Argon2id), RS256 access tokens bound to server-side sessions, rotating refresh tokens with reuse detection, logout, session management, password change that revokes other sessions, JWKS endpoint, rate limiting |
 | Tenancy | Organizations with a default workspace, memberships, workspaces with data classification |
@@ -56,15 +60,24 @@ giving up control. NexusAI is designed around that constraint:
 | API keys | Personal keys with scopes limited to the owner's permissions, optional workspace binding, expiry, revocation; secrets stored as keyed hashes |
 | Audit | Append-only audit trail (API, ORM guard, PostgreSQL trigger), keyed integrity hashes, redaction, retention purge, filtered queries |
 | Platform | Structured JSON logs with correlation IDs, RFC 9457 problem details, OpenAPI schema, health probes, hardened containers, CI with security scanning |
-| Dashboard | Sign-in, onboarding, organization and workspace switching, members and roles, workspaces, API keys, audit log, sessions and security settings; model providers and models, a streaming Playground, LLM usage and budgets; knowledge bases with uploads, ingestion progress, versions, chunks, and an Ask panel with clickable citations |
+| Dashboard | Sign-in, onboarding, organization and workspace switching, members and roles, workspaces, API keys, audit log, sessions and security settings; model providers and models, a streaming Playground, LLM usage and budgets; knowledge bases with uploads, ingestion progress, versions, chunks, and an Ask panel with clickable citations; agents, executions with a live timeline and controls, skills, and memory review |
 
 ### Screenshots
 
 Captured from the running application with synthetic data
 (`NEXUS_CAPTURE_SCREENSHOTS=1 pnpm --dir apps/dashboard test:e2e readme-screenshots` regenerates them). The
-Playground and knowledge answers are real output from a local model (Qwen 3.6 35B-A3B in LM Studio).
+Playground, knowledge answers, and the agent execution are real output from a local model (Qwen 3.6 35B-A3B in
+LM Studio).
 
 <table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/14-agent-execution.png" alt="A Supervisor agent execution that delegated to two Research agents, with the answer, live timeline, usage, sub-agents, and the saved report" /><br /><sub>A multi-agent execution: Supervisor → two Research agents → saved report, with a live timeline</sub></td>
+    <td width="50%"><img src="docs/assets/screenshots/15-agents.png" alt="Agents page with the default Research and Supervisor agents, their tools, and run buttons" /><br /><sub>Versioned agents with their tools and sub-agents</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/16-skills.png" alt="Installed skills with versions, requested tools, and security classification" /><br /><sub>Skills: versioned instruction packages that can ask for tools but never grant them</sub></td>
+    <td width="50%"><img src="docs/assets/screenshots/17-memory.png" alt="Memory page with a review queue for agent proposals and approved memories" /><br /><sub>Long-term memory: agents propose, people approve</sub></td>
+  </tr>
   <tr>
     <td width="50%"><img src="docs/assets/screenshots/13-knowledge-answer.png" alt="Question answered from a knowledge base by a local model, with clickable citations to the exact passages" /><br /><sub>Answers from your documents, with citations to the exact passages</sub></td>
     <td width="50%"><img src="docs/assets/screenshots/12-knowledge-base.png" alt="Knowledge base with ready documents, embedding model, chunking settings, and upload area" /><br /><sub>Knowledge base: uploads, ingestion status, embedding and chunking settings</sub></td>
@@ -101,7 +114,14 @@ flowchart LR
     ke -- "authorize, audit" --> cp
     ke -- "generative answers<br/>(caller's credential)" --> gw
     ke -- "jobs" --> mq[["RabbitMQ"]] --> kw["Knowledge worker<br/>(Celery, ONNX embeddings)"]
-    cp --> pg[("PostgreSQL 18<br/>nexus_control · nexus_gateway · nexus_knowledge")]
+    edge -- "/api/v1/agents (SSE)" --> ae["Agent engine<br/>(FastAPI)"]
+    ae -- "authorize, delegation tokens, audit" --> cp
+    ae -- "executions" --> mq --> aw["Agent worker<br/>(Celery, LangGraph)"]
+    aw -- "model calls<br/>(delegation token)" --> gw
+    aw -- "knowledge search" --> ke
+    aw --> pg
+    ae --> pg
+    cp --> pg[("PostgreSQL 18<br/>nexus_control · nexus_gateway · nexus_knowledge · nexus_agents")]
     gw --> pg
     ke --> pg
     kw --> pg
@@ -117,6 +137,9 @@ the caller's credential to the control plane's internal authorization API and de
 transactional outbox ([ADR-0014](docs/adr/0014-service-to-service-authorization-and-audit.md)). Ingestion runs
 as idempotent background jobs ([ADR-0018](docs/adr/0018-knowledge-ingestion-pipeline.md)); retrieval is
 tenant-scoped in Qdrant and re-checked in PostgreSQL ([ADR-0019](docs/adr/0019-qdrant-vector-retrieval.md)).
+Agent executions run in workers with LangGraph checkpoints in PostgreSQL and act for their requester through
+delegation tokens ([ADR-0022](docs/adr/0022-agent-engine-ownership-and-delegated-authorization.md),
+[ADR-0023](docs/adr/0023-agent-execution-engine.md)).
 
 The full target architecture — seven logical planes, deployment units, data ownership, and consistency
 model — is described in [ARCHITECTURE.md](ARCHITECTURE.md). Key decisions are recorded as
@@ -134,8 +157,8 @@ make up          # creates .env with generated secrets, builds images, starts th
 
 Open <http://localhost:8300>, create an account, and create your first organization. Interactive API
 documentation is available at <http://localhost:8300/api/v1/docs> (control plane) and
-<http://localhost:8300/api/v1/llm/docs> (LLM gateway), and <http://localhost:8300/api/v1/knowledge/docs>
-(knowledge engine).
+<http://localhost:8300/api/v1/llm/docs> (LLM gateway), <http://localhost:8300/api/v1/knowledge/docs>
+(knowledge engine), and <http://localhost:8300/api/v1/agents/docs> (agent engine).
 
 | Service | Address |
 |---|---|
@@ -143,6 +166,7 @@ documentation is available at <http://localhost:8300/api/v1/docs> (control plane
 | Control plane (direct, development) | <http://127.0.0.1:8301> |
 | LLM gateway (direct, development) | <http://127.0.0.1:8302> |
 | Knowledge engine (direct, development) | <http://127.0.0.1:8303> |
+| Agent engine (direct, development) | <http://127.0.0.1:8304> |
 | RabbitMQ / Qdrant / object storage (S3) | `127.0.0.1:56372` / `127.0.0.1:56333` / `127.0.0.1:56390` |
 | PostgreSQL / Redis | `127.0.0.1:55432` / `127.0.0.1:56379` |
 
@@ -160,6 +184,10 @@ the same Docker gateway address; the secure default outside `.env` is 5 per hour
 Without a local model, add the built-in deterministic provider: it works offline and labels every response as
 simulated.
 
+To try agents: open **Agents → Install default agents**, then run the **Supervisor** with a question about a
+document in one of your knowledge bases. Agents call tools, so register the model with tool support enabled.
+The execution page streams the timeline as the Supervisor delegates to the Research agent.
+
 To grant yourself platform administration (an installation-level role without tenant data access):
 
 ```sh
@@ -174,6 +202,8 @@ make dev-api     # Django on the host (port 8301) against the Compose databases
 make dev-gateway # LLM gateway on the host (port 8302) against the Compose database and control plane
 make dev-knowledge         # knowledge engine API on the host (port 8303) against the Compose services
 make dev-knowledge-worker  # ingestion worker on the host
+make dev-agents            # agent engine API on the host (port 8304) against the Compose services
+make dev-agents-worker     # agent execution worker on the host
 make dev-web     # Vite dev server (port 8305) proxying /api to the control plane and gateway
 make check       # lint, type checks, tests, build, OpenAPI drift check
 make help        # all targets
@@ -185,6 +215,8 @@ make help        # all targets
 | `apps/dashboard` | React + TypeScript dashboard |
 | `services/llm-gateway` | LLM gateway (`nexus_gateway`: providers, routing, resilience, budgets, usage) |
 | `services/knowledge-engine` | Knowledge engine (`nexus_knowledge`: ingestion, chunking, embeddings, retrieval, cited answers) |
+| `services/agent-engine` | Agent engine (`nexus_agents`: agents, skills, LangGraph executions, tools, memory) |
+| `skills` | Bundled example skills offered by the skill catalog |
 | `packages/nexus-service` | Shared FastAPI building blocks (request context, problem details, authorization, audit outbox) |
 | `packages/nexus-common` | Shared Python utilities (UUIDv7, structured logging, redaction) |
 | `packages/nexus-testing` | Shared pytest plugin (real PostgreSQL via Testcontainers) |
@@ -195,9 +227,9 @@ make help        # all targets
 
 | Suite | Command | Notes |
 |---|---|---|
-| Backend | `make test-backend` | Pytest on real PostgreSQL 18 (Testcontainers, or `NEXUS_DATABASE_URL` / `NEXUS_GATEWAY_DATABASE_URL`). Control plane: authentication, authorization, cross-tenant isolation, concurrency, audit immutability. Gateway: routing and fallback, circuit breakers, concurrent budget reservations, data classification, LiteLLM over real HTTP. Knowledge engine (real Qdrant; SeaweedFS for S3): extraction, chunking, ingestion failures and retries, versions, cross-tenant retrieval, cited answers; opt-in run with the real embedding model (`NEXUS_KNOWLEDGE_TEST_REAL_EMBEDDINGS=1`). Coverage gate 80% |
+| Backend | `make test-backend` | Pytest on real PostgreSQL 18 (Testcontainers, or `NEXUS_DATABASE_URL` / `NEXUS_GATEWAY_DATABASE_URL`). Control plane: authentication, authorization, cross-tenant isolation, concurrency, audit immutability. Gateway: routing and fallback, circuit breakers, concurrent budget reservations, data classification, LiteLLM over real HTTP. Knowledge engine (real Qdrant; SeaweedFS for S3): extraction, chunking, ingestion failures and retries, versions, cross-tenant retrieval, cited answers; opt-in run with the real embedding model (`NEXUS_KNOWLEDGE_TEST_REAL_EMBEDDINGS=1`). Agent engine (real checkpointer): multi-agent runs, crash and resume without repeated side effects, limits, controls, idempotency, tool permissions, skills, memory approval, SSE ordering. Coverage gate 80% |
 | Frontend | `make test-frontend` | Vitest + Testing Library (API client token refresh, route guards, forms) |
-| End-to-end | `make test-e2e` | Playwright against the running stack: onboarding (register → organization → workspace → members → sign out) the gateway flow (simulated provider → model → streamed Playground answer → usage), and the knowledge flow (create knowledge base → upload → ready → cited answer → insufficient evidence). An opt-in spec runs the gateway flow against a real LM Studio model (`NEXUS_E2E_LM_STUDIO_URL`, `NEXUS_E2E_LM_STUDIO_MODEL`) |
+| End-to-end | `make test-e2e` | Playwright against the running stack: onboarding (register → organization → workspace → members → sign out) the gateway flow (simulated provider → model → streamed Playground answer → usage), the knowledge flow (create knowledge base → upload → ready → cited answer → insufficient evidence), and the agents flow (default agents → skill catalog and validation → memory → execution with a live timeline). An opt-in spec runs the gateway flow against a real LM Studio model (`NEXUS_E2E_LM_STUDIO_URL`, `NEXUS_E2E_LM_STUDIO_MODEL`) |
 | Security | `make security` | Bandit and Trivy |
 
 ## Security model
@@ -206,7 +238,9 @@ Passwords use Argon2id; access tokens are short-lived RS256 JWTs bound to revoca
 rotate and live in `HttpOnly`, `SameSite=Strict` cookies; API keys are hashed and scope-limited; every query
 on tenant data is scoped to the caller's organization; audit events are append-only. Model provider
 credentials are encrypted with AES-256-GCM and never returned, and the LLM gateway authorizes every call
-through the control plane and enforces each workspace's data classification before routing. Details:
+through the control plane and enforces each workspace's data classification before routing. Agents act only
+through delegation tokens limited to their requester's current permissions in one workspace; every tool call
+is re-authorized and audited. Details:
 [identity and access](docs/security/identity-and-access.md), [security policy](SECURITY.md).
 NexusAI makes no regulatory compliance claims.
 
@@ -218,7 +252,7 @@ NexusAI makes no regulatory compliance claims.
 | 1 | Foundation: identity, tenancy, RBAC, audit, dashboard shell, CI | Done |
 | 2 | LLM gateway (LiteLLM, local models via LM Studio/Ollama, budgets, fallbacks) | Done |
 | 3 | Knowledge engine (ingestion, embeddings, Qdrant, cited RAG) | Done |
-| 4 | Agent engine (LangGraph, checkpoints, skills, live timeline) | Planned |
+| 4 | Agent engine (LangGraph, checkpoints, skills, live timeline) | Done |
 | 5 | MCP integration hub and human approvals | Planned |
 | 6 | Code intelligence and the Agentic SDLC demonstration | Planned |
 | 7 | Advanced RAG strategies and evaluation lab | Planned |
@@ -232,8 +266,10 @@ Acceptance criteria for every phase are listed in [ROADMAP.md](ROADMAP.md); curr
 
 ## Known limitations
 
-- Agents, MCP tools, and workflows are not implemented yet (Phases 4–8). Advanced retrieval (hybrid, reranking,
-  GraphRAG) and evaluation arrive in Phase 7.
+- MCP tools, approvals, and workflows are not implemented yet (Phases 5–8); agents use five built-in tools.
+  Advanced retrieval (hybrid, reranking, GraphRAG) and evaluation arrive in Phase 7.
+- After a worker crash, an execution is taken over once its heartbeat is stale (about two minutes by default).
+  Sub-agents run inside their parent's worker. Memory recall uses full-text search, not embeddings.
 - Scanned PDFs without a text layer are rejected (no OCR). The default embedding model is English-only.
 - The OpenAI, Anthropic, Gemini, and Bedrock providers are configured through LiteLLM but have not been
   verified against live accounts. Local inference was verified with LM Studio.
