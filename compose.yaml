@@ -28,7 +28,7 @@ x-control-plane-env: &control-plane-env
   NEXUS_LOG_FORMAT: json
   # Development signing keys persist in the control-plane-keys volume (production mounts a key file).
   NEXUS_JWT_KEY_DIR: /var/lib/nexus/keys
-  NEXUS_INTERNAL_SERVICE_TOKENS: llm-gateway:${NEXUS_LLM_GATEWAY_SERVICE_TOKEN:?missing}
+  NEXUS_INTERNAL_SERVICE_TOKENS: llm-gateway:${NEXUS_LLM_GATEWAY_SERVICE_TOKEN:?missing},knowledge-engine:${NEXUS_KNOWLEDGE_SERVICE_TOKEN:?Run `make env` to add the knowledge engine settings}
   GUNICORN_FORWARDED_ALLOW_IPS: "*"
 
 x-llm-gateway-env: &llm-gateway-env
@@ -40,6 +40,23 @@ x-llm-gateway-env: &llm-gateway-env
   NEXUS_GATEWAY_TRUSTED_PROXY_COUNT: "1"
   NEXUS_GATEWAY_LOG_LEVEL: ${NEXUS_LOG_LEVEL:-INFO}
   NEXUS_GATEWAY_LOG_FORMAT: json
+
+x-knowledge-env: &knowledge-env
+  NEXUS_KNOWLEDGE_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
+  NEXUS_KNOWLEDGE_DATABASE_URL: postgresql://nexus_knowledge:${NEXUS_KNOWLEDGE_DB_PASSWORD:?Run `make env` to add the knowledge engine settings}@postgres:5432/nexus_knowledge
+  NEXUS_KNOWLEDGE_SERVICE_TOKEN: ${NEXUS_KNOWLEDGE_SERVICE_TOKEN:?missing}
+  NEXUS_KNOWLEDGE_CONTROL_PLANE_URL: http://control-plane:8000
+  NEXUS_KNOWLEDGE_LLM_GATEWAY_URL: http://llm-gateway:8000
+  NEXUS_KNOWLEDGE_BROKER_URL: amqp://nexus:${NEXUS_RABBITMQ_PASSWORD:?missing}@rabbitmq:5672/nexus
+  NEXUS_KNOWLEDGE_QDRANT_URL: http://qdrant:6333
+  NEXUS_KNOWLEDGE_QDRANT_API_KEY: ${NEXUS_QDRANT_API_KEY:?missing}
+  NEXUS_KNOWLEDGE_OBJECT_STORE: s3
+  NEXUS_KNOWLEDGE_S3_ENDPOINT_URL: http://object-store:8333
+  NEXUS_KNOWLEDGE_S3_ACCESS_KEY: ${NEXUS_S3_ACCESS_KEY:?missing}
+  NEXUS_KNOWLEDGE_S3_SECRET_KEY: ${NEXUS_S3_SECRET_KEY:?missing}
+  NEXUS_KNOWLEDGE_TRUSTED_PROXY_COUNT: "1"
+  NEXUS_KNOWLEDGE_LOG_LEVEL: ${NEXUS_LOG_LEVEL:-INFO}
+  NEXUS_KNOWLEDGE_LOG_FORMAT: json
 
 services:
   postgres:
@@ -69,6 +86,7 @@ services:
       PGPASSWORD: ${NEXUS_POSTGRES_ADMIN_PASSWORD:?missing}
       NEXUS_CONTROL_DB_PASSWORD: ${NEXUS_CONTROL_DB_PASSWORD:?missing}
       NEXUS_GATEWAY_DB_PASSWORD: ${NEXUS_GATEWAY_DB_PASSWORD:?missing}
+      NEXUS_KNOWLEDGE_DB_PASSWORD: ${NEXUS_KNOWLEDGE_DB_PASSWORD:?missing}
     volumes:
       - ./infrastructure/docker/postgres/provision.sh:/opt/nexus/provision.sh:ro
     depends_on:
@@ -158,6 +176,128 @@ services:
     mem_limit: 768m
     restart: unless-stopped
 
+  rabbitmq:
+    image: rabbitmq:4.4.1-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: nexus
+      RABBITMQ_DEFAULT_PASS: ${NEXUS_RABBITMQ_PASSWORD:?missing}
+      RABBITMQ_DEFAULT_VHOST: nexus
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:${NEXUS_RABBITMQ_PORT:-56372}:5672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    environment:
+      QDRANT__SERVICE__API_KEY: ${NEXUS_QDRANT_API_KEY:?missing}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    ports:
+      - "127.0.0.1:${NEXUS_QDRANT_PORT:-56333}:6333"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    restart: unless-stopped
+
+  # S3-compatible object storage (SeaweedFS; ADR-0018). The identity file is generated from .env at start.
+  object-store:
+    image: chrislusf/seaweedfs:4.56
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        umask 077; printf '{"identities":[{"name":"nexus","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","List","Tagging","Write"]}]}'
+        "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" > /tmp/s3.json
+        && exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json -volume.max=0 -master.volumeSizeLimitMB=1024 -master.telemetry=false
+    environment:
+      S3_ACCESS_KEY: ${NEXUS_S3_ACCESS_KEY:?missing}
+      S3_SECRET_KEY: ${NEXUS_S3_SECRET_KEY:?missing}
+    volumes:
+      - object-store-data:/data
+    ports:
+      - "127.0.0.1:${NEXUS_S3_PORT:-56390}:8333"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9333/cluster/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    restart: unless-stopped
+
+  knowledge-migrate:
+    image: nexus/knowledge-engine:local
+    build:
+      context: .
+      dockerfile: services/knowledge-engine/Dockerfile
+    command: ["nexus-knowledge", "migrate"]
+    environment: *knowledge-env
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    <<: *hardening
+    mem_limit: 512m
+    restart: "no"
+
+  knowledge-engine:
+    image: nexus/knowledge-engine:local
+    environment: *knowledge-env
+    ports:
+      - "127.0.0.1:${NEXUS_KNOWLEDGE_PORT:-8303}:8000"
+    depends_on:
+      knowledge-migrate:
+        condition: service_completed_successfully
+      control-plane:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      object-store:
+        condition: service_healthy
+    <<: *hardening
+    mem_limit: 768m
+    restart: unless-stopped
+
+  knowledge-worker:
+    image: nexus/knowledge-engine:local
+    command: ["nexus-knowledge", "worker", "--concurrency", "1"]
+    environment: *knowledge-env
+    # The worker serves no HTTP; it is healthy when it answers a ping through the broker.
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A nexus_knowledge.worker inspect ping -d \"celery@$$HOSTNAME\" --timeout 10 >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 20s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      knowledge-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      object-store:
+        condition: service_healthy
+    <<: *hardening
+    mem_limit: 1g
+    restart: unless-stopped
+
   dashboard:
     image: nexus/dashboard:local
     build:
@@ -177,6 +317,8 @@ services:
         condition: service_healthy
       llm-gateway:
         condition: service_healthy
+      knowledge-engine:
+        condition: service_healthy
       dashboard:
         condition: service_healthy
     <<: *hardening
@@ -186,3 +328,6 @@ services:
 volumes:
   postgres-data:
   control-plane-keys:
+  rabbitmq-data:
+  qdrant-data:
+  object-store-data:

@@ -1,0 +1,76 @@
+# syntax=docker/dockerfile:1.7
+# NexusAI knowledge engine image (API, Celery worker, migrations). Build context: repository root.
+
+ARG PYTHON_IMAGE=python:3.13.18-slim-trixie
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.13
+
+FROM ${UV_IMAGE} AS uv
+
+FROM ${PYTHON_IMAGE} AS builder
+COPY --from=uv /uv /bin/uv
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+WORKDIR /src
+
+# Dependency layer: lockfile and every workspace member's metadata (uv resolves the whole workspace).
+COPY pyproject.toml uv.lock ./
+COPY apps/control-plane/pyproject.toml apps/control-plane/pyproject.toml
+COPY services/llm-gateway/pyproject.toml services/llm-gateway/pyproject.toml
+COPY services/knowledge-engine/pyproject.toml services/knowledge-engine/pyproject.toml
+COPY packages/nexus-common/pyproject.toml packages/nexus-common/pyproject.toml
+COPY packages/nexus-service/pyproject.toml packages/nexus-service/pyproject.toml
+COPY packages/nexus-testing/pyproject.toml packages/nexus-testing/pyproject.toml
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-workspace --package nexus-knowledge-engine
+
+COPY packages/nexus-common/src packages/nexus-common/src
+COPY packages/nexus-service/src packages/nexus-service/src
+COPY services/knowledge-engine/src services/knowledge-engine/src
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-editable --package nexus-knowledge-engine
+
+# The embedding model is part of the image, so the service never downloads anything at runtime.
+ARG EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+RUN NEXUS_KNOWLEDGE_ENVIRONMENT=test \
+    NEXUS_KNOWLEDGE_EMBEDDING_MODEL=${EMBEDDING_MODEL} \
+    NEXUS_KNOWLEDGE_EMBEDDING_CACHE_DIR=/opt/models \
+    HF_HOME=/tmp/huggingface \
+    /opt/venv/bin/nexus-knowledge download-model \
+    && rm -rf /tmp/huggingface
+
+FROM ${PYTHON_IMAGE} AS runtime
+ARG EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+LABEL org.opencontainers.image.title="nexus-knowledge-engine" \
+      org.opencontainers.image.description="NexusAI knowledge engine: ingestion, embeddings, retrieval, cited answers" \
+      org.opencontainers.image.licenses="MIT"
+
+# Apply Debian security updates published after the base image was built, and remove pip (unused at runtime).
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* /usr/local/lib/python3.13/site-packages/pip* /usr/local/bin/pip* \
+    && groupadd --system --gid 10001 nexus \
+    && useradd --system --uid 10001 --gid nexus --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin nexus
+
+COPY --from=builder /opt/venv /opt/venv
+COPY --from=builder /opt/models /opt/models
+
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    NEXUS_KNOWLEDGE_EMBEDDING_MODEL=${EMBEDDING_MODEL} \
+    NEXUS_KNOWLEDGE_EMBEDDING_CACHE_DIR=/opt/models \
+    HF_HOME=/tmp/huggingface \
+    HF_HUB_OFFLINE=1
+
+USER 10001:10001
+WORKDIR /tmp
+EXPOSE 8000
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
+  CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).status == 200 else 1)"]
+
+# The API listens on all interfaces of the container's own network namespace so the edge can reach it;
+# Compose publishes the port on 127.0.0.1 only. The worker and migration job override the command.
+CMD ["nexus-knowledge", "serve", "--host", "0.0.0.0"]

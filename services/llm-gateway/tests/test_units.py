@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from nexus_gateway.errors import ProblemError
 from nexus_gateway.providers.deterministic import DeterministicProvider, instance_for_schema
 from nexus_gateway.providers.types import (
     ChatRequest,
@@ -34,6 +33,7 @@ from nexus_gateway.security.crypto import (
     credential_hint,
 )
 from nexus_gateway.security.outbound import ensure_destination_allowed
+from nexus_service.errors import ProblemError
 
 ORG, PROVIDER = uuid.uuid4(), uuid.uuid4()
 

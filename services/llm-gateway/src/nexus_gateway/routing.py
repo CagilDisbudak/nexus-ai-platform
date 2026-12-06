@@ -12,9 +12,9 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Literal
 
-from nexus_gateway.errors import ProblemError
 from nexus_gateway.models import ModelDeployment
 from nexus_gateway.providers.registry import classification_permits
+from nexus_service.errors import ProblemError
 
 Strategy = Literal["priority", "lowest_latency", "lowest_cost", "highest_quality"]
 
