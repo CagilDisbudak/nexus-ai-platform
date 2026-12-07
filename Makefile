@@ -27,10 +27,16 @@ install: ## Install Python (uv) and dashboard (pnpm) dependencies from lockfiles
 	$(PNPM) install --frozen-lockfile
 
 ## --- Docker Compose ----------------------------------------------------------------------------
-.PHONY: up down logs ps restart
+.PHONY: up up-enterprise down logs ps restart
 up: env ## Build and start the core environment (http://localhost:8300)
 	$(COMPOSE) up -d --build --wait
 	@echo "NexusAI is running at http://localhost:$${NEXUS_HTTP_PORT:-8300}"
+
+up-enterprise: env ## Start the core environment plus Elasticsearch and Neo4j (hybrid retrieval, GraphRAG)
+	NEXUS_KNOWLEDGE_LEXICAL_URL=http://elasticsearch:9200 NEXUS_KNOWLEDGE_GRAPH_URL=bolt://neo4j:7687 \
+		$(COMPOSE) --profile enterprise up -d --build --wait
+	@echo "NexusAI (enterprise profile) is running at http://localhost:$${NEXUS_HTTP_PORT:-8300}"
+	@echo "Index earlier documents: docker compose exec knowledge-worker nexus-knowledge rebuild-lexical (and rebuild-graph)"
 
 down: ## Stop the environment (data volumes are kept)
 	$(COMPOSE) down

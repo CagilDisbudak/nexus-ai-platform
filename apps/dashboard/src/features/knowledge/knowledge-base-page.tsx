@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/table";
 import { DocumentSheet } from "@/features/knowledge/document-sheet";
 import { EmbeddingSummary } from "@/features/knowledge/knowledge-page";
-import { isInProgress, STATUS_LABELS } from "@/features/knowledge/labels";
+import { ACCEPTED_FORMATS, isInProgress, STATUS_LABELS } from "@/features/knowledge/labels";
 import { UploadPanel } from "@/features/knowledge/upload-panel";
 import { VersionProgress } from "@/features/knowledge/version-status";
 import { type KnowledgeContext, KnowledgeWorkspaceGate } from "@/features/knowledge/workspace-gate";
@@ -199,7 +199,7 @@ function KnowledgeBaseDetail({ workspace, permissions }: KnowledgeContext) {
               title={status === ALL && !search.trim() ? "No documents yet" : "No documents match"}
               description={
                 canManage
-                  ? "Upload PDF, DOCX, Markdown, text, HTML, or CSV files above."
+                  ? `Upload ${ACCEPTED_FORMATS} files above.`
                   : "Documents appear here once someone with knowledge:manage uploads them."
               }
               className="m-4 border-0"

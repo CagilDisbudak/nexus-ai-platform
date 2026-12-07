@@ -147,6 +147,19 @@ PERMISSIONS: tuple[PermissionDefinition, ...] = (
         "Ask questions answered from knowledge bases (generative answers also need model:invoke).",
     ),
     PermissionDefinition(
+        "evaluation:read",
+        ScopeLevel.WORKSPACE,
+        "knowledge",
+        "View RAG evaluation datasets, runs, results, and exports.",
+    ),
+    PermissionDefinition(
+        "evaluation:manage",
+        ScopeLevel.WORKSPACE,
+        "knowledge",
+        "Create and import evaluation datasets; start, cancel, resume, and delete evaluation runs "
+        "(runs also need knowledge:query, and model:invoke for model-based strategies or judges).",
+    ),
+    PermissionDefinition(
         "agent:read",
         ScopeLevel.WORKSPACE,
         "agents",
@@ -276,7 +289,7 @@ ROLES: tuple[RoleDefinition, ...] = (
         _READ_COMMON
         | {"api_key:create"}
         | {"model:read", "model:invoke"}
-        | {"knowledge:read", "knowledge:query"}
+        | {"knowledge:read", "knowledge:query", "evaluation:read"}
         | {"agent:read", "agent:execute", "memory:read"}
         | {"integration:read", "tool:execute_read", "tool:execute_write", "approval:read"}
         | {"repository:read", "repository:manage", "sandbox:execute"},
@@ -290,6 +303,7 @@ ROLES: tuple[RoleDefinition, ...] = (
         | {"api_key:create"}
         | {"model:read", "model:configure", "model:invoke", "usage:read"}
         | {"knowledge:read", "knowledge:manage", "knowledge:query"}
+        | {"evaluation:read", "evaluation:manage"}
         | {"agent:read", "agent:configure", "agent:execute", "memory:read", "memory:manage"}
         | {"integration:read", "integration:manage", "tool:execute_read", "tool:execute_write"}
         | {"approval:read"}
@@ -302,7 +316,7 @@ ROLES: tuple[RoleDefinition, ...] = (
         ScopeLevel.ORGANIZATION,
         _READ_COMMON
         | {"api_key:create"}
-        | {"model:read", "usage:read", "knowledge:read"}
+        | {"model:read", "usage:read", "knowledge:read", "evaluation:read"}
         | {"agent:read", "agent:execute", "memory:read"}
         | {"integration:read", "tool:execute_read", "tool:execute_write", "approval:read"}
         | {"repository:read"},
@@ -314,7 +328,7 @@ ROLES: tuple[RoleDefinition, ...] = (
         ScopeLevel.ORGANIZATION,
         _READ_COMMON
         | {"api_key:create", "api_key:read", "audit:read"}
-        | {"model:read", "usage:read", "knowledge:read"}
+        | {"model:read", "usage:read", "knowledge:read", "evaluation:read"}
         | {"agent:read", "memory:read"}
         | {"integration:read", "approval:read", "approval:approve", "service_account:read"}
         | {"repository:read"},
@@ -326,7 +340,7 @@ ROLES: tuple[RoleDefinition, ...] = (
         ScopeLevel.ORGANIZATION,
         _READ_COMMON
         | {"api_key:create", "api_key:read", "audit:read"}
-        | {"model:read", "usage:read", "knowledge:read"}
+        | {"model:read", "usage:read", "knowledge:read", "evaluation:read"}
         | {"agent:read", "memory:read"}
         | {"integration:read", "approval:read", "service_account:read"}
         | {"repository:read"},
@@ -342,6 +356,7 @@ ROLES: tuple[RoleDefinition, ...] = (
                 "model:read",
                 "knowledge:read",
                 "knowledge:query",
+                "evaluation:read",
                 "agent:read",
                 "integration:read",
                 "repository:read",

@@ -67,6 +67,19 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: "w/:workspaceSlug/evaluations",
+                lazy: async () => ({
+                  Component: (await import("@/features/evaluations/evaluations-page"))
+                    .EvaluationsPage,
+                }),
+              },
+              {
+                path: "w/:workspaceSlug/evaluations/runs/:runId",
+                lazy: async () => ({
+                  Component: (await import("@/features/evaluations/run-page")).EvaluationRunPage,
+                }),
+              },
+              {
                 path: "w/:workspaceSlug/repositories",
                 lazy: async () => ({
                   Component: (await import("@/features/repositories/repositories-page"))

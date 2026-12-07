@@ -27,6 +27,7 @@ async def test_upload_ingest_and_answer_with_citations(env: Env, tenant: Tenant)
         "size": 1200,
         "overlap": 0,
         "unit": "characters",
+        "parent_size": None,
     }
 
     response = await upload(
@@ -311,7 +312,13 @@ async def test_knowledge_base_validation_and_updates(env: Env, tenant: Tenant) -
     )
     assert bad.status_code == 400
     kb = await create_kb(env, tenant, name="Handbook", chunking_strategy="token")
-    assert kb["chunking"] == {"strategy": "token", "size": 200, "overlap": 30, "unit": "tokens"}
+    assert kb["chunking"] == {
+        "strategy": "token",
+        "size": 200,
+        "overlap": 30,
+        "unit": "tokens",
+        "parent_size": None,
+    }
     duplicate = await env.client.post(
         "/api/v1/knowledge/bases",
         json={"workspace_id": str(tenant.workspace_id), "name": "Handbook"},

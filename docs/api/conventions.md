@@ -346,3 +346,17 @@ outside it receives `404`, a member without the permission `403`.
   number, chunk ID and index, section, page, passage, score), all retrieved `sources`, `model`, `usage`,
   `warnings`, and retrieval details. Gateway problems are passed on (`402 budget_exceeded`, `403`, and `409`
   when no model is eligible).
+
+## Phase 7 endpoint catalog (retrieval strategies, RAG Playground, evaluations)
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/api/v1/knowledge/strategies?workspace_id=…` (availability of each strategy here) | `knowledge:query` |
+| POST | `/api/v1/knowledge/playground` (1–8 strategies on one question) | `knowledge:query` (+ `model:invoke` at the gateway for model calls) |
+| POST | `/api/v1/knowledge/query` gains `strategy` and `rerank` (409 `strategy_unavailable`) | `knowledge:query` |
+| GET, POST | `/api/v1/knowledge/evaluations/datasets?workspace_id=…`; POST `/datasets/import` (multipart JSON, JSONL, CSV) | `evaluation:read`, `evaluation:manage` |
+| GET, PATCH, DELETE | `/api/v1/knowledge/evaluations/datasets/{id}`; GET, POST `/items`; DELETE `/items/{item_id}` | `evaluation:read`, `evaluation:manage` |
+| POST | `/api/v1/knowledge/evaluations/samples/banking-policies` (installs `examples/rag-benchmark`) | `evaluation:manage` + `knowledge:manage` |
+| GET, POST | `/api/v1/knowledge/evaluations/runs?workspace_id=…` (POST → 202, queued) | `evaluation:read`, `evaluation:manage` + `knowledge:query` |
+| GET, DELETE | `/api/v1/knowledge/evaluations/runs/{id}`; GET `/results?strategy=`; GET `/export?format=json|csv` | `evaluation:read`, `evaluation:manage` |
+| POST | `/api/v1/knowledge/evaluations/runs/{id}/cancel`, `/resume` (requester only) | `evaluation:manage` |

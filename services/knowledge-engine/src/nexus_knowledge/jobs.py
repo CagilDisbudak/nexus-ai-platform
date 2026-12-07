@@ -24,6 +24,7 @@ PURGE_DOCUMENT_TASK = "nexus_knowledge.purge_document"
 PURGE_KNOWLEDGE_BASE_TASK = "nexus_knowledge.purge_knowledge_base"
 INDEX_REPOSITORY_TASK = "nexus_knowledge.index_repository_version"
 PURGE_REPOSITORY_TASK = "nexus_knowledge.purge_repository"
+EVALUATE_TASK = "nexus_knowledge.run_evaluation"
 
 
 def create_celery(settings: Settings) -> Celery:
@@ -78,6 +79,7 @@ class JobQueue(Protocol):
     def purge_knowledge_base(self, knowledge_base_id: uuid.UUID) -> None: ...
     def index_repository(self, version_id: uuid.UUID, correlation_id: str) -> None: ...
     def purge_repository(self, repository_id: uuid.UUID) -> None: ...
+    def evaluate(self, run_id: uuid.UUID, correlation_id: str) -> None: ...
 
 
 class CeleryJobQueue:
@@ -101,3 +103,6 @@ class CeleryJobQueue:
 
     def purge_repository(self, repository_id: uuid.UUID) -> None:
         self._send(PURGE_REPOSITORY_TASK, [str(repository_id)])
+
+    def evaluate(self, run_id: uuid.UUID, correlation_id: str) -> None:
+        self._send(EVALUATE_TASK, [str(run_id), correlation_id])

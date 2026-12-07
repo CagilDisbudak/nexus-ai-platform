@@ -1,9 +1,15 @@
-"""Chunking strategies (RAG-004): fixed-size, recursive character, token-based, and Markdown heading.
+"""Chunking strategies (RAG-004): fixed-size, recursive character, token-based, Markdown heading, code-aware,
+and parent-child.
 
 Strategies work on character spans, never on copies, so every chunk keeps its exact offsets in the
 extracted text, its page, and the heading path of the section it starts in. Chunks never cross a page.
 Sizes are characters, except for the token strategy, which counts tokens of the embedding model's tokenizer
 (or a word/punctuation approximation for embedders without one).
+
+- `code` splits source files at Tree-sitter definition boundaries (`code_chunking`); other files fall back to
+  the Markdown heading strategy.
+- `parent_child` cuts heading-aware parents of `parent_size` characters and splits each into children of
+  `size` characters. Children are embedded and searched; the parent is the passage a model sees (ADR-0033).
 """
 
 from __future__ import annotations
@@ -13,6 +19,7 @@ import re
 from dataclasses import dataclass
 from typing import Protocol
 
+from nexus_knowledge.code_chunking import GRAMMAR_BY_MEDIA_TYPE, code_spans
 from nexus_knowledge.extraction import ExtractedDocument, Page
 
 PAGE_SEPARATOR = "\n\n"
@@ -21,13 +28,20 @@ SIZE_LIMITS = {
     "recursive": (100, 8000),
     "markdown": (100, 8000),
     "token": (16, 2048),
+    "code": (200, 8000),
+    "parent_child": (100, 4000),
 }
 DEFAULTS = {
     "fixed": (800, 100),
     "recursive": (800, 120),
     "markdown": (1200, 0),
     "token": (200, 30),
+    "code": (1500, 0),
+    "parent_child": (400, 50),
 }
+# Parent size for the parent-child strategy: default and upper bound (characters).
+DEFAULT_PARENT_SIZE = 1600
+MAX_PARENT_SIZE = 16000
 _SEPARATORS = ("\n\n", "\n", ". ", "? ", "! ", "; ", ", ", " ", "")
 _WORD = re.compile(r"\w+|[^\w\s]")
 
@@ -50,6 +64,7 @@ class ChunkingConfig:
     strategy: str
     size: int
     overlap: int
+    parent_size: int | None = None
 
     def validate(self) -> None:
         if self.strategy not in SIZE_LIMITS:
@@ -60,6 +75,13 @@ class ChunkingConfig:
             raise ValueError(f"Chunk size must be between {low} and {high} {unit}.")
         if not 0 <= self.overlap < self.size // 2 + 1:
             raise ValueError("Chunk overlap must be at least 0 and at most half the chunk size.")
+        if self.strategy == "parent_child":
+            if self.parent_size is None or not 2 * self.size <= self.parent_size <= MAX_PARENT_SIZE:
+                raise ValueError(
+                    f"Parent size must be between twice the chunk size and {MAX_PARENT_SIZE} characters."
+                )
+        elif self.parent_size is not None:
+            raise ValueError("A parent size applies only to the parent-child strategy.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +92,10 @@ class ChunkDraft:
     start: int
     end: int
     token_count: int
+    # "chunk", "parent" (parent-child; returned, never embedded), or "child" (embedded; returns its parent).
+    kind: str = "chunk"
+    # Index of the parent draft in the same list (children only); parents precede their children.
+    parent: int | None = None
 
 
 def _trim(text: str, span: Span) -> Span | None:
@@ -181,38 +207,75 @@ def _markdown_spans(page: Page, size: int, overlap: int) -> list[Span]:
     return spans
 
 
+def _code_spans(page: Page, size: int, overlap: int, grammar: str | None) -> list[Span]:
+    if grammar is None:
+        return _markdown_spans(page, size, overlap)
+    text = page.text
+    pieces = code_spans(
+        grammar, text, size, lambda start, end: _recursive_pieces(text, start, end, size, 1)
+    )
+    return _merge(pieces, size, overlap)
+
+
 def chunk_document(
-    document: ExtractedDocument, config: ChunkingConfig, tokenizer: Tokenizer
+    document: ExtractedDocument,
+    config: ChunkingConfig,
+    tokenizer: Tokenizer,
+    *,
+    media_type: str = "",
 ) -> list[ChunkDraft]:
     config.validate()
     drafts: list[ChunkDraft] = []
     base = 0
+
+    def add(page: Page, span: Span, kind: str = "chunk", parent: int | None = None) -> int | None:
+        trimmed = _trim(page.text, span)
+        if trimmed is None:
+            return None
+        start, end = trimmed
+        chunk_text = page.text[start:end]
+        drafts.append(
+            ChunkDraft(
+                text=chunk_text,
+                page=page.number,
+                section=page.section_at(start)[:500],
+                start=base + start,
+                end=base + end,
+                token_count=len(tokenizer.offsets(chunk_text)),
+                kind=kind,
+                parent=parent,
+            )
+        )
+        return len(drafts) - 1
+
     for page in document.pages:
         text = page.text
-        if config.strategy == "fixed":
-            spans = _fixed_spans(text, 0, len(text), config.size, config.overlap)
-        elif config.strategy == "recursive":
-            spans = _recursive_spans(text, 0, len(text), config.size, config.overlap)
-        elif config.strategy == "token":
-            spans = _token_spans(page, config.size, config.overlap, tokenizer)
+        if config.strategy == "parent_child":
+            parent_size = config.parent_size or DEFAULT_PARENT_SIZE
+            for parent_span in _markdown_spans(page, parent_size, 0):
+                parent = add(page, parent_span, "parent")
+                if parent is None:
+                    continue
+                start, end = drafts[parent].start - base, drafts[parent].end - base
+                children = _recursive_spans(text, start, end, config.size, config.overlap)
+                added = [add(page, span, "child", parent) for span in children]
+                if all(index is None for index in added):
+                    drafts.pop()  # a parent without children could never be found
         else:
-            spans = _markdown_spans(page, config.size, config.overlap)
-        for span in spans:
-            trimmed = _trim(text, span)
-            if trimmed is None:
-                continue
-            start, end = trimmed
-            chunk_text = text[start:end]
-            drafts.append(
-                ChunkDraft(
-                    text=chunk_text,
-                    page=page.number,
-                    section=page.section_at(start)[:500],
-                    start=base + start,
-                    end=base + end,
-                    token_count=len(tokenizer.offsets(chunk_text)),
+            if config.strategy == "fixed":
+                spans = _fixed_spans(text, 0, len(text), config.size, config.overlap)
+            elif config.strategy == "recursive":
+                spans = _recursive_spans(text, 0, len(text), config.size, config.overlap)
+            elif config.strategy == "token":
+                spans = _token_spans(page, config.size, config.overlap, tokenizer)
+            elif config.strategy == "code":
+                spans = _code_spans(
+                    page, config.size, config.overlap, GRAMMAR_BY_MEDIA_TYPE.get(media_type)
                 )
-            )
+            else:
+                spans = _markdown_spans(page, config.size, config.overlap)
+            for span in spans:
+                add(page, span)
         base += len(text) + len(PAGE_SEPARATOR)
     return drafts
 
