@@ -510,6 +510,70 @@ test("capture README screenshots", async ({ page, baseURL }) => {
   await expect(page.getByRole("table", { name: "API endpoints" })).toBeVisible();
   await capture(page, "23-repository-summary");
 
+  // Phase 7: the bundled benchmark evaluated with every model-free strategy, and the RAG Playground.
+  const sample = await post<{ knowledge_base_id: string; dataset: { id: string } }>(
+    page.request,
+    token,
+    "/api/v1/knowledge/evaluations/samples/banking-policies",
+    { workspace_id: defaultWorkspace?.id },
+  );
+  await expect
+    .poll(
+      async () =>
+        (
+          (await (
+            await page.request.get(
+              `/api/v1/knowledge/bases/${sample.knowledge_base_id}/documents?status=ready&limit=200`,
+              { headers },
+            )
+          ).json()) as { count: number }
+        ).count,
+      { timeout: 300_000 },
+    )
+    .toBe(10);
+  const catalog = (await (
+    await page.request.get(`/api/v1/knowledge/strategies?workspace_id=${defaultWorkspace?.id}`, {
+      headers,
+    })
+  ).json()) as { key: string; label: string; available: boolean; uses_model: boolean }[];
+  const modelFree = catalog.filter((item) => item.available && !item.uses_model);
+  const evaluation = await post<{ id: string }>(
+    page.request,
+    token,
+    "/api/v1/knowledge/evaluations/runs",
+    {
+      workspace_id: defaultWorkspace?.id,
+      dataset_id: sample.dataset.id,
+      knowledge_base_ids: [sample.knowledge_base_id],
+      strategies: modelFree.map((item) => item.key),
+      name: "Banking policies · model-free strategies",
+    },
+  );
+  await expect
+    .poll(
+      async () =>
+        (
+          (await (
+            await page.request.get(`/api/v1/knowledge/evaluations/runs/${evaluation.id}`, {
+              headers,
+            })
+          ).json()) as { status: string }
+        ).status,
+      { timeout: 300_000 },
+    )
+    .toBe("completed");
+  await page.goto(`/o/${org.slug}/w/default/evaluations/runs/${evaluation.id}`);
+  await expect(page.getByRole("table", { name: "Strategy summary" })).toBeVisible();
+  await capture(page, "25-evaluation-run");
+
+  await page.goto(`/o/${org.slug}/w/default/knowledge?tab=compare`);
+  await page.getByLabel("Question").fill("Which board approves a change to a daily limit cap?");
+  for (const item of modelFree.filter((entry) => !["classic", "rerank"].includes(entry.key)))
+    await page.getByLabel(item.label, { exact: true }).click();
+  await page.getByRole("button", { name: /Compare \d+ strategies/ }).click();
+  await expect(page.getByTestId("strategy-classic")).toContainText("Passages", { timeout: 60_000 });
+  await capture(page, "24-rag-playground");
+
   // Captured last so the overview shows the gateway's models, requests, and cost.
   await page.goto(`/o/${org.slug}/w/default/overview`);
   await expect(page.getByRole("heading", { level: 1, name: "Default" })).toBeVisible();

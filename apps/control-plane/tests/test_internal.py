@@ -395,8 +395,20 @@ class TestCatalog:
         )
 
     def test_knowledge_permissions_and_roles(self) -> None:
-        for code in ("knowledge:read", "knowledge:manage", "knowledge:query"):
+        for code in (
+            "knowledge:read",
+            "knowledge:manage",
+            "knowledge:query",
+            "evaluation:read",
+            "evaluation:manage",
+        ):
             assert PERMISSIONS_BY_CODE[code].scope_level == "workspace"
+        # Evaluation permissions follow the knowledge permissions of every role (ADR-0035).
+        for role in ROLES_BY_KEY.values():
+            assert ("evaluation:read" in role.permissions) == ("knowledge:read" in role.permissions)
+            assert ("evaluation:manage" in role.permissions) == (
+                "knowledge:manage" in role.permissions
+            )
         assert {"knowledge:read", "knowledge:manage", "knowledge:query"} <= ROLES_BY_KEY[
             "ai_engineer"
         ].permissions

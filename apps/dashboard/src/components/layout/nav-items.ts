@@ -1,4 +1,5 @@
 import {
+  GaugeIcon,
   BarChart3Icon,
   BotIcon,
   BotMessageSquareIcon,
@@ -69,6 +70,12 @@ export function buildNavigation(
       label: "Knowledge",
       icon: LibraryBigIcon,
       to: org.orgPath(`w/${workspace.slug}/knowledge`),
+    });
+  if (workspace && (workspacePermissions.has("evaluation:read") || org.can("evaluation:read")))
+    intelligence.push({
+      label: "Evaluations",
+      icon: GaugeIcon,
+      to: org.orgPath(`w/${workspace.slug}/evaluations`),
     });
   if (workspace && (workspacePermissions.has("repository:read") || org.can("repository:read")))
     intelligence.push({

@@ -6,24 +6,35 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import anyio
 import httpx
 import structlog
 from fastapi import FastAPI
-from sqlalchemy import update
+from sqlalchemy import or_, select, update
 
 from nexus_common.logging import configure_logging
 from nexus_knowledge import __version__
 from nexus_knowledge.answering import GatewayClient
-from nexus_knowledge.api import bases, documents, health, query, repositories
+from nexus_knowledge.api import (
+    bases,
+    documents,
+    evaluations,
+    health,
+    playground,
+    query,
+    repositories,
+)
 from nexus_knowledge.code.indexing import stale_repository_versions
 from nexus_knowledge.config import Settings, get_settings
 from nexus_knowledge.db import async_sessions, create_async
+from nexus_knowledge.evaluation.delegation import DelegationClient
+from nexus_knowledge.graph_store import build_graph_searcher
 from nexus_knowledge.ingestion import stale_versions
 from nexus_knowledge.jobs import CeleryJobQueue, JobQueue, create_celery
-from nexus_knowledge.models import DocumentVersion, OutboxEvent, RepositoryVersion
+from nexus_knowledge.lexical import build_lexical_searcher
+from nexus_knowledge.models import DocumentVersion, EvaluationRun, OutboxEvent, RepositoryVersion
 from nexus_knowledge.state import KnowledgeState
 from nexus_knowledge.storage import ObjectStore, build_object_store
 from nexus_knowledge.vectors import VectorIndex, build_vector_index
@@ -70,6 +81,27 @@ async def _requeue_stale(state: KnowledgeState, stop: asyncio.Event) -> None:
                 )
             if repository_ids:
                 logger.warning("stale_repository_indexing_requeued", versions=len(repository_ids))
+            cutoff = datetime.now(UTC) - older_than
+            async with state.sessions() as session:
+                run_ids = list(
+                    (
+                        await session.scalars(
+                            select(EvaluationRun.id).where(
+                                EvaluationRun.deleted_at.is_(None),
+                                or_(
+                                    (EvaluationRun.status == "running")
+                                    & (EvaluationRun.heartbeat_at < cutoff),
+                                    (EvaluationRun.status == "queued")
+                                    & (EvaluationRun.updated_at < cutoff),
+                                ),
+                            )
+                        )
+                    ).all()
+                )
+            for run_id in run_ids:
+                await anyio.to_thread.run_sync(state.jobs.evaluate, run_id, "stale-job-sweeper")
+            if run_ids:
+                logger.warning("stale_evaluation_runs_requeued", runs=len(run_ids))
         except Exception as exc:  # noqa: BLE001 - the sweeper must survive transient failures
             logger.error("stale_ingestion_sweep_failed", error=type(exc).__name__)
         with contextlib.suppress(TimeoutError):
@@ -114,7 +146,12 @@ def create_app(
             store=object_store,
             jobs=jobs or CeleryJobQueue(create_celery(settings)),
             gateway=GatewayClient(http, settings.llm_gateway_url),
+            delegations=DelegationClient(
+                http, control_plane_url=settings.control_plane_url, service_token=service_token
+            ),
         )
+        state.lexical = build_lexical_searcher(settings)
+        state.graph = build_graph_searcher(settings)
         app.state.knowledge = state
         stop = asyncio.Event()
         tasks: list[asyncio.Task[None]] = []
@@ -137,6 +174,10 @@ def create_app(
         finally:
             stop.set()
             await asyncio.gather(*tasks, return_exceptions=True)
+            for searcher in (state.lexical, state.graph):
+                close = getattr(searcher, "close", None)
+                if close is not None:
+                    await close()
             await http.aclose()
             await engine.dispose()
 
@@ -144,9 +185,10 @@ def create_app(
         title="NexusAI Knowledge Engine API",
         version=__version__,
         description=(
-            "Knowledge bases, document ingestion, questions answered with citations, and code intelligence "
-            "(repository indexing, code graph, change impact, semantic code search). Every query is scoped to "
-            "the caller's organization and workspace. Errors use RFC 9457 problem details."
+            "Knowledge bases, document ingestion, questions answered with citations through selectable "
+            "retrieval strategies, the RAG Playground, and code intelligence (repository indexing, code graph, "
+            "change impact, semantic code search). Every query is scoped to the caller's organization and "
+            "workspace. Errors use RFC 9457 problem details."
         ),
         lifespan=lifespan,
         docs_url="/api/v1/knowledge/docs",
@@ -164,6 +206,8 @@ def create_app(
         bases.router,
         documents.router,
         query.router,
+        playground.router,
+        evaluations.router,
         repositories.router,
     ):
         app.include_router(router)

@@ -21,8 +21,8 @@ from nexus_knowledge.api.deps import (
     get_state,
     knowledge_base_for,
 )
-from nexus_knowledge.chunking import DEFAULTS, ChunkingConfig
-from nexus_knowledge.config import DEFAULT_EMBEDDING_MODEL
+from nexus_knowledge.chunking import DEFAULT_PARENT_SIZE, DEFAULTS, ChunkingConfig
+from nexus_knowledge.config import DEFAULT_EMBEDDING_MODEL, Settings
 from nexus_knowledge.embeddings import collection_name, get_embedder
 from nexus_knowledge.models import Chunk, Document, DocumentVersion, KnowledgeBase
 from nexus_knowledge.schemas import (
@@ -32,6 +32,7 @@ from nexus_knowledge.schemas import (
     KnowledgeBaseOut,
     KnowledgeBaseUpdate,
 )
+from nexus_service.authz import AuthContext
 from nexus_service.errors import ProblemError
 
 router = APIRouter(prefix="/api/v1/knowledge/bases", tags=["knowledge bases"])
@@ -79,6 +80,7 @@ async def kb_out(session: AsyncSession, kb: KnowledgeBase) -> KnowledgeBaseOut:
             size=kb.chunk_size,
             overlap=kb.chunk_overlap,
             unit="tokens" if kb.chunking_strategy == "token" else "characters",
+            parent_size=kb.parent_chunk_size,
         ),
         score_threshold=kb.score_threshold,
         document_count=documents,
@@ -112,13 +114,25 @@ async def create_knowledge_base(
     request: Request, session: Session, body: KnowledgeBaseCreate
 ) -> KnowledgeBaseOut:
     auth = await authorize(request, MANAGE, workspace_id=body.workspace_id)
+    kb = await add_knowledge_base(session, get_state(request).settings, auth, body)
+    return await kb_out(session, kb)
+
+
+async def add_knowledge_base(
+    session: AsyncSession, settings: Settings, auth: AuthContext, body: KnowledgeBaseCreate
+) -> KnowledgeBase:
+    """Validate, create, and audit a knowledge base in the caller's workspace (also used by samples)."""
     organization_id, workspace_id, _ = auth.workspace_scope()
-    settings = get_state(request).settings
     default_size, default_overlap = DEFAULTS[body.chunking_strategy]
     chunking = ChunkingConfig(
         body.chunking_strategy,
         body.chunk_size if body.chunk_size is not None else default_size,
         body.chunk_overlap if body.chunk_overlap is not None else default_overlap,
+        parent_size=(
+            body.parent_chunk_size or DEFAULT_PARENT_SIZE
+            if body.chunking_strategy == "parent_child"
+            else body.parent_chunk_size
+        ),
     )
     try:
         chunking.validate()
@@ -143,6 +157,7 @@ async def create_knowledge_base(
         chunking_strategy=chunking.strategy,
         chunk_size=chunking.size,
         chunk_overlap=chunking.overlap,
+        parent_chunk_size=chunking.parent_size,
         score_threshold=(
             body.score_threshold
             if body.score_threshold is not None
@@ -172,7 +187,7 @@ async def create_knowledge_base(
             409, "conflict", f"A knowledge base named {body.name!r} already exists here."
         ) from exc
     await session.refresh(kb)
-    return await kb_out(session, kb)
+    return kb
 
 
 @router.get("/{knowledge_base_id}", response_model=KnowledgeBaseOut)

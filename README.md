@@ -13,12 +13,12 @@
 
 ---
 
-> **Project status: Phase 6 (code intelligence and Agentic SDLC) implemented; Phase 7 next.** The control plane
-> (identity, tenancy, access control, audit, approvals), the LLM gateway, the knowledge engine (documents, cited
-> answers, code intelligence), the agent engine (multi-agent executions, skills, memory, the Agentic SDLC agents), the
-> MCP integration hub, the sandbox runner, and the dashboard are implemented and tested. The end-to-end Agentic SDLC
-> run with a real local model has not been verified yet (see [ROADMAP.md](ROADMAP.md), Phase 6). Advanced RAG and
-> workflows arrive in Phases 7–10. Nothing in
+> **Project status: Phase 7 (advanced RAG and evaluation) implemented; Phase 8 next.** The control plane (identity,
+> tenancy, access control, audit, approvals), the LLM gateway, the knowledge engine (documents, eight retrieval
+> strategies, the RAG Playground, evaluations, code intelligence), the agent engine (multi-agent executions, skills,
+> memory, the Agentic SDLC agents), the MCP integration hub, the sandbox runner, and the dashboard are implemented and
+> tested. Not verified with a real model yet: the end-to-end Agentic SDLC run (Phase 6) and the model-based retrieval
+> strategies and judge (Phase 7; see [ROADMAP.md](ROADMAP.md)). Workflows arrive in Phases 8–10. Nothing in
 > this README describes functionality that does not exist yet unless it is explicitly marked as planned.
 
 <p align="center">
@@ -49,7 +49,9 @@ giving up control. NexusAI is designed around that constraint:
 | Budgets and usage | Organization and user budgets reserved before any provider call, safe under concurrency. Every request records tokens, cost (provider price or labeled operational estimate), latency, and time to first token |
 | Model security | Provider credentials encrypted with AES-256-GCM and never returned. Provider URLs checked against SSRF. Gateway actions recorded in the control plane's audit trail |
 | Simulated provider | A deterministic provider for offline development and resilience demonstrations, labeled `simulated` in every response, with fault injection |
-| Knowledge bases | Upload PDF, DOCX, Markdown, text, HTML, and CSV (type checked from content, unsafe files rejected); background ingestion with live progress, retries, versions, and deduplication; fixed, recursive, token, and Markdown-heading chunking; local embeddings (sentence-transformers MiniLM on ONNX Runtime), no download at runtime |
+| Knowledge bases | Upload PDF, DOCX, Markdown, text, HTML, and CSV (type checked from content, unsafe files rejected); background ingestion with live progress, retries, versions, and deduplication; fixed, recursive, token, Markdown-heading, code-aware, and parent-child chunking; local embeddings (sentence-transformers MiniLM on ONNX Runtime), no download at runtime |
+| Retrieval strategies | Classic, Reranking (local cross-encoder), Multi-query, RAG-Fusion, Hybrid (Elasticsearch BM25 + Qdrant), Self-RAG-inspired (not the trained Self-RAG model), Corrective RAG (knowledge-base only), and GraphRAG (Neo4j entity graph) behind one interface; every hit re-checked in PostgreSQL; code-aware and parent-child chunking; source files as documents |
+| RAG Playground and evaluations | Compare strategies side by side (passages, answers, citations, steps, latency, tokens, cost); datasets with relevant documents and expected evidence (import JSON/JSONL/CSV, bundled 30-question benchmark); evaluation runs in the worker with deterministic metrics (Precision@K, Recall@K, MRR, NDCG@K, evidence recall, citation correctness) and optional, labeled LLM-as-a-judge metrics; CSV/JSON exports that reproduce the results; `scripts/rag_eval.py` |
 | Cited answers | Questions answered only from a workspace's documents, with citations to document, version, section, page, and passage. Generative answers go through the LLM gateway (permissions, budgets, data classification apply); extractive answers quote passages without a model. Unsupported questions get an explicit insufficient-evidence response; invented citations are removed |
 | Agents | Versioned agents (system prompt, model, tools, sub-agents, skills, knowledge bases, memory, output schema, budgets); default Supervisor and Research agents; executions on LangGraph with PostgreSQL checkpoints, parallel sub-agents, and a live timeline in the dashboard |
 | Reliable executions | Lifecycle state machine; iteration limits, deadlines, token and cost budgets, cancellation, pause, resume, and retry; a killed worker resumes from the last checkpoint without repeating completed side effects; idempotent submission with `Idempotency-Key` |
@@ -78,6 +80,10 @@ Playground, knowledge answers, and the agent executions are real output from a l
 LM Studio).
 
 <table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/24-rag-playground.png" alt="RAG Playground comparing Classic, Reranking, Hybrid, and GraphRAG on one question" /><br /><sub>RAG Playground: strategies side by side with passages, latency, and cost</sub></td>
+    <td width="50%"><img src="docs/assets/screenshots/25-evaluation-run.png" alt="Evaluation run summary with Precision, Recall, MRR, NDCG, evidence recall, and citation correctness per strategy" /><br /><sub>Evaluation run on the bundled benchmark: deterministic metrics per strategy</sub></td>
+  </tr>
   <tr>
     <td width="50%"><img src="docs/assets/screenshots/21-repository-files.png" alt="Repository file tree with a read-only code viewer and analysis counts" /><br /><sub>Repositories analyzed with Tree-sitter: files, symbols, and relationships</sub></td>
     <td width="50%"><img src="docs/assets/screenshots/22-code-graph.png" alt="Interactive file-level code graph with static and inferred relationships" /><br /><sub>Code graph: static (verified) and inferred relationships kept apart</sub></td>
@@ -183,6 +189,7 @@ model — is described in [ARCHITECTURE.md](ARCHITECTURE.md). Key decisions are 
 ```sh
 git clone <repository-url> nexus-ai-platform && cd nexus-ai-platform
 make up          # creates .env with generated secrets, builds images, starts the core environment
+make up-enterprise  # optional: adds Elasticsearch and Neo4j (hybrid retrieval, GraphRAG, code graph in Neo4j; ~2 GB)
 ```
 
 Open <http://localhost:8300>, create an account, and create your first organization. Interactive API
@@ -225,6 +232,12 @@ To try MCP tools and approvals: open **Integrations → Add server**, choose Str
 `http://mcp-demo-server:8000/mcp`, then review and enable tools. Calling `notify_customer` (an external write) creates
 an approval request; a second member with the Security Reviewer role approves it in the **Approval center**.
 
+To try retrieval strategies and evaluations: open **Evaluations → Install the banking policies sample** (a knowledge
+base of synthetic policies and 30 labeled questions), wait until its documents are ready, start a run with several
+strategies, and open it for per-strategy metrics, per-question results, and CSV/JSON exports. **Knowledge → RAG
+Playground** compares strategies on one question. With `make up-enterprise`, Hybrid and GraphRAG become available and
+Neo4j Browser (<http://127.0.0.1:8309>) shows the code graph of indexed repositories.
+
 To try code intelligence and the Agentic SDLC: open **Repositories → Connect repository** and choose the bundled
 banking API sample, explore its files, graph, and summary, then **Agents → Install SDLC agents** and run
 **Agentic SDLC** on the repository with a tool-capable model. The SDLC lead asks for approval of its plan and of the
@@ -263,6 +276,7 @@ make help        # all targets
 | `services/mcp-demo-server` | Credential-free demonstration MCP server (`nexus_mcp_demo`), including demo code hosting |
 | `services/sandbox-runner` | Sandbox runner (`nexus_sandbox`: isolated containers, files, tests, scans, diffs) |
 | `examples/banking-api` | Sample Django banking API with synthetic data for the Agentic SDLC demonstration |
+| `examples/rag-benchmark` | Synthetic policy corpus of a fictional bank and 30 labeled questions for RAG evaluations (also the SDLC demo's policy knowledge base) |
 | `skills` | Bundled example skills offered by the skill catalog |
 | `packages/nexus-service` | Shared FastAPI building blocks (request context, problem details, authorization, audit outbox) |
 | `packages/nexus-common` | Shared Python utilities (UUIDv7, structured logging, redaction) |
@@ -276,7 +290,7 @@ make help        # all targets
 |---|---|---|
 | Backend | `make test-backend` | Pytest on real PostgreSQL 18 (Testcontainers, or `NEXUS_DATABASE_URL` / `NEXUS_GATEWAY_DATABASE_URL`). Control plane: authentication, authorization, cross-tenant isolation, concurrency, audit immutability. Gateway: routing and fallback, circuit breakers, concurrent budget reservations, data classification, LiteLLM over real HTTP. Knowledge engine (real Qdrant; SeaweedFS for S3): extraction, chunking, ingestion failures and retries, versions, cross-tenant retrieval, cited answers; opt-in run with the real embedding model (`NEXUS_KNOWLEDGE_TEST_REAL_EMBEDDINGS=1`). Agent engine (real checkpointer): multi-agent runs, crash and resume without repeated side effects, limits, controls, idempotency, tool permissions, skills, memory approval, SSE ordering, MCP tools with approvals. MCP hub: discovery, review, rug pulls, SSRF, credentials, approvals, real stdio and Streamable HTTP. Control plane approvals: hash binding, separation of duties, replay, immutability. Coverage gate 80% |
 | Frontend | `make test-frontend` | Vitest + Testing Library (API client token refresh, route guards, forms) |
-| End-to-end | `make test-e2e` | Playwright against the running stack: onboarding (register → organization → workspace → members → sign out) the gateway flow (simulated provider → model → streamed Playground answer → usage), the knowledge flow (create knowledge base → upload → ready → cited answer → insufficient evidence), the agents flow (default agents → skill catalog and validation → memory → execution with a live timeline), and the integrations flow (MCP server → tool review → read-only call → approval with separation of duties → single-use approved call). An opt-in spec runs the gateway flow against a real LM Studio model (`NEXUS_E2E_LM_STUDIO_URL`, `NEXUS_E2E_LM_STUDIO_MODEL`) |
+| End-to-end | `make test-e2e` | Playwright against the running stack: onboarding (register → organization → workspace → members → sign out) the gateway flow (simulated provider → model → streamed Playground answer → usage), the knowledge flow (create knowledge base → upload → ready → cited answer → insufficient evidence), the agents flow (default agents → skill catalog and validation → memory → execution with a live timeline), and the integrations flow (MCP server → tool review → read-only call → approval with separation of duties → single-use approved call), the repositories flow, and the RAG evaluation flow (benchmark → four-strategy run → JSON export → playground). An opt-in spec runs the gateway flow against a real LM Studio model (`NEXUS_E2E_LM_STUDIO_URL`, `NEXUS_E2E_LM_STUDIO_MODEL`) |
 | Security | `make security` | Bandit and Trivy |
 
 ## Security model
@@ -302,7 +316,7 @@ NexusAI makes no regulatory compliance claims.
 | 4 | Agent engine (LangGraph, checkpoints, skills, live timeline) | Done |
 | 5 | MCP integration hub and human approvals | Done |
 | 6 | Code intelligence and the Agentic SDLC demonstration | Done (live model run deferred) |
-| 7 | Advanced RAG strategies and evaluation lab | Planned |
+| 7 | Advanced RAG strategies and evaluation lab | Done (model-based strategies not verified with a real model) |
 | 8 | Visual workflows, Kafka events, Flowable BPMN, sagas | Planned |
 | 9 | Observability (OpenTelemetry, Prometheus, Grafana, Langfuse) | Planned |
 | 10 | Optional AWS integration (Bedrock, AgentCore) | Planned |
@@ -313,8 +327,12 @@ Acceptance criteria for every phase are listed in [ROADMAP.md](ROADMAP.md); curr
 
 ## Known limitations
 
-- Workflows are not implemented yet (Phase 8). Advanced retrieval (hybrid, reranking, GraphRAG), evaluation, and the
-  Neo4j code graph projection arrive in Phase 7.
+- Workflows are not implemented yet (Phase 8).
+- The model-based retrieval strategies (Multi-query, RAG-Fusion, Self-RAG-inspired, Corrective) and the LLM-as-a-judge
+  metrics are tested with a fake gateway, not with a real model: no small local model was available on the
+  development machine. GraphRAG uses a heuristic, model-free entity extractor (labeled as such); its recall on the
+  bundled benchmark is lower than dense retrieval (see ROADMAP Phase 7). Evaluations share the knowledge worker with
+  ingestion.
 - The full Agentic SDLC run with a real model was not completed on the development machine (a 20 GB local model,
   the 12 GB Docker VM, and other applications exceeded 32 GB of memory). It is covered by engine tests and live
   infrastructure checks.

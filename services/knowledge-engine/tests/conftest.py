@@ -9,17 +9,20 @@ HTTP contracts: `FakeAuthorizer` and `FakeGateway`.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
 import uuid
-from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterator, Callable, Iterator
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from alembic import command
+from pydantic import SecretStr
 from qdrant_client import QdrantClient
 from sqlalchemy import text
 
@@ -28,16 +31,21 @@ from nexus_knowledge.cli import alembic_config
 from nexus_knowledge.code.indexing import index_repository_version, purge_repository
 from nexus_knowledge.config import Settings
 from nexus_knowledge.db import create_sync, sync_sessions
+from nexus_knowledge.evaluation.delegation import Delegation
+from nexus_knowledge.evaluation.runner import RunnerDeps, execute_run
+from nexus_knowledge.graph_store import build_graph_store
 from nexus_knowledge.ingestion import (
     IngestionDeps,
     ingest_version,
     purge_document,
     purge_knowledge_base,
 )
+from nexus_knowledge.lexical import build_lexical_index
 from nexus_knowledge.main import create_app
 from nexus_knowledge.state import KnowledgeState
 from nexus_knowledge.storage import FileObjectStore, ObjectStore
 from nexus_knowledge.vectors import VectorIndex
+from nexus_service.errors import ProblemError
 from nexus_testing.service_auth import FakeAuthorizer, add_principal
 
 QDRANT_IMAGE = "qdrant/qdrant:v1.20.3"
@@ -49,11 +57,14 @@ ALL_PERMISSIONS = frozenset(
         "model:invoke",
         "repository:read",
         "repository:manage",
+        "evaluation:read",
+        "evaluation:manage",
     }
 )
 TABLES = (
     "chunks, document_versions, documents, knowledge_bases, outbox_events, code_edges, "
-    "code_dependencies, code_symbols, code_files, code_repository_versions, code_repositories"
+    "code_dependencies, code_symbols, code_files, code_repository_versions, code_repositories, "
+    "evaluation_results, evaluation_runs, evaluation_items, evaluation_datasets"
 )
 
 
@@ -99,6 +110,7 @@ def settings(_migrated_database: None, qdrant_url: str, tmp_path: Path) -> Setti
     return Settings(
         environment="test",
         embedding_backend="deterministic",
+        reranker_backend="deterministic",
         object_store="filesystem",
         filesystem_root=str(tmp_path / "objects"),
         qdrant_url=qdrant_url,
@@ -149,6 +161,7 @@ class InlineJobQueue:
     outcomes: list[str] = field(default_factory=list)
     indexed: list[uuid.UUID] = field(default_factory=list)
     index_outcomes: list[str] = field(default_factory=list)
+    evaluations: list[uuid.UUID] = field(default_factory=list)
 
     def ingest(self, version_id: uuid.UUID, correlation_id: str) -> None:
         self.ingested.append(version_id)
@@ -169,6 +182,10 @@ class InlineJobQueue:
     def purge_repository(self, repository_id: uuid.UUID) -> None:
         purge_repository(self.deps, repository_id)
 
+    def evaluate(self, run_id: uuid.UUID, correlation_id: str) -> None:
+        # Tests run the evaluation explicitly (`env.evaluate`) to control crashes and resumes.
+        self.evaluations.append(run_id)
+
 
 @dataclass
 class FakeGateway:
@@ -179,15 +196,17 @@ class FakeGateway:
     problem: dict[str, Any] = field(default_factory=dict)
     simulated: bool = False
     requests: list[dict[str, Any]] = field(default_factory=list)
+    # Optional: compute the reply from the request body (retrieval strategies make several kinds of calls).
+    responder: Callable[[dict[str, Any]], str] | None = None
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         import json
 
-        self.requests.append(
-            {"headers": dict(request.headers), "body": json.loads(request.content)}
-        )
+        body = json.loads(request.content)
+        self.requests.append({"headers": dict(request.headers), "body": body})
         if self.status != 200:
             return httpx.Response(self.status, json=self.problem)
+        reply = self.responder(body) if self.responder is not None else self.reply
         return httpx.Response(
             200,
             json={
@@ -196,7 +215,7 @@ class FakeGateway:
                 "choices": [
                     {
                         "index": 0,
-                        "message": {"role": "assistant", "content": self.reply},
+                        "message": {"role": "assistant", "content": reply},
                         "finish_reason": "stop",
                     }
                 ],
@@ -213,6 +232,53 @@ class FakeGateway:
 
 
 @dataclass
+class FakeDelegations:
+    """Stands in for the control plane's `POST /internal/v1/delegations`: a new token for the same person,
+    with the requested scopes (which the caller must hold) in the same workspace."""
+
+    authorizer: FakeAuthorizer
+    issued: list[dict[str, Any]] = field(default_factory=list)
+    refuse: ProblemError | None = None
+
+    async def delegate(
+        self,
+        credential: str,
+        *,
+        workspace_id: uuid.UUID,
+        scopes: list[str],
+        ttl_seconds: int,
+        reference: str,
+    ) -> Delegation:
+        if self.refuse is not None:
+            raise self.refuse
+        principal = self.authorizer.principals.get(credential)
+        if principal is None:
+            raise ProblemError(401, "authentication_failed", "Invalid token.")
+        if not set(scopes) <= principal.permissions:
+            raise ProblemError(403, "scope_not_held", "A requested scope is not held.")
+        token = f"delegation-{uuid.uuid4().hex}"
+        self.authorizer.principals[token] = replace(
+            principal,
+            permissions=frozenset(scopes),
+            acting_service="knowledge-engine",
+            delegation_reference=reference,
+        )
+        self.issued.append(
+            {"token": token, "scopes": scopes, "reference": reference, "ttl": ttl_seconds}
+        )
+        return Delegation(
+            token=token,
+            delegation_id=str(uuid.uuid4()),
+            expires_at=datetime.now(UTC) + timedelta(seconds=ttl_seconds),
+            scopes=list(scopes),
+        )
+
+    def revoke_all(self) -> None:
+        for issued in self.issued:
+            self.authorizer.principals.pop(issued["token"], None)
+
+
+@dataclass
 class Env:
     client: httpx.AsyncClient
     state: KnowledgeState
@@ -222,16 +288,40 @@ class Env:
     gateway: FakeGateway
     index: VectorIndex
     deps: IngestionDeps
+    delegations: FakeDelegations
+
+    def runner(self) -> RunnerDeps:
+        return RunnerDeps(
+            settings=self.state.settings,
+            sessions=self.state.sessions,
+            index=self.index,
+            gateway=self.state.gateway,
+            authorizer=self.authorizer,
+        )
+
+    async def evaluate(self, run_id: uuid.UUID | str, **options: Any) -> str:
+        return await execute_run(self.runner(), uuid.UUID(str(run_id)), **options)
 
 
 @pytest.fixture
 async def env(settings: Settings) -> AsyncIterator[Env]:
+    async with _environment(settings) as environment:
+        yield environment
+
+
+@contextlib.asynccontextmanager
+async def _environment(settings: Settings) -> AsyncIterator[Env]:
     store = FlakyStore(FileObjectStore(settings.filesystem_root))
     store.ensure_ready()
     index = VectorIndex(QdrantClient(url=settings.qdrant_url, timeout=30))
     engine = create_sync(settings.sync_database_url)
     deps = IngestionDeps(
-        settings=settings, sessions=sync_sessions(engine), store=store, index=index
+        settings=settings,
+        sessions=sync_sessions(engine),
+        store=store,
+        index=index,
+        lexical=build_lexical_index(settings),
+        graph=build_graph_store(settings),
     )
     jobs = InlineJobQueue(deps)
     app = create_app(settings, index=index, store=store, jobs=jobs)
@@ -240,17 +330,125 @@ async def env(settings: Settings) -> AsyncIterator[Env]:
         state: KnowledgeState = app.state.knowledge
         authorizer = FakeAuthorizer()
         state.authorizer = authorizer  # type: ignore[assignment]
+        delegations = FakeDelegations(authorizer)
+        state.delegations = delegations
         gateway_http = httpx.AsyncClient(transport=httpx.MockTransport(fake_gateway.handler))
         state.gateway = GatewayClient(gateway_http, "http://llm-gateway")
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(
             transport=transport, base_url="http://knowledge.test"
         ) as client:
-            yield Env(client, state, authorizer, jobs, store, fake_gateway, index, deps)
+            yield Env(
+                client, state, authorizer, jobs, store, fake_gateway, index, deps, delegations
+            )
         await gateway_http.aclose()
         async with state.sessions() as session, session.begin():
             await session.execute(text(f"TRUNCATE {TABLES} CASCADE"))
+    if deps.graph is not None:
+        deps.graph.close()
     engine.dispose()
+
+
+ELASTICSEARCH_IMAGE = "elasticsearch:9.5.7"
+NEO4J_IMAGE = "neo4j:2026.10.2-community"
+INDEX_PASSWORD = "nexus-test-index-password"  # test containers only
+
+
+def _wait(check: Callable[[], bool], what: str, seconds: float = 180) -> None:
+    deadline = time.monotonic() + seconds
+    while not check():
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"{what} did not become ready")
+        time.sleep(1)
+
+
+@pytest.fixture(scope="session")
+def elasticsearch_url() -> Iterator[str]:
+    configured = os.environ.get("NEXUS_KNOWLEDGE_TEST_ELASTICSEARCH_URL")
+    if configured:
+        yield configured
+        return
+    from testcontainers.core.container import DockerContainer
+
+    container = (
+        DockerContainer(ELASTICSEARCH_IMAGE)
+        .with_exposed_ports(9200)
+        .with_env("discovery.type", "single-node")
+        .with_env("xpack.security.enabled", "true")
+        .with_env("xpack.security.http.ssl.enabled", "false")
+        .with_env("xpack.ml.enabled", "false")
+        .with_env("ELASTIC_PASSWORD", INDEX_PASSWORD)
+        .with_env("ES_JAVA_OPTS", "-Xms512m -Xmx512m")
+    )
+    container.start()
+    try:
+        url = f"http://{container.get_container_host_ip()}:{container.get_exposed_port(9200)}"
+
+        def ready() -> bool:
+            try:
+                response = httpx.get(
+                    f"{url}/_cluster/health", auth=("elastic", INDEX_PASSWORD), timeout=3
+                )
+            except httpx.HTTPError:
+                return False
+            return response.status_code == 200
+
+        _wait(ready, "Elasticsearch")
+        yield url
+    finally:
+        container.stop()
+
+
+@pytest.fixture(scope="session")
+def neo4j_url() -> Iterator[str]:
+    configured = os.environ.get("NEXUS_KNOWLEDGE_TEST_NEO4J_URL")
+    if configured:
+        yield configured
+        return
+    import neo4j
+    from testcontainers.core.container import DockerContainer
+
+    container = (
+        DockerContainer(NEO4J_IMAGE)
+        .with_exposed_ports(7687)
+        .with_env("NEO4J_AUTH", f"neo4j/{INDEX_PASSWORD}")
+        .with_env("NEO4J_server_memory_heap_max__size", "512m")
+        .with_env("NEO4J_server_memory_pagecache_size", "128m")
+    )
+    container.start()
+    try:
+        url = f"bolt://{container.get_container_host_ip()}:{container.get_exposed_port(7687)}"
+
+        def ready() -> bool:
+            try:
+                with neo4j.GraphDatabase.driver(url, auth=("neo4j", INDEX_PASSWORD)) as driver:
+                    driver.verify_connectivity()
+            except Exception:  # noqa: BLE001 - not up yet
+                return False
+            return True
+
+        _wait(ready, "Neo4j")
+        yield url
+    finally:
+        container.stop()
+
+
+@pytest.fixture
+async def indexed_env(
+    settings: Settings, elasticsearch_url: str, neo4j_url: str
+) -> AsyncIterator[Env]:
+    """An environment with the enterprise indexes (Elasticsearch and Neo4j) configured."""
+    configured = settings.model_copy(
+        update={
+            "lexical_url": elasticsearch_url,
+            "lexical_password": SecretStr(INDEX_PASSWORD),
+            "lexical_index": f"nexus-test-{uuid.uuid4().hex[:8]}",
+            "graph_url": neo4j_url,
+            "graph_password": SecretStr(INDEX_PASSWORD),
+        }
+    )
+    async with _environment(configured) as environment:
+        yield environment
 
 
 @dataclass
