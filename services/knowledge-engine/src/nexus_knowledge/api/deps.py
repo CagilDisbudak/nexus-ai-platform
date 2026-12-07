@@ -46,6 +46,9 @@ def audit(session: AsyncSession, *, auth: AuthContext, **fields: Any) -> None:
     enqueue_audit_event(session, OutboxEvent, auth=auth, **fields)
 
 
+_RANK = {"public": 0, "internal": 1, "confidential": 2, "restricted": 3}
+
+
 async def authorize(
     request: Request,
     permission: str,
@@ -80,6 +83,19 @@ async def authorize(
                     },
                 )
         raise permission_denied(permission)
+    settings = state.settings
+    if (
+        settings.embedding_backend == "bedrock"
+        and _RANK.get(auth.data_classification or "restricted", 3)
+        > _RANK[settings.bedrock_max_classification]
+    ):
+        # Bedrock embeddings send document and query text to AWS (ADR-0043).
+        raise ProblemError(
+            403,
+            "classification_not_permitted",
+            "This installation embeds text with Amazon Bedrock, which this workspace's data classification does not "
+            f"permit (allowed up to {settings.bedrock_max_classification}).",
+        )
     if (
         feature is not None
         and auth.organization_id is not None

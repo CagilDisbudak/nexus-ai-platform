@@ -339,6 +339,12 @@ Identity, Memory, Observability integrations; Terraform templates (never auto-ap
 2. Every cloud integration is documented with setup, cost, cleanup, and an explicit **tested** or
    **untested** verification status.
 
+**Verification (2026-12-07):** AC1 met — `test_bedrock.py` (gateway), `test_bedrock_embeddings.py` (knowledge), and
+`test_aws.py` (agents) run without AWS credentials using botocore's Stubber against the real API models. AC2 met —
+[docs/cloud/aws.md](docs/cloud/aws.md) lists setup, cost, cleanup, and status for every integration; all are
+**untested against AWS** (no account), AgentCore Gateway/Identity not implemented, Terraform not validated (not
+installed).
+
 ---
 
 ## Phase 11 — Production hardening and release

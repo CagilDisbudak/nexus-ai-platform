@@ -14,6 +14,7 @@ import httpx
 import litellm
 from litellm import exceptions as llm_errors
 
+from nexus_gateway.providers import bedrock
 from nexus_gateway.providers.types import (
     ChatRequest,
     ChatResult,
@@ -136,9 +137,17 @@ class LiteLLMProvider:
     simulated = False
 
     def __init__(
-        self, *, kind: str, model: str, base_url: str | None, api_key: str | None, timeout: float
+        self,
+        *,
+        kind: str,
+        model: str,
+        base_url: str | None,
+        api_key: str | None,
+        timeout: float,
+        settings: dict[str, Any] | None = None,
     ) -> None:
         self.kind = kind
+        self.settings = settings or {}
         self.model = f"{LITELLM_PREFIX[kind]}/{model}"
         self.base_url = base_url
         self.api_key = api_key
@@ -175,6 +184,9 @@ class LiteLLMProvider:
             arguments["api_key"] = self.api_key
         elif self.kind in {"lm_studio", "openai_compatible", "ollama"}:
             arguments["api_key"] = _PLACEHOLDER_KEY
+        if self.kind == "bedrock":
+            # Region from the provider settings; credentials: Bedrock API key or the AWS default chain (IAM role).
+            arguments.update(bedrock.litellm_arguments(self.settings))
         if request.temperature is not None:
             arguments["temperature"] = request.temperature
         if request.tools:

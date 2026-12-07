@@ -2,9 +2,9 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 9 — Observability: **implemented; PR open** (branch `feat/phase-9-observability`). Phase 8
-merged as `e6cd4ca` (PR #10; the workflow-bridge Spring WebMVC CVE and dependency review accepted by the user).
-Next: Phase 10 (AWS integration), then Phase 11. The user wants fast progress: relevant tests only, no long CI waits.
+**Current phase:** Phase 10 — AWS integration: **implemented; PR pending** (branch `feat/phase-10-aws`, stacked on
+Phase 9 PR #11). Next: Phase 11 (production hardening, Kubernetes/Helm, load tests, release). The user wants fast
+progress: relevant tests only, no long CI waits.
 **Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private).
 **Last updated:** 2026-12-07
 
@@ -186,6 +186,13 @@ Design decisions (recorded in ADRs 0014–0017):
 Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active periodic provider health checks
 (passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
 of OpenAI/Anthropic/Gemini/Bedrock (no credentials), context summarization and memory selection (Phase 4).
+
+## Phase 10 — AWS integration (Done, untested against AWS, 2026-12-07)
+
+ADR-0043. Gateway `providers/bedrock.py` (region, IAM/API key, ListFoundationModels discovery); knowledge
+`BedrockEmbedder` + classification gate in `api/deps.authorize`; agents `nexus_agents/aws.py` (Bedrock Agents,
+AgentCore Runtime/Memory); `infrastructure/terraform/aws` (IAM only, not applied, not validated); `docs/cloud/aws.md`.
+Tests: gateway `test_bedrock.py` (2), knowledge `test_bedrock_embeddings.py` (1), agents `test_aws.py` (3).
 
 ## Phase 9 — Observability (Done, 2026-12-07)
 

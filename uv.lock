@@ -1703,6 +1703,7 @@ version = "0.1.0"
 source = { editable = "services/agent-engine" }
 dependencies = [
     { name = "alembic" },
+    { name = "boto3" },
     { name = "celery" },
     { name = "cryptography" },
     { name = "fastapi" },
@@ -1727,6 +1728,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = "==1.20.1" },
+    { name = "boto3", specifier = "==1.44.19" },
     { name = "celery", specifier = "==5.7.0" },
     { name = "cryptography", specifier = "==51.0.1" },
     { name = "fastapi", specifier = "==0.165.2" },
@@ -1895,6 +1897,7 @@ version = "0.1.0"
 source = { editable = "services/llm-gateway" }
 dependencies = [
     { name = "alembic" },
+    { name = "boto3" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httptools" },
@@ -1914,6 +1917,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = "==1.20.1" },
+    { name = "boto3", specifier = "==1.44.19" },
     { name = "cryptography", specifier = "==51.0.1" },
     { name = "fastapi", specifier = "==0.165.2" },
     { name = "httptools", specifier = "==0.9.0" },
