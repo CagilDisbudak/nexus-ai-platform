@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import uuid
 
 from alembic import command
 from alembic.config import Config
@@ -36,8 +37,21 @@ def main(argv: list[str] | None = None) -> None:
     serve.add_argument("--port", type=int, default=8000)
     worker = commands.add_parser("worker", help="Run the Celery ingestion worker.")
     worker.add_argument("--concurrency", type=int, default=1)
+    lexical = commands.add_parser(
+        "rebuild-lexical",
+        help="Rebuild the Elasticsearch index from PostgreSQL (enterprise profile).",
+    )
+    lexical.add_argument("--knowledge-base", type=uuid.UUID)
+    graph = commands.add_parser(
+        "rebuild-graph",
+        help="Rebuild the Neo4j entity and code graphs from PostgreSQL (enterprise profile).",
+    )
+    target = graph.add_mutually_exclusive_group()
+    target.add_argument("--knowledge-base", type=uuid.UUID)
+    target.add_argument("--repository", type=uuid.UUID)
     commands.add_parser(
-        "download-model", help="Download the configured embedding model into the cache."
+        "download-model",
+        help="Download the configured embedding and reranking models into the cache.",
     )
     args = parser.parse_args(argv)
 
@@ -68,6 +82,28 @@ def main(argv: list[str] | None = None) -> None:
             model=embedder.model,
             dimension=embedder.dimension,
         )
+        from nexus_knowledge.retrieval.rerank import get_reranker
+
+        reranker = get_reranker(settings)
+        reranker.score("warm up", ["warm up"])
+        structlog.get_logger("nexus.cli").info("reranking_model_ready", model=reranker.model)
+    elif args.command in {"rebuild-lexical", "rebuild-graph"}:
+        import json
+
+        from nexus_knowledge.db import create_sync, sync_sessions
+        from nexus_knowledge.rebuild import rebuild_graph, rebuild_lexical
+
+        sessions = sync_sessions(create_sync(settings.sync_database_url))
+        if args.command == "rebuild-lexical":
+            result: object = {"chunks": rebuild_lexical(settings, sessions, args.knowledge_base)}
+        else:
+            result = rebuild_graph(
+                settings,
+                sessions,
+                knowledge_base_id=args.knowledge_base,
+                repository_id=args.repository,
+            )
+        print(json.dumps(result))  # noqa: T201 - command output
     elif args.command == "worker":
         from nexus_knowledge.jobs import INGEST_QUEUE
         from nexus_knowledge.worker import app

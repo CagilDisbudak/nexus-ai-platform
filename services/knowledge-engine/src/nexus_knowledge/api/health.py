@@ -35,6 +35,12 @@ async def ready(request: Request) -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         checks["qdrant"] = f"error: {type(exc).__name__}"
     healthy = all(value == "ok" for value in checks.values())
+    # The derived indexes of the enterprise profile are reported but do not make the service unready:
+    # without them only the hybrid and GraphRAG strategies stop, and ingestion retries until they return.
+    for name, searcher in (("elasticsearch", state.lexical), ("neo4j", state.graph)):
+        ping = getattr(searcher, "ping", None)
+        if ping is not None:
+            checks[name] = "ok" if await ping() else "error: unavailable"
     return JSONResponse(
         {"status": "ok" if healthy else "degraded", "checks": checks},
         status_code=200 if healthy else 503,

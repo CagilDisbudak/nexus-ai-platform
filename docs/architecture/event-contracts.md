@@ -74,6 +74,8 @@ Every event uses this envelope. Payload schemas are versioned per event type.
 | `service_account.*`, `invitation.created` / `revoked` / `accepted` | control-plane | service account or invitation | name, roles, key prefix / masked email | P5 (audit) |
 | `repository.created` / `synced` / `deleted` / `indexed` / `indexing_failed` | knowledge-engine | repository | source type, version, stats / error code | P6 (audit outbox) / P8 (Kafka) |
 | `sandbox.created` / `file_written` / `patch_applied` / `patch_rejected` / `command_run` / `destroyed` / `expired` | sandbox-runner | sandbox | execution, command, exit code, paths, sizes, hashes (no contents) | P6 (audit outbox) |
+| `evaluation.dataset_created` / `dataset_updated` / `dataset_imported` / `dataset_deleted` | knowledge-engine | evaluation_dataset | name, items, source | P7 (audit outbox) |
+| `evaluation.run_created` / `run_resumed` / `run_completed` / `run_failed` / `run_cancelled` / `run_deleted` | knowledge-engine | evaluation_run | dataset, strategies, knowledge bases, mode, judge model / results, errors, error code | P7 (audit outbox) |
 | `workflow.started` / `completed` / `failed` | agent-engine or workflow-bridge | workflow execution | workflow version, status, duration | P8 |
 | `approval.requested` / `granted` / `rejected` | control-plane | approval | action hash, tool, risk level, decided_by | P5 / P8 |
 | `tool.execution.requested` / `completed` | mcp-hub | tool invocation | tool, risk category, outcome, duration (no raw outputs) | P5 / P8 |

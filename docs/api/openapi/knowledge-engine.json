@@ -52,6 +52,58 @@
         "title": "AnswerUsage",
         "type": "object"
       },
+      "Body_import_dataset_api_v1_knowledge_evaluations_datasets_import_post": {
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Description",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "JSON array, JSONL, or CSV of dataset items.",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "json",
+                  "jsonl",
+                  "csv"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the file extension or content.",
+            "title": "Format"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "name",
+          "file"
+        ],
+        "title": "Body_import_dataset_api_v1_knowledge_evaluations_datasets_import_post",
+        "type": "object"
+      },
       "Body_sync_repository_api_v1_knowledge_repositories__repository_id__sync_post": {
         "properties": {
           "file": {
@@ -199,6 +251,17 @@
             "title": "Overlap",
             "type": "integer"
           },
+          "parent_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Size"
+          },
           "size": {
             "title": "Size",
             "type": "integer"
@@ -208,7 +271,9 @@
               "fixed",
               "recursive",
               "token",
-              "markdown"
+              "markdown",
+              "code",
+              "parent_child"
             ],
             "title": "Strategy",
             "type": "string"
@@ -260,6 +325,18 @@
             "title": "Knowledge Base Id",
             "type": "string"
           },
+          "matched_passage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Parent-child chunking: the child chunk that matched, inside this parent passage.",
+            "title": "Matched Passage"
+          },
           "number": {
             "title": "Number",
             "type": "integer"
@@ -282,6 +359,14 @@
           "score": {
             "title": "Score",
             "type": "number"
+          },
+          "scores": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Scores behind the ranking by source: dense, bm25, rrf, rerank, graph.",
+            "title": "Scores",
+            "type": "object"
           },
           "section": {
             "anyOf": [
@@ -332,6 +417,192 @@
           "score"
         ],
         "title": "Citation",
+        "type": "object"
+      },
+      "CitedOut": {
+        "properties": {
+          "chunk_id": {
+            "format": "uuid",
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "document_title": {
+            "title": "Document Title",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "chunk_id",
+          "document_id",
+          "document_title",
+          "filename"
+        ],
+        "title": "CitedOut",
+        "type": "object"
+      },
+      "DatasetCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Description",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationItemIn"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "name"
+        ],
+        "title": "DatasetCreate",
+        "type": "object"
+      },
+      "DatasetOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "title": "Created By",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "manual",
+              "import",
+              "sample"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "name",
+          "description",
+          "source",
+          "item_count",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "DatasetOut",
+        "type": "object"
+      },
+      "DatasetPage": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetOut"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "results"
+        ],
+        "title": "DatasetPage",
+        "type": "object"
+      },
+      "DatasetUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "DatasetUpdate",
         "type": "object"
       },
       "DeadCodeCandidate": {
@@ -607,6 +878,111 @@
           "detail"
         ],
         "title": "EntryPointOut",
+        "type": "object"
+      },
+      "EvaluationItemIn": {
+        "additionalProperties": false,
+        "description": "One labeled question. Relevant documents are filenames, titles, or document IDs.",
+        "properties": {
+          "expected_answer": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Expected Answer",
+            "type": "string"
+          },
+          "expected_evidence": {
+            "items": {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Expected Evidence",
+            "type": "array"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "question": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "relevant_documents": {
+            "items": {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Relevant Documents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "EvaluationItemIn",
+        "type": "object"
+      },
+      "ExpectedOut": {
+        "description": "The labels a result was scored against, as they were when it was computed.",
+        "properties": {
+          "expected_answer": {
+            "title": "Expected Answer",
+            "type": "string"
+          },
+          "expected_evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Expected Evidence",
+            "type": "array"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "relevant_documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Relevant Documents",
+            "type": "array"
+          },
+          "relevant_keys": {
+            "description": "Relevance labels used by the metrics: matched document IDs, plus `unresolved:<reference>` for references that matched no document (never retrievable).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Relevant Keys",
+            "type": "array"
+          },
+          "resolution": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Each relevant document reference and the document IDs it matched in this run.",
+            "title": "Resolution",
+            "type": "object"
+          }
+        },
+        "required": [
+          "expected_answer",
+          "relevant_documents",
+          "expected_evidence",
+          "metadata",
+          "resolution",
+          "relevant_keys"
+        ],
+        "title": "ExpectedOut",
         "type": "object"
       },
       "FileOut": {
@@ -1009,6 +1385,277 @@
         "title": "ImpactTarget",
         "type": "object"
       },
+      "ImportResult": {
+        "properties": {
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetOut"
+          },
+          "format": {
+            "enum": [
+              "json",
+              "jsonl",
+              "csv"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "imported": {
+            "title": "Imported",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset",
+          "imported",
+          "format"
+        ],
+        "title": "ImportResult",
+        "type": "object"
+      },
+      "ItemOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dataset_id": {
+            "format": "uuid",
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "expected_answer": {
+            "title": "Expected Answer",
+            "type": "string"
+          },
+          "expected_evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Expected Evidence",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "relevant_documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Relevant Documents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "dataset_id",
+          "position",
+          "question",
+          "expected_answer",
+          "relevant_documents",
+          "expected_evidence",
+          "metadata",
+          "created_at"
+        ],
+        "title": "ItemOut",
+        "type": "object"
+      },
+      "ItemPage": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ItemOut"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "results"
+        ],
+        "title": "ItemPage",
+        "type": "object"
+      },
+      "ItemsCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationItemIn"
+            },
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ItemsCreate",
+        "type": "object"
+      },
+      "JudgeMetricsOut": {
+        "properties": {
+          "answer_relevance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Relevance"
+          },
+          "context_relevance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Relevance"
+          },
+          "faithfulness": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faithfulness"
+          }
+        },
+        "title": "JudgeMetricsOut",
+        "type": "object"
+      },
+      "JudgeOut": {
+        "description": "LLM-as-a-judge: scores written by a language model, not deterministic measurements.",
+        "properties": {
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProblemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "method": {
+            "const": "llm_as_a_judge",
+            "default": "llm_as_a_judge",
+            "title": "Method",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/JudgeMetricsOut"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "model_calls": {
+            "title": "Model Calls",
+            "type": "integer"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "provider_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Kind"
+          },
+          "requested_model": {
+            "title": "Requested Model",
+            "type": "string"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "requested_model",
+          "model",
+          "provider_kind",
+          "simulated",
+          "metrics",
+          "details",
+          "warnings",
+          "error",
+          "model_calls",
+          "prompt_tokens",
+          "completion_tokens",
+          "cost_usd",
+          "latency_ms"
+        ],
+        "title": "JudgeOut",
+        "type": "object"
+      },
       "KnowledgeBaseCreate": {
         "additionalProperties": false,
         "properties": {
@@ -1041,7 +1688,9 @@
               "fixed",
               "recursive",
               "token",
-              "markdown"
+              "markdown",
+              "code",
+              "parent_child"
             ],
             "title": "Chunking Strategy",
             "type": "string"
@@ -1057,6 +1706,18 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "parent_chunk_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Parent-child strategy only: parent size in characters (default 1600).",
+            "title": "Parent Chunk Size"
           },
           "score_threshold": {
             "anyOf": [
@@ -1228,6 +1889,90 @@
         "title": "LanguageStat",
         "type": "object"
       },
+      "MetricsOut": {
+        "description": "Deterministic metrics (definitions in `evaluation/metrics.py`); null when undefined.",
+        "properties": {
+          "citation_correctness": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Correctness"
+          },
+          "evidence_recall": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Recall"
+          },
+          "k": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "K"
+          },
+          "mrr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mrr"
+          },
+          "ndcg_at_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ndcg At K"
+          },
+          "precision_at_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision At K"
+          },
+          "recall_at_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recall At K"
+          }
+        },
+        "title": "MetricsOut",
+        "type": "object"
+      },
       "ModelOut": {
         "properties": {
           "framework": {
@@ -1323,6 +2068,356 @@
         "title": "ParseErrorOut",
         "type": "object"
       },
+      "PlaygroundRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "default": 20,
+            "description": "Hits retrieved before fusion, grading, or reranking.",
+            "maximum": 100.0,
+            "minimum": 5.0,
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "knowledge_base_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to every knowledge base in the workspace.",
+            "title": "Knowledge Base Ids"
+          },
+          "max_tokens": {
+            "default": 800,
+            "maximum": 4096.0,
+            "minimum": 64.0,
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "mode": {
+            "default": "extractive",
+            "enum": [
+              "generative",
+              "extractive"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Model alias; omitted routes automatically.",
+            "title": "Model"
+          },
+          "query_variants": {
+            "default": 3,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Query Variants",
+            "type": "integer"
+          },
+          "question": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
+          "rerank": {
+            "default": false,
+            "title": "Rerank",
+            "type": "boolean"
+          },
+          "score_threshold": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Threshold"
+          },
+          "strategies": {
+            "items": {
+              "enum": [
+                "classic",
+                "rerank",
+                "multi_query",
+                "rag_fusion",
+                "hybrid",
+                "self_rag",
+                "corrective",
+                "graph"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Strategies",
+            "type": "array"
+          },
+          "top_k": {
+            "default": 5,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "question",
+          "strategies"
+        ],
+        "title": "PlaygroundRequest",
+        "type": "object"
+      },
+      "PlaygroundResponse": {
+        "properties": {
+          "embedding_simulated": {
+            "title": "Embedding Simulated",
+            "type": "boolean"
+          },
+          "knowledge_base_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Knowledge Base Ids",
+            "type": "array"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "generative",
+              "extractive"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "rerank": {
+            "title": "Rerank",
+            "type": "boolean"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "top_k": {
+            "title": "Top K",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question",
+          "mode",
+          "top_k",
+          "rerank",
+          "knowledge_base_ids",
+          "embedding_simulated",
+          "results",
+          "latency_ms"
+        ],
+        "title": "PlaygroundResponse",
+        "type": "object"
+      },
+      "PlaygroundResult": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "answer_usage": {
+            "$ref": "#/components/schemas/StrategyUsage"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProblemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnswerModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retrieval_latency_ms": {
+            "title": "Retrieval Latency Ms",
+            "type": "integer"
+          },
+          "retrieval_usage": {
+            "$ref": "#/components/schemas/StrategyUsage"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "answered",
+              "insufficient_evidence",
+              "unavailable",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "strategy": {
+            "enum": [
+              "classic",
+              "rerank",
+              "multi_query",
+              "rag_fusion",
+              "hybrid",
+              "self_rag",
+              "corrective",
+              "graph"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/StrategyUsage",
+            "description": "Retrieval and answer together."
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "strategy",
+          "label",
+          "status",
+          "answer",
+          "citations",
+          "sources",
+          "steps",
+          "model",
+          "retrieval_usage",
+          "answer_usage",
+          "usage",
+          "retrieval_latency_ms",
+          "latency_ms",
+          "warnings",
+          "error"
+        ],
+        "title": "PlaygroundResult",
+        "type": "object"
+      },
+      "ProblemOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "ProblemOut",
+        "type": "object"
+      },
       "QueryRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1395,6 +2490,12 @@
             ],
             "title": "Reasoning Effort"
           },
+          "rerank": {
+            "default": false,
+            "description": "Rerank the candidates with the cross-encoder.",
+            "title": "Rerank",
+            "type": "boolean"
+          },
           "score_threshold": {
             "anyOf": [
               {
@@ -1407,6 +2508,22 @@
               }
             ],
             "title": "Score Threshold"
+          },
+          "strategy": {
+            "default": "classic",
+            "description": "Retrieval strategy (see GET /api/v1/knowledge/strategies).",
+            "enum": [
+              "classic",
+              "rerank",
+              "multi_query",
+              "rag_fusion",
+              "hybrid",
+              "self_rag",
+              "corrective",
+              "graph"
+            ],
+            "title": "Strategy",
+            "type": "string"
           },
           "top_k": {
             "default": 5,
@@ -1519,6 +2636,123 @@
           "latency_ms"
         ],
         "title": "QueryResponse",
+        "type": "object"
+      },
+      "RankedPassageOut": {
+        "properties": {
+          "chunk_id": {
+            "format": "uuid",
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "chunk_index": {
+            "title": "Chunk Index",
+            "type": "integer"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "document_title": {
+            "title": "Document Title",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "knowledge_base_id": {
+            "format": "uuid",
+            "title": "Knowledge Base Id",
+            "type": "string"
+          },
+          "matched_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Text"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "relevant": {
+            "description": "Whether the passage's document is a labeled relevant document.",
+            "title": "Relevant",
+            "type": "boolean"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "scores": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Scores",
+            "type": "object"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rank",
+          "chunk_id",
+          "chunk_index",
+          "document_id",
+          "document_title",
+          "filename",
+          "version_id",
+          "version_number",
+          "knowledge_base_id",
+          "section",
+          "page",
+          "score",
+          "scores",
+          "relevant",
+          "text",
+          "matched_text"
+        ],
+        "title": "RankedPassageOut",
         "type": "object"
       },
       "RepositoryAccepted": {
@@ -1770,6 +3004,230 @@
         "title": "RepositoryVersionOut",
         "type": "object"
       },
+      "ResultOut": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "answer_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnswerModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answer_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "answered",
+                  "insufficient_evidence"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Status"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/CitedOut"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProblemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected": {
+            "$ref": "#/components/schemas/ExpectedOut"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "judge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JudgeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/MetricsOut"
+          },
+          "model_calls": {
+            "title": "Model Calls",
+            "type": "integer"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "ranked": {
+            "items": {
+              "$ref": "#/components/schemas/RankedPassageOut"
+            },
+            "title": "Ranked",
+            "type": "array"
+          },
+          "retrieval_latency_ms": {
+            "title": "Retrieval Latency Ms",
+            "type": "integer"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "strategy": {
+            "enum": [
+              "classic",
+              "rerank",
+              "multi_query",
+              "rag_fusion",
+              "hybrid",
+              "self_rag",
+              "corrective",
+              "graph"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          },
+          "usage_simulated": {
+            "title": "Usage Simulated",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "item_id",
+          "position",
+          "strategy",
+          "status",
+          "question",
+          "expected",
+          "ranked",
+          "answer_status",
+          "answer",
+          "citations",
+          "answer_model",
+          "metrics",
+          "judge",
+          "steps",
+          "warnings",
+          "latency_ms",
+          "retrieval_latency_ms",
+          "model_calls",
+          "prompt_tokens",
+          "completion_tokens",
+          "cost_usd",
+          "usage_simulated",
+          "error",
+          "created_at"
+        ],
+        "title": "ResultOut",
+        "type": "object"
+      },
+      "ResultPage": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "results"
+        ],
+        "title": "ResultPage",
+        "type": "object"
+      },
       "RetrievalInfo": {
         "properties": {
           "embedding_simulated": {
@@ -1792,6 +3250,129 @@
             "title": "Passages",
             "type": "integer"
           },
+          "rerank": {
+            "default": false,
+            "title": "Rerank",
+            "type": "boolean"
+          },
+          "score_threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Threshold"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "strategy": {
+            "default": "classic",
+            "enum": [
+              "classic",
+              "rerank",
+              "multi_query",
+              "rag_fusion",
+              "hybrid",
+              "self_rag",
+              "corrective",
+              "graph"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          },
+          "top_k": {
+            "title": "Top K",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "top_k",
+          "score_threshold",
+          "knowledge_base_ids",
+          "passages",
+          "embedding_simulated",
+          "latency_ms"
+        ],
+        "title": "RetrievalInfo",
+        "type": "object"
+      },
+      "RunConfigOut": {
+        "properties": {
+          "candidates": {
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "embedding_simulated": {
+            "title": "Embedding Simulated",
+            "type": "boolean"
+          },
+          "judge_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Model"
+          },
+          "max_tokens": {
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "extractive",
+              "generative"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "query_variants": {
+            "title": "Query Variants",
+            "type": "integer"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
+          "rerank": {
+            "title": "Rerank",
+            "type": "boolean"
+          },
           "score_threshold": {
             "anyOf": [
               {
@@ -1811,12 +3392,516 @@
         "required": [
           "top_k",
           "score_threshold",
-          "knowledge_base_ids",
-          "passages",
-          "embedding_simulated",
-          "latency_ms"
+          "rerank",
+          "candidates",
+          "query_variants",
+          "mode",
+          "model",
+          "judge_model",
+          "max_tokens",
+          "reasoning_effort",
+          "embedding_simulated"
         ],
-        "title": "RetrievalInfo",
+        "title": "RunConfigOut",
+        "type": "object"
+      },
+      "RunCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "default": 20,
+            "description": "Hits retrieved before fusion, grading, or reranking.",
+            "maximum": 100.0,
+            "minimum": 5.0,
+            "title": "Candidates",
+            "type": "integer"
+          },
+          "dataset_id": {
+            "format": "uuid",
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "judge_model": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Model alias of the LLM-as-a-judge; omitted, no judge metrics are computed.",
+            "title": "Judge Model"
+          },
+          "knowledge_base_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Knowledge Base Ids",
+            "type": "array"
+          },
+          "max_tokens": {
+            "default": 800,
+            "maximum": 4096.0,
+            "minimum": 64.0,
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "mode": {
+            "default": "extractive",
+            "enum": [
+              "extractive",
+              "generative"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Answer and strategy model alias (default routing).",
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "query_variants": {
+            "default": 3,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Query Variants",
+            "type": "integer"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
+          "rerank": {
+            "default": false,
+            "title": "Rerank",
+            "type": "boolean"
+          },
+          "score_threshold": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Threshold"
+          },
+          "strategies": {
+            "items": {
+              "enum": [
+                "classic",
+                "rerank",
+                "multi_query",
+                "rag_fusion",
+                "hybrid",
+                "self_rag",
+                "corrective",
+                "graph"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Strategies",
+            "type": "array"
+          },
+          "top_k": {
+            "default": 5,
+            "description": "K of the ranking metrics as well.",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "dataset_id",
+          "knowledge_base_ids",
+          "strategies"
+        ],
+        "title": "RunCreate",
+        "type": "object"
+      },
+      "RunOut": {
+        "properties": {
+          "cancel_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Requested At"
+          },
+          "config": {
+            "$ref": "#/components/schemas/RunConfigOut"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "title": "Created By",
+            "type": "string"
+          },
+          "dataset_id": {
+            "format": "uuid",
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "dataset_name": {
+            "title": "Dataset Name",
+            "type": "string"
+          },
+          "delegation_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delegation Expires At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProblemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "knowledge_base_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Knowledge Base Ids",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/RunProgress"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "strategies": {
+            "items": {
+              "enum": [
+                "classic",
+                "rerank",
+                "multi_query",
+                "rag_fusion",
+                "hybrid",
+                "self_rag",
+                "corrective",
+                "graph"
+              ],
+              "type": "string"
+            },
+            "title": "Strategies",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per-strategy aggregates over the stored results (null while queued or running).",
+            "title": "Summary"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "dataset_id",
+          "dataset_name",
+          "name",
+          "status",
+          "knowledge_base_ids",
+          "strategies",
+          "config",
+          "progress",
+          "summary",
+          "warnings",
+          "error",
+          "delegation_expires_at",
+          "created_by",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "heartbeat_at",
+          "cancel_requested_at"
+        ],
+        "title": "RunOut",
+        "type": "object"
+      },
+      "RunPage": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/RunOut"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "results"
+        ],
+        "title": "RunPage",
+        "type": "object"
+      },
+      "RunProgress": {
+        "properties": {
+          "by_strategy": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyProgress"
+            },
+            "title": "By Strategy",
+            "type": "array"
+          },
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "number"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "completed",
+          "failed",
+          "total",
+          "percent",
+          "by_strategy"
+        ],
+        "title": "RunProgress",
+        "type": "object"
+      },
+      "SampleDocument": {
+        "properties": {
+          "deduplicated": {
+            "title": "Deduplicated",
+            "type": "boolean"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "filename",
+          "status",
+          "deduplicated"
+        ],
+        "title": "SampleDocument",
+        "type": "object"
+      },
+      "SampleRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id"
+        ],
+        "title": "SampleRequest",
+        "type": "object"
+      },
+      "SampleResult": {
+        "properties": {
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetOut"
+          },
+          "dataset_created": {
+            "title": "Dataset Created",
+            "type": "boolean"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/SampleDocument"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "knowledge_base_created": {
+            "title": "Knowledge Base Created",
+            "type": "boolean"
+          },
+          "knowledge_base_id": {
+            "format": "uuid",
+            "title": "Knowledge Base Id",
+            "type": "string"
+          },
+          "knowledge_base_name": {
+            "title": "Knowledge Base Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "knowledge_base_id",
+          "knowledge_base_name",
+          "knowledge_base_created",
+          "documents",
+          "dataset",
+          "dataset_created"
+        ],
+        "title": "SampleResult",
         "type": "object"
       },
       "SearchHit": {
@@ -2040,6 +4125,180 @@
           "filename"
         ],
         "title": "SourceOut",
+        "type": "object"
+      },
+      "StrategyInfoOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "key": {
+            "enum": [
+              "classic",
+              "rerank",
+              "multi_query",
+              "rag_fusion",
+              "hybrid",
+              "self_rag",
+              "corrective",
+              "graph"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "requires": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lexical",
+                  "graph"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requires"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          },
+          "uses_model": {
+            "title": "Uses Model",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "description",
+          "uses_model",
+          "requires",
+          "available",
+          "unavailable_reason"
+        ],
+        "title": "StrategyInfoOut",
+        "type": "object"
+      },
+      "StrategyProgress": {
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "strategy": {
+            "enum": [
+              "classic",
+              "rerank",
+              "multi_query",
+              "rag_fusion",
+              "hybrid",
+              "self_rag",
+              "corrective",
+              "graph"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy",
+          "completed",
+          "errors"
+        ],
+        "title": "StrategyProgress",
+        "type": "object"
+      },
+      "StrategyStep": {
+        "properties": {
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "detail",
+          "latency_ms"
+        ],
+        "title": "StrategyStep",
+        "type": "object"
+      },
+      "StrategyUsage": {
+        "properties": {
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "cost_basis": {
+            "title": "Cost Basis",
+            "type": "string"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "string"
+          },
+          "model_calls": {
+            "title": "Model Calls",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "model_calls",
+          "prompt_tokens",
+          "completion_tokens",
+          "cost_usd",
+          "cost_basis",
+          "simulated",
+          "models"
+        ],
+        "title": "StrategyUsage",
         "type": "object"
       },
       "SummaryOut": {
@@ -2598,7 +4857,7 @@
     }
   },
   "info": {
-    "description": "Knowledge bases, document ingestion, questions answered with citations, and code intelligence (repository indexing, code graph, change impact, semantic code search). Every query is scoped to the caller's organization and workspace. Errors use RFC 9457 problem details.",
+    "description": "Knowledge bases, document ingestion, questions answered with citations through selectable retrieval strategies, the RAG Playground, and code intelligence (repository indexing, code graph, change impact, semantic code search). Every query is scoped to the caller's organization and workspace. Errors use RFC 9457 problem details.",
     "title": "NexusAI Knowledge Engine API",
     "version": "0.1.0"
   },
@@ -3148,6 +5407,950 @@
         "summary": "Upload Version",
         "tags": [
           "documents"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/datasets": {
+      "get": {
+        "operationId": "list_datasets_api_v1_knowledge_evaluations_datasets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Datasets",
+        "tags": [
+          "evaluations"
+        ]
+      },
+      "post": {
+        "operationId": "create_dataset_api_v1_knowledge_evaluations_datasets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatasetCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Dataset",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/datasets/import": {
+      "post": {
+        "operationId": "import_dataset_api_v1_knowledge_evaluations_datasets_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_dataset_api_v1_knowledge_evaluations_datasets_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Dataset",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/datasets/{dataset_id}": {
+      "delete": {
+        "operationId": "delete_dataset_api_v1_knowledge_evaluations_datasets__dataset_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Dataset",
+        "tags": [
+          "evaluations"
+        ]
+      },
+      "get": {
+        "operationId": "get_dataset_api_v1_knowledge_evaluations_datasets__dataset_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Dataset",
+        "tags": [
+          "evaluations"
+        ]
+      },
+      "patch": {
+        "operationId": "update_dataset_api_v1_knowledge_evaluations_datasets__dataset_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatasetUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Dataset",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/datasets/{dataset_id}/items": {
+      "get": {
+        "operationId": "list_items_api_v1_knowledge_evaluations_datasets__dataset_id__items_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Items",
+        "tags": [
+          "evaluations"
+        ]
+      },
+      "post": {
+        "operationId": "add_items_api_v1_knowledge_evaluations_datasets__dataset_id__items_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemsCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Items",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/datasets/{dataset_id}/items/{item_id}": {
+      "delete": {
+        "operationId": "delete_item_api_v1_knowledge_evaluations_datasets__dataset_id__items__item_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Item",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/runs": {
+      "get": {
+        "operationId": "list_runs_api_v1_knowledge_evaluations_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dataset_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dataset Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Runs",
+        "tags": [
+          "evaluations"
+        ]
+      },
+      "post": {
+        "operationId": "create_run_api_v1_knowledge_evaluations_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Run",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/runs/{run_id}": {
+      "delete": {
+        "operationId": "delete_run_api_v1_knowledge_evaluations_runs__run_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Run",
+        "tags": [
+          "evaluations"
+        ]
+      },
+      "get": {
+        "operationId": "get_run_api_v1_knowledge_evaluations_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/runs/{run_id}/cancel": {
+      "post": {
+        "operationId": "cancel_run_api_v1_knowledge_evaluations_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Run",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/runs/{run_id}/export": {
+      "get": {
+        "operationId": "export_run_api_v1_knowledge_evaluations_runs__run_id__export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/csv": {}
+            },
+            "description": "The run, its dataset items, metric definitions, summary, and every result."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Run",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/runs/{run_id}/results": {
+      "get": {
+        "operationId": "list_results_api_v1_knowledge_evaluations_runs__run_id__results_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strategy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategy"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Results",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/runs/{run_id}/resume": {
+      "post": {
+        "operationId": "resume_run_api_v1_knowledge_evaluations_runs__run_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Run",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/evaluations/samples/banking-policies": {
+      "post": {
+        "description": "Install the bundled benchmark: a knowledge base of synthetic policies and its labeled dataset.",
+        "operationId": "install_sample_api_v1_knowledge_evaluations_samples_banking_policies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SampleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install Sample",
+        "tags": [
+          "evaluations"
+        ]
+      }
+    },
+    "/api/v1/knowledge/playground": {
+      "post": {
+        "description": "Run the selected strategies on one question; each result has passages, answer, citations, cost.",
+        "operationId": "compare_api_v1_knowledge_playground_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaygroundRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare",
+        "tags": [
+          "retrieval"
         ]
       }
     },
@@ -4249,6 +7452,54 @@
         "summary": "List Versions",
         "tags": [
           "repositories"
+        ]
+      }
+    },
+    "/api/v1/knowledge/strategies": {
+      "get": {
+        "description": "Retrieval strategies and whether each can run in this deployment for the caller.",
+        "operationId": "list_strategies_api_v1_knowledge_strategies_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StrategyInfoOut"
+                  },
+                  "title": "Response List Strategies Api V1 Knowledge Strategies Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Strategies",
+        "tags": [
+          "retrieval"
         ]
       }
     },

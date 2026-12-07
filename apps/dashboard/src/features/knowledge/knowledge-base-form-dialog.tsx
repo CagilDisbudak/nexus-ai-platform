@@ -21,7 +21,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { STRATEGIES, STRATEGY_BY_VALUE } from "@/features/knowledge/labels";
+import {
+  DEFAULT_PARENT_SIZE,
+  MAX_PARENT_SIZE,
+  STRATEGIES,
+  STRATEGY_BY_VALUE,
+} from "@/features/knowledge/labels";
 import { isApiError } from "@/lib/api/errors";
 import {
   type ChunkingStrategy,
@@ -38,6 +43,8 @@ interface FormState {
   strategy: ChunkingStrategy;
   size: string;
   overlap: string;
+  /** Parent-child only. */
+  parentSize: string;
   threshold: string;
 }
 
@@ -50,7 +57,21 @@ function initialState(knowledgeBase: KnowledgeBase | null): FormState {
     strategy,
     size: String(knowledgeBase?.chunking.size ?? option.defaultSize),
     overlap: String(knowledgeBase?.chunking.overlap ?? option.defaultOverlap),
+    parentSize: String(knowledgeBase?.chunking.parent_size ?? DEFAULT_PARENT_SIZE),
     threshold: knowledgeBase ? String(knowledgeBase.score_threshold) : "",
+  };
+}
+
+/** The engine reports every chunking problem on `chunk_size`; show parent-size problems on their own field. */
+function placeParentErrors(errors: Record<string, string[]>): Record<string, string[]> {
+  const parent = (errors.chunk_size ?? []).filter((message) => /parent size/i.test(message));
+  if (parent.length === 0) return errors;
+  const rest = (errors.chunk_size ?? []).filter((message) => !parent.includes(message));
+  const { chunk_size: _ignored, ...others } = errors;
+  return {
+    ...others,
+    ...(rest.length > 0 ? { chunk_size: rest } : {}),
+    parent_chunk_size: [...(errors.parent_chunk_size ?? []), ...parent],
   };
 }
 
@@ -95,11 +116,18 @@ export function KnowledgeBaseFormDialog({
       strategy: value,
       size: String(next.defaultSize),
       overlap: String(next.defaultOverlap),
+      parentSize: String(DEFAULT_PARENT_SIZE),
     }));
   }
+  const parentChild = form.strategy === "parent_child";
 
   const mutation = useMutation({
-    mutationFn: (payload: { size: number; overlap: number; threshold: number | undefined }) => {
+    mutationFn: (payload: {
+      size: number;
+      overlap: number;
+      parentSize: number | undefined;
+      threshold: number | undefined;
+    }) => {
       if (editing) {
         const changes: KnowledgeBaseUpdate = {};
         if (form.name.trim() !== knowledgeBase.name) changes.name = form.name.trim();
@@ -116,6 +144,7 @@ export function KnowledgeBaseFormDialog({
         chunking_strategy: form.strategy,
         chunk_size: payload.size,
         chunk_overlap: payload.overlap,
+        ...(payload.parentSize !== undefined ? { parent_chunk_size: payload.parentSize } : {}),
         ...(payload.threshold !== undefined ? { score_threshold: payload.threshold } : {}),
       });
     },
@@ -127,8 +156,9 @@ export function KnowledgeBaseFormDialog({
     },
     onError: (error) => {
       if (isApiError(error) && Object.keys(error.fieldErrors).length > 0)
-        setErrors(error.fieldErrors);
-      else if (isApiError(error) && error.status === 400) setErrors({ chunk_size: [error.detail] });
+        setErrors(placeParentErrors(error.fieldErrors));
+      else if (isApiError(error) && error.status === 400)
+        setErrors(placeParentErrors({ chunk_size: [error.detail] }));
       else toastError(error);
     },
   });
@@ -144,6 +174,14 @@ export function KnowledgeBaseFormDialog({
         next.chunk_size = [`Use ${option.min} to ${option.max} ${option.unit}.`];
       if (overlap === null || overlap < 0 || (size !== null && overlap > Math.floor(size / 2)))
         next.chunk_overlap = ["Use 0 up to half the chunk size."];
+      if (parentChild) {
+        const parent = wholeNumber(form.parentSize);
+        const low = size !== null ? 2 * size : 2 * option.min;
+        if (parent === null || parent < low || parent > MAX_PARENT_SIZE)
+          next.parent_chunk_size = [
+            `Use ${low.toLocaleString("en")} (twice the chunk size) to ${MAX_PARENT_SIZE.toLocaleString("en")} characters.`,
+          ];
+      }
     }
     let threshold: number | undefined;
     if (form.threshold.trim() !== "") {
@@ -154,7 +192,12 @@ export function KnowledgeBaseFormDialog({
     }
     setErrors(next);
     if (Object.keys(next).length === 0)
-      mutation.mutate({ size: size ?? option.defaultSize, overlap: overlap ?? 0, threshold });
+      mutation.mutate({
+        size: size ?? option.defaultSize,
+        overlap: overlap ?? 0,
+        parentSize: parentChild ? (wholeNumber(form.parentSize) ?? undefined) : undefined,
+        threshold,
+      });
   }
 
   return (
@@ -216,7 +259,7 @@ export function KnowledgeBaseFormDialog({
               </FormField>
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField
-                  label={`Chunk size (${option.unit})`}
+                  label={`${parentChild ? "Child chunk size" : "Chunk size"} (${option.unit})`}
                   errors={errors.chunk_size}
                   hint={`${option.min}–${option.max}`}
                 >
@@ -244,6 +287,22 @@ export function KnowledgeBaseFormDialog({
                   )}
                 </FormField>
               </div>
+              {parentChild && (
+                <FormField
+                  label="Parent size (characters)"
+                  errors={errors.parent_chunk_size}
+                  hint={`The passage returned for a matching child. At least twice the chunk size, up to ${MAX_PARENT_SIZE.toLocaleString("en")}.`}
+                >
+                  {(props) => (
+                    <Input
+                      {...props}
+                      inputMode="numeric"
+                      value={form.parentSize}
+                      onChange={(event) => set("parentSize", event.target.value)}
+                    />
+                  )}
+                </FormField>
+              )}
             </>
           )}
           <FormField

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import secrets
 from functools import lru_cache
 from typing import Literal, Self
 
@@ -13,10 +16,30 @@ Environment = Literal["development", "test", "production"]
 # all-MiniLM-L6-v2 separates relevant from unrelated passages clearly (measured 2026-12-06: relevant 0.69 to 0.78,
 # unrelated below 0.18 cosine), so a fixed threshold can decide "insufficient evidence" (ADR-0020).
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+# MS MARCO MiniLM-L-6 cross-encoder (Apache-2.0, about 80 MB), run through ONNX Runtime by fastembed.
+DEFAULT_RERANKER_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
 
 
 class ConfigurationError(RuntimeError):
     """Raised when the configuration is invalid for the selected environment."""
+
+
+def decode_key(value: str) -> bytes:
+    """A 32-byte AES key given as 64 hex characters or base64."""
+    candidate = value.strip()
+    try:
+        raw = (
+            bytes.fromhex(candidate)
+            if len(candidate) == 64
+            else base64.urlsafe_b64decode(candidate)
+        )
+    except (ValueError, binascii.Error) as exc:
+        raise ConfigurationError(
+            "NEXUS_KNOWLEDGE_ENCRYPTION_KEY must be 32 bytes (hex or base64)."
+        ) from exc
+    if len(raw) != 32:
+        raise ConfigurationError("NEXUS_KNOWLEDGE_ENCRYPTION_KEY must decode to exactly 32 bytes.")
+    return raw
 
 
 def _driver_url(url: str, driver: str) -> str:
@@ -88,8 +111,32 @@ class Settings(BaseSettings):
     code_git_allow_loopback: bool = False
     code_max_search_chunks: int = Field(default=10_000, ge=1)
 
+    # Retrieval strategies (ADR-0033). The reranker is a local cross-encoder; "deterministic" is a labeled
+    # word-overlap reranker for tests only.
+    reranker_backend: Literal["fastembed", "deterministic"] = "fastembed"
+    reranker_model: str = DEFAULT_RERANKER_MODEL
+    max_rerank_candidates: int = Field(default=50, ge=1, le=200)
+
+    # Lexical (Elasticsearch) and graph (Neo4j) indexes (ADR-0034): derived, rebuildable, enterprise profile.
+    # Unset URLs disable the hybrid and GraphRAG strategies.
+    lexical_url: str | None = None
+    lexical_username: str = "elastic"
+    lexical_password: SecretStr | None = None
+    lexical_index: str = "nexus-chunks"
+    graph_url: str | None = None
+    graph_username: str = "neo4j"
+    graph_password: SecretStr | None = None
+    graph_database: str = "neo4j"
+
+    # Evaluation runs (ADR-0035) keep a delegation token encrypted with this AES-256 key (64 hex characters
+    # or base64). Required outside tests; tests use a random per-process key.
+    encryption_key: SecretStr | None = None
+    evaluation_max_items: int = Field(default=500, ge=1, le=5000)
+
     @model_validator(mode="after")
     def _validate_for_environment(self) -> Self:
+        if self.encryption_key is not None:
+            decode_key(self.encryption_key.get_secret_value())
         if self.environment == "test":
             return self
         problems: list[str] = []
@@ -97,6 +144,8 @@ class Settings(BaseSettings):
             problems.append("NEXUS_KNOWLEDGE_DATABASE_URL is required")
         if self.service_token is None:
             problems.append("NEXUS_KNOWLEDGE_SERVICE_TOKEN is required")
+        if self.encryption_key is None:
+            problems.append("NEXUS_KNOWLEDGE_ENCRYPTION_KEY is required")
         if self.broker_url is None:
             problems.append("NEXUS_KNOWLEDGE_BROKER_URL is required")
         if self.object_store == "s3" and (self.s3_access_key is None or self.s3_secret_key is None):
@@ -108,6 +157,12 @@ class Settings(BaseSettings):
                 problems.append("the filesystem object store is for development only")
             if self.embedding_backend == "deterministic":
                 problems.append("the deterministic embedder is for tests only")
+            if self.reranker_backend == "deterministic":
+                problems.append("the deterministic reranker is for tests only")
+        if self.lexical_url and self.lexical_password is None:
+            problems.append("NEXUS_KNOWLEDGE_LEXICAL_PASSWORD is required with a lexical index URL")
+        if self.graph_url and self.graph_password is None:
+            problems.append("NEXUS_KNOWLEDGE_GRAPH_PASSWORD is required with a graph index URL")
         if problems:
             raise ConfigurationError(
                 "Invalid knowledge engine configuration: " + "; ".join(problems) + "."
@@ -132,6 +187,17 @@ class Settings(BaseSettings):
     def max_request_bytes(self) -> int:
         # Repository archives may be larger than documents; each endpoint enforces its own limit.
         return max(self.max_upload_bytes, self.code_max_archive_bytes) + 64 * 1024
+
+    @property
+    def encryption_key_bytes(self) -> bytes:
+        if self.encryption_key is not None:
+            return decode_key(self.encryption_key.get_secret_value())
+        return _ephemeral_key()  # test environment only (validated above)
+
+
+@lru_cache(maxsize=1)
+def _ephemeral_key() -> bytes:
+    return secrets.token_bytes(32)
 
 
 @lru_cache(maxsize=1)

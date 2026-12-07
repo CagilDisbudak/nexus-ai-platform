@@ -64,6 +64,8 @@ ignore = [
 "**/health.py" = ["ARG001"]
 # FastAPI dependencies enforce authorization even when the handler does not read the returned context.
 "services/*/src/*/api/*.py" = ["ARG001"]
+# Command-line scripts report to the terminal.
+"scripts/*.py" = ["T201"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["nexus_control", "nexus_gateway", "nexus_knowledge", "nexus_agents", "nexus_hub", "nexus_mcp_demo", "nexus_sandbox", "nexus_common", "nexus_service", "nexus_testing"]

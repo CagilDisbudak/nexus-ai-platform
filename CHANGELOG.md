@@ -52,6 +52,38 @@ All notable changes to this project are documented here. The format follows
   scans, end-to-end tests, dependency review, and filesystem scanning (actions pinned to commit SHAs);
   Dependabot configuration; pre-commit hooks.
 
+### Added — Phase 7 (advanced RAG and evaluation)
+- Retrieval strategies behind one interface (`nexus_knowledge/retrieval/`, ADR-0033): Classic, Reranking (local
+  cross-encoder `Xenova/ms-marco-MiniLM-L-6-v2`, baked into the image), Multi-query, RAG-Fusion, Hybrid (Elasticsearch
+  BM25 + Qdrant, Reciprocal Rank Fusion), Self-RAG-inspired (labeled; relevance and support reflection), Corrective RAG
+  (knowledge-base only), and GraphRAG (Neo4j entity graph). Every hit is re-checked in PostgreSQL; steps, usage, and
+  warnings are reported per strategy. `/query` gains `strategy` and `rerank`; `GET /strategies` reports availability.
+- RAG Playground API (`POST /api/v1/knowledge/playground`) and dashboard tab: up to eight strategies side by side.
+- Code-aware chunking (Tree-sitter definition boundaries; Python, JavaScript, TypeScript, Java source files accepted as
+  documents with symbol sections) and parent-child chunking (children embedded, parents returned with the matched
+  child).
+- Enterprise indexes (ADR-0034): Elasticsearch lexical index and Neo4j graph (heuristic, model-free entity graph for
+  GraphRAG; code graph projection with the CODE-003 labels and relationships, explorable in Neo4j Browser), written by
+  the ingestion and code-indexing pipelines, rebuildable with `nexus-knowledge rebuild-lexical` / `rebuild-graph`;
+  Compose profile `enterprise` and `make up-enterprise`.
+- RAG evaluation (ADR-0035): datasets (create, import JSON/JSONL/CSV, items), the bundled benchmark
+  `examples/rag-benchmark` (10 synthetic documents, 30 labeled questions, `validate.py`) with a one-click installer,
+  runs executed by the knowledge worker with a delegation token (resumable, cancellable, idempotent per item and
+  strategy), deterministic metrics (Precision@K, Recall@K, MRR, NDCG@K, evidence recall, citation correctness),
+  optional LLM-as-a-judge metrics labeled with the judge model, per-strategy summaries, CSV/JSON exports, and
+  `scripts/rag_eval.py` (`setup`, `run`, `verify`).
+- Dashboard: RAG Playground, Evaluations (datasets, sample installer, import, new run, runs, run detail with summary,
+  judge table, per-item results, exports), strategy selector and steps on the Ask tab, code and parent-child chunking
+  options.
+- Permissions `evaluation:read` and `evaluation:manage` (following the knowledge permissions); the control plane allows
+  `knowledge-engine` delegations; `NEXUS_KNOWLEDGE_ENCRYPTION_KEY`, `NEXUS_ELASTIC_PASSWORD`, `NEXUS_NEO4J_PASSWORD`.
+- ADRs 0033–0035.
+
+### Fixed — Phase 7
+- `code_repositories` lacked the `current_version_id`/`latest_version_id` foreign keys that migration 0002 declared with
+  `use_alter`; migration 0003 creates them.
+- The knowledge engine now declares its `cryptography` dependency (found when the image failed to start).
+
 ### Added — Phase 6 (code intelligence and Agentic SDLC)
 - Code intelligence in the knowledge engine: repositories from the bundled sample, Git https URLs (SSRF-checked shallow
   clones without hooks), or archives; deterministic snapshots; Tree-sitter analysis of Python, JavaScript,

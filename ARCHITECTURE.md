@@ -89,8 +89,8 @@ planned additions; a unit is created only in the phase that gives it real behavi
 | `mcp-hub` + `mcp-demo-server` | Integration service + MCP server | FastAPI, MCP Python SDK 2.3 (Streamable HTTP, stdio), SQLAlchemy 2.1, Alembic | `nexus_integrations` (servers, encrypted credentials, tools and policies, invocations, outbox); the demo server keeps its own SQLite state | core | P5 | Implemented |
 | `sandbox-runner` + `docker-proxy` + `sandbox-image` | Isolated execution | FastAPI, Docker SDK through a restricted socket proxy, ephemeral hardened containers (ADR-0030) | `nexus_sandbox` (sandboxes, runs with parsed test and scan results, file-change records, outbox) | core | P6 | Implemented (single-tenant boundary; production boundary documented) |
 | `kafka` | Event log | Apache Kafka (KRaft) | derived event stream | enterprise | P8 | Planned |
-| `elasticsearch` | Lexical index | Elasticsearch | derived index | enterprise | P7 | Planned |
-| `neo4j` | Graph store | Neo4j | derived graph projection | enterprise | P6/P7 | Planned |
+| `elasticsearch` | Lexical index (BM25 for hybrid retrieval) | Elasticsearch 9.5 | derived index | enterprise | P7 | Implemented (ADR-0034) |
+| `neo4j` | Graph store (entity graph for GraphRAG, code graph projection) | Neo4j 2026 Community | derived graph projection | enterprise | P7 | Implemented (ADR-0034) |
 | `workflow-bridge` | BPM service | Spring Boot, Flowable | `flowable` | enterprise | P8 | Planned |
 | `otel-collector`, `prometheus`, `grafana`, `langfuse` | Observability | — | telemetry stores | observability | P9 | Planned |
 
@@ -201,6 +201,18 @@ MCP tools join this flow through the hub (5.4).
 5. `GET /executions/{id}/report` computes duration, model calls, tokens, cost, tool calls, approvals, test and scan
    results, pull requests, and audit actions from records.
 
+### 5.6 Retrieval strategies and evaluation (implemented in P7)
+
+1. A question reaches `POST /api/v1/knowledge/query` (one strategy) or `POST /api/v1/knowledge/playground` (several).
+   Every strategy runs behind `run_strategy` (ADR-0033): dense search in Qdrant, BM25 in Elasticsearch, or entity
+   search in Neo4j, with fusion, model-written queries, grades, or reranking as the strategy requires. Model calls go
+   through the LLM gateway with the caller's credential.
+2. Every hit is re-checked in PostgreSQL (tenant, knowledge base, current version) before it becomes a passage; the
+   answer is composed with validated citations.
+3. An evaluation run (`POST /api/v1/knowledge/evaluations/runs`) stores a delegation token (ADR-0022) and is executed
+   by the knowledge worker: each dataset item × strategy goes through the same path, and the result is stored once
+   with deterministic metrics and optional LLM-as-a-judge metrics (ADR-0035). Exports are built from the stored rows.
+
 ### 5.4 Tool call with approval (implemented in P5)
 
 1. An agent (with its delegation token), a person, or an API key calls `POST /api/v1/integrations/tools/invoke`. The
@@ -239,10 +251,11 @@ MCP tools join this flow through the hub (5.4).
 | Users, sessions, organizations, memberships, workspaces, roles, API keys, audit events | `nexus_control` (PostgreSQL) | Redis throttle counters (ephemeral) | Strong (ACID) |
 | Approval requests and decisions (append-only), service accounts, invitations (P5); workflow definitions, feature flags (P8) | `nexus_control` | — | Strong; decisions immutable (triggers) |
 | MCP servers, encrypted credentials, tools and policies, invocation records (P5) | `nexus_integrations` | audit events (outbox) | Strong |
-| Repositories, versions, code files, symbols, edges, dependencies (P6) | `nexus_knowledge` + object storage (snapshots) | Qdrant code vectors; Neo4j projection (P7, enterprise) | Strong for the graph; eventual for vectors |
+| Repositories, versions, code files, symbols, edges, dependencies (P6) | `nexus_knowledge` + object storage (snapshots) | Qdrant code vectors; Neo4j code graph projection (P7, enterprise, rebuildable) | Strong for the graph; eventual for vectors and the projection |
+| Evaluation datasets, items, runs, results (P7) | `nexus_knowledge` | exports (generated on request) | Strong; results unique per run, item, and strategy |
 | Sandboxes, runs, file-change records (P6) | `nexus_sandbox` | — (containers are ephemeral) | Strong |
 | Model providers (encrypted credentials), models, budgets, usage records, outbox (P2) | `nexus_gateway` | aggregated summaries | Strong for budgets (row locks); audit delivery eventually consistent (outbox) |
-| Documents, versions, chunks, ingestion jobs (P3) | `nexus_knowledge` + object storage | Qdrant vectors, Elasticsearch index, Neo4j graph | Eventual for indexes (rebuildable) |
+| Documents, versions, chunks (with parent-child kinds, P7), ingestion jobs (P3) | `nexus_knowledge` + object storage | Qdrant vectors, Elasticsearch index, Neo4j entity graph (P7, enterprise) | Eventual for indexes (rebuildable with `rebuild-lexical`/`rebuild-graph`) |
 | Agents, skills, executions, checkpoints, events, tool invocations, artifacts, memory (P4) | `nexus_agents` | audit events (outbox), Langfuse traces (P9) | Strong for state transitions and side effects; audit delivery eventually consistent |
 | BPMN process state (P8) | `flowable` | — | Strong (Flowable transactions) |
 
@@ -264,9 +277,9 @@ Full schema and ER diagrams: [docs/architecture/data-model.md](docs/architecture
 | RabbitMQ + Celery | Background jobs: ingestion, embeddings, indexing, agent executions, scheduled evaluations, reports | Durable domain event log | core | P3 | 0006, 0018, 0023 |
 | Kafka | Durable, replayable domain events between components | Task queues, request/response | enterprise | P8 | 0006 |
 | Qdrant | Vector retrieval with mandatory tenant filters | Source of truth | core | P3 | 0019 |
-| Elasticsearch | Lexical (BM25) retrieval for hybrid search | Source of truth, logs | enterprise | P7 | planned |
-| Neo4j | Relationship exploration for knowledge and code graphs | Source of truth | enterprise | P6/P7 | planned |
-| Sentence Transformers models on ONNX Runtime (fastembed) | Local embeddings (reranking in P7) | — | core | P3 | 0020 |
+| Elasticsearch | Lexical (BM25) retrieval for hybrid search | Source of truth, logs | enterprise | P7 | 0034 |
+| Neo4j | Relationship exploration: GraphRAG entity graph and the code graph projection | Source of truth | enterprise | P7 | 0034 |
+| Sentence Transformers models on ONNX Runtime (fastembed) | Local embeddings (P3) and cross-encoder reranking (P7) | — | core | P3/P7 | 0020, 0033 |
 | Tree-sitter | Language-aware code parsing | — | core | P6 | planned |
 | Pydantic | Schemas and validated configuration in Python services | — | core | P1 | — |
 | structlog | Structured JSON logging with context variables | — | core | P1 | — |
@@ -340,7 +353,7 @@ Threat model and security documentation: [docs/security](docs/security/identity-
 | Profile | Services | Status |
 |---|---|---|
 | core (default) | edge, dashboard, control-plane, postgres, redis (+ services from P2–P6 as they ship) | P1 implemented |
-| enterprise | kafka, elasticsearch, neo4j, workflow-bridge (Flowable), extra workers | Planned (P6–P8) |
+| enterprise | elasticsearch, neo4j (P7, `make up-enterprise`); kafka, workflow-bridge (Flowable), extra workers (P8) | Partially implemented (P7) |
 | observability | otel-collector, prometheus, grafana, langfuse | Planned (P9) |
 | cloud | AWS configuration for Bedrock/AgentCore (no automatic provisioning) | Planned (P10) |
 
@@ -360,6 +373,7 @@ Host ports are configurable in `.env`. Defaults avoid common development ports; 
 | 8304 | agent-engine | Direct agent API access for development (`127.0.0.1`) |
 | 8306 / 8307 | mcp-hub / mcp-demo-server | Direct MCP hub API and demo MCP server access for development (`127.0.0.1`) |
 | 8308 | sandbox-runner | Direct sandbox API access for development (`127.0.0.1`); `docker-proxy` has no host port |
+| 8309 / 8310 | neo4j (enterprise) | Neo4j Browser and Bolt on `127.0.0.1` for operators; Elasticsearch has no host port |
 
 **Resource note:** the enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) needs roughly 6–8 GB of
 memory available to Docker in addition to the core profile. See [ROADMAP.md](ROADMAP.md) for the hardware
@@ -429,7 +443,7 @@ security updates at build time and are scanned with Trivy in CI. Rationale: [ADR
 | Topic | Status |
 |---|---|
 | Sandbox isolation technology | Decided in P6 (ADR-0030): hardened containers through a restricted Docker proxy for single-tenant and development use; public multi-tenant use requires gVisor/Kata/Firecracker or a dedicated sandbox host (documented, not implemented) |
-| Code graph storage | Decided in P6 (ADR-0031): PostgreSQL is the source of truth; a Neo4j projection follows in P7 (enterprise profile) |
+| Code graph storage | Decided in P6 (ADR-0031): PostgreSQL is the source of truth; the Neo4j projection shipped in P7 (ADR-0034, enterprise profile) |
 | Domain event transport in the core profile (Kafka is enterprise-only) | Decide in P8: outbox relay to Kafka when enabled, otherwise to Celery-dispatched handlers with the same envelope and idempotency rules |
 | PostgreSQL row-level security as tenant-isolation defense in depth | Evaluate in P11 |
 | Developer machine used for Phase 0–2 | Apple M-series (arm64), 32 GB RAM; Docker Desktop VM limited to ~7.7 GB and shared with other running projects. Running a 19 GB local model alongside it caused 12 GB of swap and ~46 s time to first token (infrastructure-bound, not model-bound) |
