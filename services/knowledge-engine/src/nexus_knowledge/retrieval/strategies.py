@@ -25,7 +25,9 @@ from dataclasses import dataclass, replace
 
 import anyio
 
+from nexus_common.telemetry import tracer
 from nexus_knowledge.answering import AnswerOutcome, Passage, compose_answer
+from nexus_knowledge.metrics import RETRIEVAL_DURATION, RETRIEVAL_ERRORS
 from nexus_knowledge.retrieval.base import (
     Ranked,
     RetrievalContext,
@@ -464,7 +466,17 @@ async def run_strategy(
         raise StrategyUnavailableError("strategy_unavailable", reason)
     started = time.perf_counter()
     run = _Run(Steps(), Usage(), [])
-    passages = await _IMPLEMENTATIONS[key](ctx, question, params, run)
+    with tracer("nexus.knowledge").start_as_current_span(
+        f"retrieve {key}",
+        attributes={"nexus.retrieval.strategy": key, "nexus.retrieval.top_k": params.top_k},
+    ) as span:
+        try:
+            passages = await _IMPLEMENTATIONS[key](ctx, question, params, run)
+        except Exception:
+            RETRIEVAL_ERRORS.labels(key).inc()
+            raise
+        span.set_attribute("nexus.retrieval.passages", len(passages))
+    RETRIEVAL_DURATION.labels(key).observe(time.perf_counter() - started)
     return StrategyRun(
         strategy=key,
         passages=passages,

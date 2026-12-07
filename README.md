@@ -13,13 +13,13 @@
 
 ---
 
-> **Project status: Phase 8 (enterprise distributed workflows) implemented; Phase 9 next.** The control plane
+> **Project status: Phase 9 (observability) implemented; Phases 10–11 next.** The control plane
 > (identity, tenancy, access control, audit, approvals, workflows, feature flags), the LLM gateway, the knowledge
 > engine (documents, eight retrieval strategies, the RAG Playground, evaluations, code intelligence), the agent engine
 > (multi-agent executions, skills, memory, the Agentic SDLC agents), the MCP integration hub, the sandbox runner, the
 > workflow bridge (Flowable) and worker, Kafka domain events, and the dashboard are implemented and tested. Not
 > verified with a real model yet: the end-to-end Agentic SDLC run (Phase 6) and the model-based retrieval strategies
-> and judge (Phase 7; see [ROADMAP.md](ROADMAP.md)). Observability, AWS, and Kubernetes arrive in Phases 9–11. Nothing
+> and judge (Phase 7; see [ROADMAP.md](ROADMAP.md)). AWS and Kubernetes arrive in Phases 10–11. Nothing
 > in this README describes functionality that does not exist yet unless it is explicitly marked as planned.
 
 <p align="center">
@@ -62,6 +62,7 @@ giving up control. NexusAI is designed around that constraint:
 | Visual workflows | React Flow editor with 21 node types (LLM, Agent, Supervisor, RAG, MCP Tool, HTTP Request, Condition, Switch, Parallel, Join, Human Approval, Delay, Transform, Notification, Error Handler, Subworkflow, Code Analysis, Sandbox Execution, Evaluation, Start, End); a constrained expression language (no `eval`); validation; optimistic locking; immutable versions; five templates (document approval, support escalation, security incident review, banking API change request, Agentic SDLC approval) |
 | BPMN on Flowable | Published workflows compile to BPMN 2.0 (with diagram layout) and run on Flowable in a Spring Boot bridge; a Python worker executes every node with the starter's delegated permissions; runs survive restarts, recorded job outcomes prevent repeated side effects, retries with backoff (external writes never retry automatically), error edges, idempotent starts, pause, resume, and cancel; a bpmn-js viewer and live node states in the dashboard |
 | Events and sagas | Transactional outbox for domain events, relayed to Kafka with an idempotent producer; the worker consumes approval decisions exactly once in effect (processed-event records), dead-letters events that keep failing, and replays them only on an authorized request; failed runs compensate recorded steps in reverse order and report effects that cannot be undone |
+| Observability | OpenTelemetry traces across every service (one trace per agent execution, keyed by its ID), Prometheus metrics (HTTP, model calls, tokens, cost, time to first token, tools, retrieval, queues, Kafka lag, PostgreSQL, RabbitMQ, Qdrant), Grafana dashboards with SLIs against labeled SLO targets, Jaeger, and self-hosted Langfuse for generations, tools, and sessions; secrets and prompts are redacted before export |
 | Feature flags | Organization values with workspace overrides for Workflows, HTTP Request nodes (off by default), the RAG Playground, and Evaluations, enforced by the services and reflected in the navigation |
 | Service accounts and invitations | Non-human principals with their own roles and API keys; invitation links that do not reveal whether an email is registered |
 | Code intelligence | Connect a repository (sample, Git https URL, or archive); Tree-sitter analysis of Python, JavaScript, TypeScript, and Java into a code graph whose relationships are marked static or inferred; endpoints, models, tests, dependencies; interactive graph, impact analysis, semantic code search, summaries with documented limitations |
@@ -199,6 +200,7 @@ model — is described in [ARCHITECTURE.md](ARCHITECTURE.md). Key decisions are 
 git clone <repository-url> nexus-ai-platform && cd nexus-ai-platform
 make up          # creates .env with generated secrets, builds images, starts the core environment
 make up-enterprise  # optional: adds Elasticsearch, Neo4j, Kafka, and Flowable workflows (~4 GB more memory)
+make up-observability  # optional: adds OpenTelemetry, Prometheus, Grafana, Jaeger, and Langfuse (~4.5 GB)
 ```
 
 Open <http://localhost:8300>, create an account, and create your first organization. Interactive API
@@ -251,6 +253,11 @@ To try workflows (enterprise profile): open **Workflows → New workflow**, star
 nodes from the library, connect them, save, and **Publish** (the workflow compiles to BPMN and deploys to Flowable).
 **Run** asks for the inputs; the run page shows each node's state and the engine's timeline, and Human Approval nodes
 wait for a decision in the **Approval center**. **Settings → Feature flags** turns modules on or off per workspace.
+
+To try observability: `make up-observability`, run an agent, then open Grafana (<http://127.0.0.1:8313>, user `admin`,
+password `NEXUS_GRAFANA_ADMIN_PASSWORD` from `.env`), Jaeger (<http://127.0.0.1:8315>, search the execution ID as the
+trace ID), or Langfuse (<http://127.0.0.1:8312>, `admin@nexusai.local` / `NEXUS_LANGFUSE_ADMIN_PASSWORD`).
+`uv run python scripts/verify_observability.py` checks the correlation end to end.
 
 To try code intelligence and the Agentic SDLC: open **Repositories → Connect repository** and choose the bundled
 banking API sample, explore its files, graph, and summary, then **Agents → Install SDLC agents** and run
@@ -332,7 +339,7 @@ NexusAI makes no regulatory compliance claims.
 | 6 | Code intelligence and the Agentic SDLC demonstration | Done (live model run deferred) |
 | 7 | Advanced RAG strategies and evaluation lab | Done (model-based strategies not verified with a real model) |
 | 8 | Visual workflows, Kafka events, Flowable BPMN, sagas | Done |
-| 9 | Observability (OpenTelemetry, Prometheus, Grafana, Langfuse) | Planned |
+| 9 | Observability (OpenTelemetry, Prometheus, Grafana, Langfuse) | Done |
 | 10 | Optional AWS integration (Bedrock, AgentCore) | Planned |
 | 11 | Kubernetes, Helm, load testing, release | Planned |
 
@@ -341,6 +348,8 @@ Acceptance criteria for every phase are listed in [ROADMAP.md](ROADMAP.md); curr
 
 ## Known limitations
 
+- Observability and the enterprise profile together exceed the 12 GB development VM; they were verified separately.
+  LangSmith export is configured but not verified against a live account.
 - Workflow runs act for the person who started them; a run started from a browser session stops when that session
   ends, so long unattended runs should be started with an API key. Service accounts cannot start runs yet. Kafka runs
   as a single node without authentication on the internal network (development only). External jobs are polled

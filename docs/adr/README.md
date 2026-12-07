@@ -47,6 +47,9 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | [0037](0037-kafka-domain-events-and-dead-letters.md) | Kafka domain events, idempotent consumers, and dead letters | Accepted |
 | [0038](0038-saga-compensation.md) | Saga compensation for workflow runs | Accepted |
 | [0039](0039-feature-flags.md) | Feature flags | Accepted |
+| [0040](0040-telemetry-pipeline.md) | Telemetry pipeline: OpenTelemetry, Prometheus, redaction | Accepted |
+| [0041](0041-ai-observability-langfuse.md) | AI observability with self-hosted Langfuse (LangSmith optional) | Accepted |
+| [0042](0042-sli-slo-and-dashboards.md) | SLIs, SLO targets, and Grafana dashboards | Accepted |
 
 ## Coverage of the brief's required ADR topics (brief §32)
 

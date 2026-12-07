@@ -25,6 +25,7 @@ from nexus_gateway.service import GatewayState
 from nexus_service.authz import ControlPlaneAuthorizer
 from nexus_service.errors import install_exception_handlers
 from nexus_service.middleware import RequestContextMiddleware
+from nexus_service.observability import setup_observability
 
 logger = structlog.get_logger("nexus.gateway")
 _SWEEP_INTERVAL_SECONDS = 60.0
@@ -111,6 +112,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_request_bytes=settings.max_request_bytes,
     )
     install_exception_handlers(app)
+    setup_observability(
+        app, service="llm-gateway", version=__version__, environment=settings.environment
+    )
     for router in (
         health.router,
         providers.router,
