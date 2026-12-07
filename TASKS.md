@@ -2,10 +2,9 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 8 — Enterprise distributed workflows: **implemented and verified; PR open** (branch
-`feat/phase-8-workflows`). Next: Phase 9 (observability).
-Phase 7 merged to `main` as `a1150f1` (PR #9, CI green except the known dependency-review 403). The user asked to
-complete Phases 4–11 one after another.
+**Current phase:** Phase 9 — Observability: **implemented; PR open** (branch `feat/phase-9-observability`). Phase 8
+merged as `e6cd4ca` (PR #10; the workflow-bridge Spring WebMVC CVE and dependency review accepted by the user).
+Next: Phase 10 (AWS integration), then Phase 11. The user wants fast progress: relevant tests only, no long CI waits.
 **Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private).
 **Last updated:** 2026-12-07
 
@@ -187,6 +186,24 @@ Design decisions (recorded in ADRs 0014–0017):
 Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active periodic provider health checks
 (passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
 of OpenAI/Anthropic/Gemini/Bedrock (no credentials), context summarization and memory selection (Phase 4).
+
+## Phase 9 — Observability (Done, 2026-12-07)
+
+ADRs 0040 (telemetry pipeline), 0041 (Langfuse), 0042 (SLIs/SLOs/dashboards).
+- [x] `nexus_common/telemetry.py` (OTLP tracer, `RedactingExporter`, `add_trace_ids`, `execution_trace`),
+      `nexus_service/observability.py` (FastAPI/httpx/SQLAlchemy/Celery instrumentation, `/metrics`, HTTP metrics via
+      `RequestContextMiddleware`), `nexus_service/db_metrics.py` (database-measured gauges/summaries).
+- [x] Gateway generation spans + LLM metrics (`nexus_gateway/telemetry.py`); agent tool spans and
+      `agent.execution.run` under the execution trace; knowledge retrieval/Qdrant metrics; workflow job/Kafka lag
+      metrics; hub/agents/knowledge/worker DB metrics; control plane Django tracing, multiprocess metrics, DB gauges.
+- [x] `observability` profile: collector (redaction + Langfuse filter pipeline, optional LangSmith overlay),
+      Prometheus (+ SLO rules, alerts), Grafana (generated dashboards), Jaeger, postgres-exporter (`nexus_monitor`),
+      RabbitMQ prometheus plugin, Langfuse 4.94 + ClickHouse + Redis + S3 bucket job; `make up-observability`; ports
+      8312–8315; `.env` derives `NEXUS_LANGFUSE_OTLP_AUTH`.
+- [x] Tests: `services/llm-gateway/tests/test_telemetry.py` (6). Live: `scripts/verify_observability.py` passed (trace =
+      execution ID across 4 services, logs, usage records, Langfuse observations, Prometheus).
+- Limitations: observability + enterprise exceed the 12 GB VM (verified separately); LangSmith not verified; no
+  Grafana screenshots added.
 
 ## Phase 8 — Enterprise distributed workflows (Done, 2026-12-07)
 

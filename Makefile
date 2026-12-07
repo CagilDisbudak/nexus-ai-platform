@@ -27,7 +27,7 @@ install: ## Install Python (uv) and dashboard (pnpm) dependencies from lockfiles
 	$(PNPM) install --frozen-lockfile
 
 ## --- Docker Compose ----------------------------------------------------------------------------
-.PHONY: up up-enterprise down logs ps restart
+.PHONY: up up-enterprise up-observability down logs ps restart
 up: env ## Build and start the core environment (http://localhost:8300)
 	$(COMPOSE) up -d --build --wait
 	@echo "NexusAI is running at http://localhost:$${NEXUS_HTTP_PORT:-8300}"
@@ -38,6 +38,10 @@ up-enterprise: env ## Core plus Elasticsearch, Neo4j, Kafka, and Flowable workfl
 		$(COMPOSE) --profile enterprise up -d --build --wait
 	@echo "NexusAI (enterprise profile) is running at http://localhost:$${NEXUS_HTTP_PORT:-8300}"
 	@echo "Index earlier documents: docker compose exec knowledge-worker nexus-knowledge rebuild-lexical (and rebuild-graph)"
+
+up-observability: env ## Core plus OpenTelemetry, Prometheus, Grafana, Jaeger, and Langfuse (~4.5 GB more memory)
+	NEXUS_OTEL_ENDPOINT=http://otel-collector:4318 $(COMPOSE) --profile observability up -d --build --wait
+	@echo "Grafana http://127.0.0.1:$${NEXUS_GRAFANA_PORT:-8313} · Langfuse http://127.0.0.1:$${NEXUS_LANGFUSE_PORT:-8312} · Jaeger http://127.0.0.1:$${NEXUS_JAEGER_PORT:-8315} · Prometheus http://127.0.0.1:$${NEXUS_PROMETHEUS_PORT:-8314}"
 
 down: ## Stop the environment (data volumes are kept)
 	$(COMPOSE) down

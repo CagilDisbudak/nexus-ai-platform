@@ -8,7 +8,7 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from nexus_control.accounts import views as accounts
 from nexus_control.approvals import views as approvals
 from nexus_control.audit import views as audit
-from nexus_control.common import health
+from nexus_control.common import health, metrics
 from nexus_control.config import get_settings
 from nexus_control.iam import views as iam
 from nexus_control.tenancy import views as tenancy
@@ -232,6 +232,7 @@ if get_settings().api_docs_enabled:
 
 urlpatterns = [
     path("health/live", health.liveness, name="health-live"),
+    path("metrics", metrics.metrics_view, name="metrics"),
     path("health/ready", health.readiness, name="health-ready"),
     path(".well-known/jwks.json", accounts.jwks, name="jwks"),
     path("api/v1/", include(api_v1_patterns)),

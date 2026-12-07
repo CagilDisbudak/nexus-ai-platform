@@ -26,9 +26,11 @@ from nexus_service.errors import (
     permission_denied,
 )
 from nexus_service.middleware import RequestContextMiddleware
+from nexus_service.observability import setup_observability
 from nexus_service.outbox import OutboxRelay
 from nexus_workflows import __version__, events
 from nexus_workflows.config import Settings, get_settings
+from nexus_workflows.metrics import METRICS
 from nexus_workflows.models import DeadLetter, OutboxEvent
 from nexus_workflows.runtime import Runtime, runtime
 
@@ -210,6 +212,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     )
                 )
                 tasks.append(asyncio.create_task(_consume_forever(rt, stop), name="kafka-consumer"))
+                tasks.append(asyncio.create_task(METRICS.run(rt.sessions, stop), name="db-metrics"))
                 if settings.service_token:
                     relay = OutboxRelay(
                         rt.sessions,
@@ -250,6 +253,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_request_bytes=settings.max_request_bytes,
     )
     install_exception_handlers(app)
+    setup_observability(
+        app, service="workflow-worker", version=__version__, environment=settings.environment
+    )
 
     @app.get("/health/ready", include_in_schema=False)
     async def ready() -> JSONResponse:

@@ -21,12 +21,14 @@ from nexus_agents.config import Settings, get_settings
 from nexus_agents.executions import pending_approvals
 from nexus_agents.factory import runtime
 from nexus_agents.jobs import CeleryJobQueue, JobQueue, create_celery
+from nexus_agents.metrics import METRICS
 from nexus_agents.models import Execution, MemoryRecord, OutboxEvent
 from nexus_agents.runtime import emit, lock, transition
 from nexus_agents.state import AgentsState
 from nexus_common.logging import configure_logging
 from nexus_service.errors import install_exception_handlers
 from nexus_service.middleware import RequestContextMiddleware
+from nexus_service.observability import setup_observability
 from nexus_service.outbox import OutboxRelay
 
 logger = structlog.get_logger("nexus.agents")
@@ -199,6 +201,7 @@ def create_app(settings: Settings | None = None, *, jobs: JobQueue | None = None
                 tasks.append(
                     asyncio.create_task(_approvals_forever(state, stop), name="approval-poller")
                 )
+            tasks.append(asyncio.create_task(METRICS.run(rt.sessions, stop), name="db-metrics"))
             logger.info("agent_engine_started", version=__version__, background_tasks=len(tasks))
             try:
                 yield
@@ -224,6 +227,9 @@ def create_app(settings: Settings | None = None, *, jobs: JobQueue | None = None
         max_request_bytes=settings.max_request_bytes,
     )
     install_exception_handlers(app)
+    setup_observability(
+        app, service="agent-engine", version=__version__, environment=settings.environment
+    )
 
     @app.get("/health/ready", include_in_schema=False)
     async def ready() -> JSONResponse:

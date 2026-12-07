@@ -47,10 +47,12 @@ from nexus_knowledge.storage import ObjectStoreError, build_object_store
 from nexus_knowledge.vectors import VectorIndexError, build_vector_index
 from nexus_service.authz import ControlPlaneAuthorizer
 from nexus_service.context import RequestContext, reset_request_context, set_request_context
+from nexus_service.observability import setup_worker_tracing
 
 logger = structlog.get_logger("nexus.worker")
 settings = get_settings()
 configure_logging(level=settings.log_level, fmt=settings.log_format)
+setup_worker_tracing("knowledge-worker", environment=settings.environment)
 app = create_celery(settings)
 _MAX_PURGE_RETRIES = 8
 
