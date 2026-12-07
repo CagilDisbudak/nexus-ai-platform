@@ -6,6 +6,8 @@ requires-python = ">=3.13,<3.14"
 license = "MIT"
 dependencies = [
   "argon2-cffi==25.1.0",
+  # Kafka producer of the domain-event relay (enterprise profile, ADR-0037).
+  "confluent-kafka==2.16.2",
   "cryptography==51.0.1",
   "django==5.2.20",
   "django-cors-headers==4.9.0",
@@ -13,6 +15,8 @@ dependencies = [
   "drf-spectacular==0.30.0",
   "drf-spectacular-sidecar==2026.10.1",
   "gunicorn==27.0.1",
+  # Client of the workflow bridge (Flowable REST API, ADR-0036).
+  "httpx==0.29.0",
   "nexus-common",
   "psycopg[binary]==3.3.9",
   "pydantic==2.14.4",

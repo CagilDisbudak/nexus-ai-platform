@@ -579,3 +579,103 @@ test("capture README screenshots", async ({ page, baseURL }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Default" })).toBeVisible();
   await capture(page, "02-overview");
 });
+
+// Workflows need the enterprise profile (make up-enterprise). Run alone with:
+//   NEXUS_CAPTURE_SCREENSHOTS=1 pnpm --dir apps/dashboard test:e2e readme-screenshots -g workflow
+test("capture workflow screenshots", async ({ page }) => {
+  mkdirSync(OUTPUT_DIR, { recursive: true });
+  const stamp = Date.now().toString(36);
+  const token = await register(page.request, `omar.haddad.${stamp}@example.com`, "Omar Haddad");
+  const org = await post<{ id: string; slug: string }>(
+    page.request,
+    token,
+    "/api/v1/organizations",
+    {
+      name: "Northwind Finance",
+    },
+  );
+  const workspaces = (await (
+    await page.request.get(`/api/v1/organizations/${org.id}/workspaces`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  ).json()) as { results?: { id: string }[] } | { id: string }[];
+  const workspaceId = (Array.isArray(workspaces) ? workspaces : (workspaces.results ?? []))[0]?.id;
+  const node = (id: string, type: string, label: string, x: number, y: number, config = {}) => ({
+    id,
+    type,
+    label,
+    config,
+    position: { x, y },
+  });
+  const edge = (source: string, target: string, kind = "next") => ({
+    id: `${source}__${target}`,
+    source,
+    target,
+    kind,
+  });
+  const workflow = await post<{ id: string; revision: number }>(
+    page.request,
+    token,
+    `/api/v1/workspaces/${workspaceId}/workflows`,
+    {
+      name: "Payment exception review",
+      description: "Large payment exceptions need a reviewer before the customer is notified.",
+      graph: {
+        inputs: [{ name: "amount" }, { name: "customer" }],
+        outputs: [],
+        nodes: [
+          node("start", "start", "Exception raised", 0, 0),
+          node("classify", "transform", "Classify", 200, 0, {
+            assignments: { large: "amount > 1000", summary: "customer + ': ' + str(amount)" },
+          }),
+          node("route", "condition", "Large amount?", 400, 0, { expression: "large" }),
+          node("review", "human_approval", "Finance review", 620, -120, {
+            title: "Payment exception {{summary}}",
+            risk: "internal_write",
+          }),
+          node("notify", "notification", "Notify operations", 860, 0, {
+            message: "Exception {{summary}} processed.",
+          }),
+          node("declined", "end", "Declined", 860, -240),
+          node("done", "end", "Done", 1060, 0),
+        ],
+        edges: [
+          edge("start", "classify"),
+          edge("classify", "route"),
+          edge("route", "review", "true"),
+          edge("route", "notify", "false"),
+          edge("review", "notify", "approved"),
+          edge("review", "declined", "rejected"),
+          edge("notify", "done"),
+        ],
+      },
+    },
+  );
+  await post(
+    page.request,
+    token,
+    `/api/v1/workspaces/${workspaceId}/workflows/${workflow.id}/publish`,
+    { revision: workflow.revision },
+  );
+  const run = await post<{ id: string }>(
+    page.request,
+    token,
+    `/api/v1/workspaces/${workspaceId}/workflows/${workflow.id}/runs`,
+    { inputs: { amount: 2500, customer: "Contoso" }, idempotency_key: `shot-${stamp}` },
+  );
+
+  await page.goto(`/o/${org.slug}/w/default/workflows/${workflow.id}`);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Payment exception review" }),
+  ).toBeVisible();
+  await page.locator('.react-flow__node[data-id="review"]').click();
+  await expect(page.getByLabel("Title")).toHaveValue("Payment exception {{summary}}");
+  await capture(page, "26-workflow-editor");
+
+  await page.goto(`/o/${org.slug}/w/default/workflow-runs/${run.id}`);
+  // Captured while the run waits for the finance review (earlier steps completed).
+  await expect(
+    page.locator('.react-flow__node[data-id="review"] [data-state="active"]'),
+  ).toBeVisible({ timeout: 60_000 });
+  await capture(page, "27-workflow-run", { live: true });
+});

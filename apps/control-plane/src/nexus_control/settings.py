@@ -29,6 +29,8 @@ INSTALLED_APPS = [
     "nexus_control.iam",
     "nexus_control.audit",
     "nexus_control.approvals",
+    "nexus_control.workflows",
+    "nexus_control.events",
 ]
 
 MIDDLEWARE = [

@@ -59,6 +59,7 @@ Every event uses this envelope. Payload schemas are versioned per event type.
 
 | Event type | Producer | Subject | Payload (summary) | Phase |
 |---|---|---|---|---|
+| `approval.decided` (topic `nexus.approvals.v1`, key = approval ID) | control-plane (outbox → `relay_domain_events`) | approval | approval_id, workspace_id, status (approved, rejected, changes_requested, expired, cancelled), comment, execution_id, tool, requesting_service | **Implemented (P8, ADR-0037)**; consumed by the workflow worker |
 | `organization.created` | control-plane | organization | name, slug, created_by | P8 |
 | `repository.connected` / `repository.indexed` | control-plane / knowledge-engine | repository | provider, default branch, index stats | P6 |
 | `document.uploaded` | knowledge-engine | document | knowledge_base_id, version, content hash, media type | P3 (outbox) / P8 (Kafka) |

@@ -28,7 +28,11 @@ x-control-plane-env: &control-plane-env
   NEXUS_LOG_FORMAT: json
   # Development signing keys persist in the control-plane-keys volume (production mounts a key file).
   NEXUS_JWT_KEY_DIR: /var/lib/nexus/keys
-  NEXUS_INTERNAL_SERVICE_TOKENS: llm-gateway:${NEXUS_LLM_GATEWAY_SERVICE_TOKEN:?missing},knowledge-engine:${NEXUS_KNOWLEDGE_SERVICE_TOKEN:?Run `make env` to add the knowledge engine settings},agent-engine:${NEXUS_AGENTS_SERVICE_TOKEN:?Run `make env` to add the agent engine settings},mcp-hub:${NEXUS_HUB_SERVICE_TOKEN:?Run `make env` to add the MCP hub settings},sandbox-runner:${NEXUS_SANDBOX_SERVICE_TOKEN:?Run `make env` to add the sandbox runner settings}
+  NEXUS_INTERNAL_SERVICE_TOKENS: llm-gateway:${NEXUS_LLM_GATEWAY_SERVICE_TOKEN:?missing},knowledge-engine:${NEXUS_KNOWLEDGE_SERVICE_TOKEN:?Run `make env` to add the knowledge engine settings},agent-engine:${NEXUS_AGENTS_SERVICE_TOKEN:?Run `make env` to add the agent engine settings},mcp-hub:${NEXUS_HUB_SERVICE_TOKEN:?Run `make env` to add the MCP hub settings},sandbox-runner:${NEXUS_SANDBOX_SERVICE_TOKEN:?Run `make env` to add the sandbox runner settings},workflow-worker:${NEXUS_WORKFLOWS_SERVICE_TOKEN:?Run `make env` to add the workflow settings}
+  # Enterprise profile (ADR-0036, ADR-0037): empty unless `make up-enterprise` (or .env) sets them.
+  NEXUS_WORKFLOW_BRIDGE_URL: ${NEXUS_WORKFLOW_BRIDGE_URL:-}
+  NEXUS_WORKFLOW_BRIDGE_TOKEN: ${NEXUS_BRIDGE_CONTROL_PLANE_TOKEN:?Run `make env` to add the workflow settings}
+  NEXUS_KAFKA_BOOTSTRAP: ${NEXUS_KAFKA_BOOTSTRAP:-}
   GUNICORN_FORWARDED_ALLOW_IPS: "*"
 
 x-llm-gateway-env: &llm-gateway-env
@@ -109,6 +113,24 @@ x-sandbox-env: &sandbox-env
   NEXUS_SANDBOX_LOG_LEVEL: ${NEXUS_LOG_LEVEL:-INFO}
   NEXUS_SANDBOX_LOG_FORMAT: json
 
+
+x-workflows-env: &workflows-env
+  NEXUS_WORKFLOWS_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
+  NEXUS_WORKFLOWS_DATABASE_URL: postgresql://nexus_workflows:${NEXUS_WORKFLOWS_DB_PASSWORD:?Run `make env` to add the workflow settings}@postgres:5432/nexus_workflows
+  NEXUS_WORKFLOWS_SERVICE_TOKEN: ${NEXUS_WORKFLOWS_SERVICE_TOKEN:?missing}
+  NEXUS_WORKFLOWS_BRIDGE_TOKEN: ${NEXUS_BRIDGE_WORKER_TOKEN:?missing}
+  NEXUS_WORKFLOWS_CONTROL_PLANE_URL: http://control-plane:8000
+  NEXUS_WORKFLOWS_BRIDGE_URL: http://workflow-bridge:8080
+  NEXUS_WORKFLOWS_LLM_GATEWAY_URL: http://llm-gateway:8000
+  NEXUS_WORKFLOWS_AGENTS_URL: http://agent-engine:8000
+  NEXUS_WORKFLOWS_KNOWLEDGE_URL: http://knowledge-engine:8000
+  NEXUS_WORKFLOWS_HUB_URL: http://mcp-hub:8000
+  NEXUS_WORKFLOWS_SANDBOX_URL: http://sandbox-runner:8000
+  NEXUS_WORKFLOWS_KAFKA_BOOTSTRAP: kafka:9092
+  NEXUS_WORKFLOWS_TRUSTED_PROXY_COUNT: "1"
+  NEXUS_WORKFLOWS_LOG_LEVEL: ${NEXUS_LOG_LEVEL:-INFO}
+  NEXUS_WORKFLOWS_LOG_FORMAT: json
+
 services:
   postgres:
     image: postgres:18.7-alpine
@@ -141,6 +163,8 @@ services:
       NEXUS_AGENTS_DB_PASSWORD: ${NEXUS_AGENTS_DB_PASSWORD:?missing}
       NEXUS_HUB_DB_PASSWORD: ${NEXUS_HUB_DB_PASSWORD:?missing}
       NEXUS_SANDBOX_DB_PASSWORD: ${NEXUS_SANDBOX_DB_PASSWORD:?missing}
+      NEXUS_WORKFLOWS_DB_PASSWORD: ${NEXUS_WORKFLOWS_DB_PASSWORD:?Run `make env` to add the workflow settings}
+      NEXUS_FLOWABLE_DB_PASSWORD: ${NEXUS_FLOWABLE_DB_PASSWORD:?Run `make env` to add the workflow settings}
     volumes:
       - ./infrastructure/docker/postgres/provision.sh:/opt/nexus/provision.sh:ro
     depends_on:
@@ -569,6 +593,125 @@ services:
     mem_limit: 384m
     restart: unless-stopped
 
+  # --- Enterprise distributed workflows (ADR-0036, ADR-0037): `make up-enterprise` ----------------------------
+
+  # Single-node KRaft broker on the internal network only (no published port, no authentication: development only;
+  # production uses SASL/TLS, see docs/operations). Topics are created explicitly by kafka-init.
+  kafka:
+    image: apache/kafka:4.4.0
+    profiles: [enterprise]
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms384m -Xmx384m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    restart: unless-stopped
+
+  kafka-init:
+    image: apache/kafka:4.4.0
+    profiles: [enterprise]
+    command:
+      - sh
+      - -c
+      - /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic nexus.approvals.v1 --partitions 3 --replication-factor 1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    restart: "no"
+
+  # Publishes the control plane's outbox (approval decisions) to Kafka.
+  domain-event-relay:
+    image: nexus/control-plane:local
+    profiles: [enterprise]
+    command: ["nexus-control-plane", "relay_domain_events"]
+    environment:
+      <<: *control-plane-env
+      NEXUS_KAFKA_BOOTSTRAP: kafka:9092
+    healthcheck:
+      disable: true
+    depends_on:
+      control-plane-migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+    <<: *hardening
+    mem_limit: 256m
+    restart: unless-stopped
+
+  # Flowable BPMN engine (Spring Boot) behind a service-token API; its tables live in nexus_flowable.
+  workflow-bridge:
+    image: nexus/workflow-bridge:local
+    profiles: [enterprise]
+    build:
+      context: services/workflow-bridge
+    environment:
+      NEXUS_BRIDGE_DATABASE_URL: jdbc:postgresql://postgres:5432/nexus_flowable
+      NEXUS_BRIDGE_DATABASE_USER: nexus_flowable
+      NEXUS_BRIDGE_DATABASE_PASSWORD: ${NEXUS_FLOWABLE_DB_PASSWORD:?Run `make env` to add the workflow settings}
+      NEXUS_BRIDGE_CONTROL_PLANE_TOKEN: ${NEXUS_BRIDGE_CONTROL_PLANE_TOKEN:?missing}
+      NEXUS_BRIDGE_WORKER_TOKEN: ${NEXUS_BRIDGE_WORKER_TOKEN:?missing}
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    <<: *hardening
+    mem_limit: 768m
+    restart: unless-stopped
+
+  workflows-migrate:
+    image: nexus/workflow-worker:local
+    profiles: [enterprise]
+    build:
+      context: .
+      dockerfile: services/workflow-worker/Dockerfile
+    command: ["nexus-workflows", "migrate"]
+    environment: *workflows-env
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    <<: *hardening
+    mem_limit: 256m
+    restart: "no"
+
+  workflow-worker:
+    image: nexus/workflow-worker:local
+    profiles: [enterprise]
+    environment: *workflows-env
+    ports:
+      - "127.0.0.1:${NEXUS_WORKFLOWS_PORT:-8311}:8000"
+    depends_on:
+      workflows-migrate:
+        condition: service_completed_successfully
+      workflow-bridge:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      control-plane:
+        condition: service_healthy
+    <<: *hardening
+    mem_limit: 384m
+    restart: unless-stopped
+
   dashboard:
     image: nexus/dashboard:local
     build:
@@ -616,3 +759,4 @@ volumes:
   object-store-data:
   elasticsearch-data:
   neo4j-data:
+  kafka-data:
