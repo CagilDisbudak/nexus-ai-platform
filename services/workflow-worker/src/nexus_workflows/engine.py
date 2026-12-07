@@ -37,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from nexus_workflows.clients import ControlPlane, ExternalJob, Flowable, ServiceError, Services
 from nexus_workflows.config import Settings
 from nexus_workflows.handlers import HANDLERS, TOPICS, NodeContext, NodeError, Wait
+from nexus_workflows.metrics import JOB_DURATION, JOBS
 from nexus_workflows.models import JobRecord, PendingApproval, SagaStep
 
 logger = structlog.get_logger(__name__)
@@ -70,7 +71,13 @@ class Engine:
 
         async def guarded(job: ExternalJob) -> None:
             async with semaphore:
-                await self.process(job)
+                started = time.perf_counter()
+                outcome = "error"
+                try:
+                    outcome = await self.process(job)
+                finally:
+                    JOBS.labels(job.topic, outcome).inc()
+                    JOB_DURATION.labels(job.topic).observe(time.perf_counter() - started)
 
         for topic in TOPICS:
             lock = 3700 if topic in _LONG_TOPICS else 330

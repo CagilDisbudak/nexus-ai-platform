@@ -17,10 +17,12 @@ from nexus_hub import __version__, services
 from nexus_hub.api import routes
 from nexus_hub.config import Settings, get_settings
 from nexus_hub.connector import Connector
+from nexus_hub.metrics import METRICS
 from nexus_hub.models import McpServer, OutboxEvent
 from nexus_hub.runtime import Runtime, runtime
 from nexus_service.errors import ProblemError, install_exception_handlers
 from nexus_service.middleware import RequestContextMiddleware
+from nexus_service.observability import setup_observability
 from nexus_service.outbox import OutboxRelay
 
 logger = structlog.get_logger("nexus.hub")
@@ -84,6 +86,7 @@ def create_app(settings: Settings | None = None, *, connector: Connector | None 
                 )
                 tasks.append(asyncio.create_task(relay.run(stop), name="outbox-relay"))
                 tasks.append(asyncio.create_task(_health_forever(rt, stop), name="health-checks"))
+            tasks.append(asyncio.create_task(METRICS.run(rt.sessions, stop), name="db-metrics"))
             logger.info("mcp_hub_started", version=__version__, background_tasks=len(tasks))
             try:
                 yield
@@ -109,6 +112,9 @@ def create_app(settings: Settings | None = None, *, connector: Connector | None 
         max_request_bytes=settings.max_request_bytes,
     )
     install_exception_handlers(app)
+    setup_observability(
+        app, service="mcp-hub", version=__version__, environment=settings.environment
+    )
 
     @app.get("/health/ready", include_in_schema=False)
     async def ready() -> JSONResponse:

@@ -34,6 +34,7 @@ from nexus_knowledge.graph_store import build_graph_searcher
 from nexus_knowledge.ingestion import stale_versions
 from nexus_knowledge.jobs import CeleryJobQueue, JobQueue, create_celery
 from nexus_knowledge.lexical import build_lexical_searcher
+from nexus_knowledge.metrics import METRICS
 from nexus_knowledge.models import DocumentVersion, EvaluationRun, OutboxEvent, RepositoryVersion
 from nexus_knowledge.state import KnowledgeState
 from nexus_knowledge.storage import ObjectStore, build_object_store
@@ -41,6 +42,7 @@ from nexus_knowledge.vectors import VectorIndex, build_vector_index
 from nexus_service.authz import ControlPlaneAuthorizer
 from nexus_service.errors import install_exception_handlers
 from nexus_service.middleware import RequestContextMiddleware
+from nexus_service.observability import setup_observability
 from nexus_service.outbox import OutboxRelay
 
 logger = structlog.get_logger("nexus.knowledge")
@@ -168,6 +170,7 @@ def create_app(
             tasks.append(
                 asyncio.create_task(_requeue_stale(state, stop), name="stale-ingestion-sweeper")
             )
+        tasks.append(asyncio.create_task(METRICS.run(state.sessions, stop), name="db-metrics"))
         logger.info("knowledge_engine_started", version=__version__, background_tasks=len(tasks))
         try:
             yield
@@ -201,6 +204,9 @@ def create_app(
         max_request_bytes=settings.max_request_bytes,
     )
     install_exception_handlers(app)
+    setup_observability(
+        app, service="knowledge-engine", version=__version__, environment=settings.environment
+    )
     for router in (
         health.router,
         bases.router,

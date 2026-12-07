@@ -59,7 +59,7 @@ def h(token: str) -> dict[str, str]:
 
 
 def sh(*args: str) -> str:
-    return subprocess.run(args, capture_output=True, text=True, check=True).stdout  # noqa: S603  # nosec B603
+    return subprocess.run(args, capture_output=True, text=True, check=True).stdout  # nosec B603
 
 
 def psql(db: str, sql: str) -> str:
