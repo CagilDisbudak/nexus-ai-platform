@@ -146,3 +146,30 @@ def test_configuration_validation() -> None:
             service_token="t" * 48,
             allow_loopback_providers=True,
         )
+
+
+async def test_feature_flags_contract_cache_and_fail_closed() -> None:
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.params["key"] == "broken":
+            return httpx.Response(500)
+        return httpx.Response(200, json={"key": request.url.params["key"], "enabled": False})
+
+    authorizer, client = _authorizer(httpx.MockTransport(handle))
+    async with client:
+        assert await authorizer.feature_enabled(ORG, WORKSPACE, "evaluations") is False
+        assert await authorizer.feature_enabled(ORG, WORKSPACE, "evaluations") is False
+        with pytest.raises(ProblemError) as raised:
+            await authorizer.feature_enabled(ORG, None, "broken")
+    assert raised.value.status == 503
+    assert len(seen) == 2  # the first answer was cached
+    assert seen[0].url.path == "/internal/v1/feature-flags"
+    assert dict(seen[0].url.params) == {
+        "organization_id": str(ORG),
+        "workspace_id": str(WORKSPACE),
+        "key": "evaluations",
+    }
+    assert "workspace_id" not in seen[1].url.params
+    assert seen[0].headers["authorization"] == "Bearer " + "s" * 40

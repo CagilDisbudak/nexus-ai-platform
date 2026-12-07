@@ -13,13 +13,14 @@
 
 ---
 
-> **Project status: Phase 7 (advanced RAG and evaluation) implemented; Phase 8 next.** The control plane (identity,
-> tenancy, access control, audit, approvals), the LLM gateway, the knowledge engine (documents, eight retrieval
-> strategies, the RAG Playground, evaluations, code intelligence), the agent engine (multi-agent executions, skills,
-> memory, the Agentic SDLC agents), the MCP integration hub, the sandbox runner, and the dashboard are implemented and
-> tested. Not verified with a real model yet: the end-to-end Agentic SDLC run (Phase 6) and the model-based retrieval
-> strategies and judge (Phase 7; see [ROADMAP.md](ROADMAP.md)). Workflows arrive in Phases 8–10. Nothing in
-> this README describes functionality that does not exist yet unless it is explicitly marked as planned.
+> **Project status: Phase 8 (enterprise distributed workflows) implemented; Phase 9 next.** The control plane
+> (identity, tenancy, access control, audit, approvals, workflows, feature flags), the LLM gateway, the knowledge
+> engine (documents, eight retrieval strategies, the RAG Playground, evaluations, code intelligence), the agent engine
+> (multi-agent executions, skills, memory, the Agentic SDLC agents), the MCP integration hub, the sandbox runner, the
+> workflow bridge (Flowable) and worker, Kafka domain events, and the dashboard are implemented and tested. Not
+> verified with a real model yet: the end-to-end Agentic SDLC run (Phase 6) and the model-based retrieval strategies
+> and judge (Phase 7; see [ROADMAP.md](ROADMAP.md)). Observability, AWS, and Kubernetes arrive in Phases 9–11. Nothing
+> in this README describes functionality that does not exist yet unless it is explicitly marked as planned.
 
 <p align="center">
   <img src="docs/assets/screenshots/02-overview.png" alt="NexusAI workspace overview with organization summary, AI gateway usage, and recent audit activity" width="900" />
@@ -58,6 +59,10 @@ giving up control. NexusAI is designed around that constraint:
 | Agent security | Agents act for their requester through short-lived delegation tokens limited to one workspace and the scopes they need; every tool call is re-authorized and audited; skills cannot grant tools; long-term memory is used only after a person approves it, and personal data is refused |
 | MCP tools | Register MCP servers over Streamable HTTP (or operator-approved stdio commands), with write-only encrypted credentials and SSRF checks; tools are discovered, reviewed, and enabled one by one, and disabled again if the server changes them. A credential-free demo MCP server is included |
 | Approvals | External writes, privileged, and destructive tools need a human approval of the exact action (hash-bound, single use, separation of duties, immutable history). Agents wait without holding a worker and resume after the decision |
+| Visual workflows | React Flow editor with 21 node types (LLM, Agent, Supervisor, RAG, MCP Tool, HTTP Request, Condition, Switch, Parallel, Join, Human Approval, Delay, Transform, Notification, Error Handler, Subworkflow, Code Analysis, Sandbox Execution, Evaluation, Start, End); a constrained expression language (no `eval`); validation; optimistic locking; immutable versions; five templates (document approval, support escalation, security incident review, banking API change request, Agentic SDLC approval) |
+| BPMN on Flowable | Published workflows compile to BPMN 2.0 (with diagram layout) and run on Flowable in a Spring Boot bridge; a Python worker executes every node with the starter's delegated permissions; runs survive restarts, recorded job outcomes prevent repeated side effects, retries with backoff (external writes never retry automatically), error edges, idempotent starts, pause, resume, and cancel; a bpmn-js viewer and live node states in the dashboard |
+| Events and sagas | Transactional outbox for domain events, relayed to Kafka with an idempotent producer; the worker consumes approval decisions exactly once in effect (processed-event records), dead-letters events that keep failing, and replays them only on an authorized request; failed runs compensate recorded steps in reverse order and report effects that cannot be undone |
+| Feature flags | Organization values with workspace overrides for Workflows, HTTP Request nodes (off by default), the RAG Playground, and Evaluations, enforced by the services and reflected in the navigation |
 | Service accounts and invitations | Non-human principals with their own roles and API keys; invitation links that do not reveal whether an email is registered |
 | Code intelligence | Connect a repository (sample, Git https URL, or archive); Tree-sitter analysis of Python, JavaScript, TypeScript, and Java into a code graph whose relationships are marked static or inferred; endpoints, models, tests, dependencies; interactive graph, impact analysis, semantic code search, summaries with documented limitations |
 | Sandboxes | Agent code changes, tests, and Bandit scans run in hardened, network-less, non-root containers started through a restricted Docker proxy; one sandbox per execution, with recorded runs and diffs |
@@ -80,6 +85,10 @@ Playground, knowledge answers, and the agent executions are real output from a l
 LM Studio).
 
 <table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/26-workflow-editor.png" alt="Workflow editor with a node library, a React Flow canvas of a payment exception review, and the Human Approval node's configuration" /><br /><sub>Workflow editor: node library, canvas, validation, and node configuration</sub></td>
+    <td width="50%"><img src="docs/assets/screenshots/27-workflow-run.png" alt="Workflow run waiting for a finance review, with completed nodes highlighted and the Flowable activity timeline" /><br /><sub>A run on Flowable waiting for its human approval, with live node states</sub></td>
+  </tr>
   <tr>
     <td width="50%"><img src="docs/assets/screenshots/24-rag-playground.png" alt="RAG Playground comparing Classic, Reranking, Hybrid, and GraphRAG on one question" /><br /><sub>RAG Playground: strategies side by side with passages, latency, and cost</sub></td>
     <td width="50%"><img src="docs/assets/screenshots/25-evaluation-run.png" alt="Evaluation run summary with Precision, Recall, MRR, NDCG, evidence recall, and citation correctness per strategy" /><br /><sub>Evaluation run on the bundled benchmark: deterministic metrics per strategy</sub></td>
@@ -189,7 +198,7 @@ model — is described in [ARCHITECTURE.md](ARCHITECTURE.md). Key decisions are 
 ```sh
 git clone <repository-url> nexus-ai-platform && cd nexus-ai-platform
 make up          # creates .env with generated secrets, builds images, starts the core environment
-make up-enterprise  # optional: adds Elasticsearch and Neo4j (hybrid retrieval, GraphRAG, code graph in Neo4j; ~2 GB)
+make up-enterprise  # optional: adds Elasticsearch, Neo4j, Kafka, and Flowable workflows (~4 GB more memory)
 ```
 
 Open <http://localhost:8300>, create an account, and create your first organization. Interactive API
@@ -237,6 +246,11 @@ base of synthetic policies and 30 labeled questions), wait until its documents a
 strategies, and open it for per-strategy metrics, per-question results, and CSV/JSON exports. **Knowledge → RAG
 Playground** compares strategies on one question. With `make up-enterprise`, Hybrid and GraphRAG become available and
 Neo4j Browser (<http://127.0.0.1:8309>) shows the code graph of indexed repositories.
+
+To try workflows (enterprise profile): open **Workflows → New workflow**, start from a template or a blank canvas, add
+nodes from the library, connect them, save, and **Publish** (the workflow compiles to BPMN and deploys to Flowable).
+**Run** asks for the inputs; the run page shows each node's state and the engine's timeline, and Human Approval nodes
+wait for a decision in the **Approval center**. **Settings → Feature flags** turns modules on or off per workspace.
 
 To try code intelligence and the Agentic SDLC: open **Repositories → Connect repository** and choose the bundled
 banking API sample, explore its files, graph, and summary, then **Agents → Install SDLC agents** and run
@@ -317,7 +331,7 @@ NexusAI makes no regulatory compliance claims.
 | 5 | MCP integration hub and human approvals | Done |
 | 6 | Code intelligence and the Agentic SDLC demonstration | Done (live model run deferred) |
 | 7 | Advanced RAG strategies and evaluation lab | Done (model-based strategies not verified with a real model) |
-| 8 | Visual workflows, Kafka events, Flowable BPMN, sagas | Planned |
+| 8 | Visual workflows, Kafka events, Flowable BPMN, sagas | Done |
 | 9 | Observability (OpenTelemetry, Prometheus, Grafana, Langfuse) | Planned |
 | 10 | Optional AWS integration (Bedrock, AgentCore) | Planned |
 | 11 | Kubernetes, Helm, load testing, release | Planned |
@@ -327,7 +341,10 @@ Acceptance criteria for every phase are listed in [ROADMAP.md](ROADMAP.md); curr
 
 ## Known limitations
 
-- Workflows are not implemented yet (Phase 8).
+- Workflow runs act for the person who started them; a run started from a browser session stops when that session
+  ends, so long unattended runs should be started with an API key. Service accounts cannot start runs yet. Kafka runs
+  as a single node without authentication on the internal network (development only). External jobs are polled
+  (about one second of latency per node), and a hub approval is re-checked every 15 seconds.
 - The model-based retrieval strategies (Multi-query, RAG-Fusion, Self-RAG-inspired, Corrective) and the LLM-as-a-judge
   metrics are tested with a fake gateway, not with a real model: no small local model was available on the
   development machine. GraphRAG uses a heuristic, model-free entity extractor (labeled as such); its recall on the
@@ -352,8 +369,8 @@ Acceptance criteria for every phase are listed in [ROADMAP.md](ROADMAP.md); curr
 - Email verification and password reset require a notification service (planned).
 - Audit integrity hashes detect modified rows but not deletion by a database superuser; export to write-once
   storage is planned for Phase 11.
-- The enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) will need considerably more memory than
-  the core environment.
+- The enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) needs about 4 GB more memory than the core
+  environment.
 
 ## Contributing
 

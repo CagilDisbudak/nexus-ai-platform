@@ -133,6 +133,7 @@ INTERNAL_SERVICE_TOKENS = {
     "mcp-hub": "hub-" + "h" * 40,
     "agent-engine": "agents-" + "a" * 40,
     "llm-gateway": "gateway-" + "g" * 40,
+    "workflow-worker": "workflows-" + "w" * 40,
 }
 
 

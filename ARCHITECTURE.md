@@ -88,10 +88,11 @@ planned additions; a unit is created only in the phase that gives it real behavi
 | `agent-engine` + `agent-worker` | API + Celery worker | FastAPI, LangGraph 1.2 (PostgreSQL checkpointer), Celery, SQLAlchemy 2.1, Alembic | `nexus_agents` (agents, skills, executions, events, tool invocations, artifacts, memory, checkpoints, outbox) | core | P4 | Implemented |
 | `mcp-hub` + `mcp-demo-server` | Integration service + MCP server | FastAPI, MCP Python SDK 2.3 (Streamable HTTP, stdio), SQLAlchemy 2.1, Alembic | `nexus_integrations` (servers, encrypted credentials, tools and policies, invocations, outbox); the demo server keeps its own SQLite state | core | P5 | Implemented |
 | `sandbox-runner` + `docker-proxy` + `sandbox-image` | Isolated execution | FastAPI, Docker SDK through a restricted socket proxy, ephemeral hardened containers (ADR-0030) | `nexus_sandbox` (sandboxes, runs with parsed test and scan results, file-change records, outbox) | core | P6 | Implemented (single-tenant boundary; production boundary documented) |
-| `kafka` | Event log | Apache Kafka (KRaft) | derived event stream | enterprise | P8 | Planned |
+| `kafka` + `kafka-init` + `domain-event-relay` | Event log and outbox relay | Apache Kafka 4.4 (KRaft, single node), confluent-kafka producer in the control plane's relay | derived event stream (`nexus.approvals.v1`) | enterprise | P8 | Implemented (ADR-0037) |
 | `elasticsearch` | Lexical index (BM25 for hybrid retrieval) | Elasticsearch 9.5 | derived index | enterprise | P7 | Implemented (ADR-0034) |
 | `neo4j` | Graph store (entity graph for GraphRAG, code graph projection) | Neo4j 2026 Community | derived graph projection | enterprise | P7 | Implemented (ADR-0034) |
-| `workflow-bridge` | BPM service | Spring Boot, Flowable | `flowable` | enterprise | P8 | Planned |
+| `workflow-bridge` | BPM service | Spring Boot 3.5, Flowable 7.2 (process and external-job REST behind a service-token filter) | `nexus_flowable` (Flowable engine tables) | enterprise | P8 | Implemented (ADR-0036) |
+| `workflow-worker` | Workflow node execution | FastAPI, httpx, aiokafka, SQLAlchemy 2.1, Alembic | `nexus_workflows` (job records, pending approvals, saga steps, processed events, dead letters, outbox) | enterprise | P8 | Implemented (ADR-0036–0038) |
 | `otel-collector`, `prometheus`, `grafana`, `langfuse` | Observability | — | telemetry stores | observability | P9 | Planned |
 
 Ownership rule: a database is written by exactly one deployment unit. Other units obtain data through that
@@ -270,12 +271,12 @@ Full schema and ER diagrams: [docs/architecture/data-model.md](docs/architecture
 | LangGraph | Agent orchestration graphs, checkpoints, interrupts, parallel branches | BPMN business processes | core | P4 | 0003 |
 | LangChain | Not used: models are reached through the LLM gateway and tools are NexusAI functions | Orchestration control flow | — | — | 0003, 0023 |
 | LiteLLM (SDK only) | Provider translation for the LLM gateway | Tenant policy decisions (owned by NexusAI); the LiteLLM Proxy is not deployed | core | P2 | 0005, 0015 |
-| Flowable + Spring Boot | BPMN lifecycle, human tasks, timers, escalation, compensation | Agent reasoning loops | enterprise | P8 | 0004 |
+| Flowable + Spring Boot | BPMN lifecycle, timers, waits, call activities, error boundaries (human decisions go through the NexusAI approval center) | Agent reasoning loops, holding credentials | enterprise | P8 | 0004, 0036 |
 | MCP SDK | Standardized tool, resource, and prompt integration | Bypassing tool policy | core | P5 | planned |
 | PostgreSQL | Transactional source of truth for every service | Vector similarity search, event streaming | core | P1 | 0007 |
 | Redis | Caching, rate-limit counters, ephemeral coordination, SSE fan-out | Source of truth, job broker, sole idempotency guard | core | P1 | 0007 |
 | RabbitMQ + Celery | Background jobs: ingestion, embeddings, indexing, agent executions, scheduled evaluations, reports | Durable domain event log | core | P3 | 0006, 0018, 0023 |
-| Kafka | Durable, replayable domain events between components | Task queues, request/response | enterprise | P8 | 0006 |
+| Kafka (confluent-kafka producer, aiokafka consumer) | Durable, replayable domain events between components | Task queues, request/response | enterprise | P8 | 0006, 0037 |
 | Qdrant | Vector retrieval with mandatory tenant filters | Source of truth | core | P3 | 0019 |
 | Elasticsearch | Lexical (BM25) retrieval for hybrid search | Source of truth, logs | enterprise | P7 | 0034 |
 | Neo4j | Relationship exploration: GraphRAG entity graph and the code graph projection | Source of truth | enterprise | P7 | 0034 |
@@ -290,7 +291,7 @@ Full schema and ER diagrams: [docs/architecture/data-model.md](docs/architecture
 | TanStack Query | Server state, caching, retries in the dashboard | Client-only UI state | core | P1 | — |
 | Zustand | Client state (session token in memory, UI preferences) | Server data caching | core | P1 | — |
 | React Router | Client-side routing | — | core | P1 | — |
-| React Flow, Monaco, Recharts, bpmn-js | Workflow canvas, code inspection, charts, BPMN rendering | — | core/enterprise | P4–P8 | — |
+| React Flow, Monaco, Recharts, bpmn-js | Workflow canvas, code inspection, charts, BPMN rendering (bpmn-js: bpmn.io license, watermark kept) | — | core/enterprise | P4–P8 | 0036 |
 | NGINX | Edge routing (path-based) and static file serving | Application logic | core | P1 | 0011 |
 | OpenTelemetry, Prometheus, Grafana | Traces, metrics, dashboards | Business data | observability | P9 | planned |
 | Langfuse (default) / LangSmith (optional) | LLM traces, evaluations, prompt analytics | Source of truth for executions | observability | P9 | planned |
@@ -353,7 +354,7 @@ Threat model and security documentation: [docs/security](docs/security/identity-
 | Profile | Services | Status |
 |---|---|---|
 | core (default) | edge, dashboard, control-plane, postgres, redis (+ services from P2–P6 as they ship) | P1 implemented |
-| enterprise | elasticsearch, neo4j (P7, `make up-enterprise`); kafka, workflow-bridge (Flowable), extra workers (P8) | Partially implemented (P7) |
+| enterprise | elasticsearch, neo4j (P7); kafka, kafka-init, domain-event-relay, workflow-bridge (Flowable), workflows-migrate, workflow-worker (P8); `make up-enterprise` | Implemented (P7–P8) |
 | observability | otel-collector, prometheus, grafana, langfuse | Planned (P9) |
 | cloud | AWS configuration for Bedrock/AgentCore (no automatic provisioning) | Planned (P10) |
 
@@ -373,10 +374,12 @@ Host ports are configurable in `.env`. Defaults avoid common development ports; 
 | 8304 | agent-engine | Direct agent API access for development (`127.0.0.1`) |
 | 8306 / 8307 | mcp-hub / mcp-demo-server | Direct MCP hub API and demo MCP server access for development (`127.0.0.1`) |
 | 8308 | sandbox-runner | Direct sandbox API access for development (`127.0.0.1`); `docker-proxy` has no host port |
+| 8311 | workflow-worker (enterprise) | Dead-letter API for development (`127.0.0.1`); Kafka and the workflow bridge have no host port |
 | 8309 / 8310 | neo4j (enterprise) | Neo4j Browser and Bolt on `127.0.0.1` for operators; Elasticsearch has no host port |
 
-**Resource note:** the enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) needs roughly 6–8 GB of
-memory available to Docker in addition to the core profile. See [ROADMAP.md](ROADMAP.md) for the hardware
+**Resource note:** the enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) measured about 4 GB of memory in
+addition to the core profile on the development machine (memory limits: Elasticsearch and Neo4j 1 GB each, Kafka and
+the workflow bridge 768 MB each). See [ROADMAP.md](ROADMAP.md) for the hardware
 assumptions recorded during Phase 0.
 
 ## 14. Repository layout

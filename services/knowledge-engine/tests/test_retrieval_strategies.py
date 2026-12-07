@@ -442,3 +442,25 @@ def test_model_replies_are_parsed_defensively() -> None:
     assert parse_json('{broken [3] {"a": 1}') == [3]
     with pytest.raises(ModelOutputError):
         parse_json("no structured data here")
+
+
+async def test_feature_flags_turn_off_the_playground_and_evaluations(
+    env: Env, tenant: Tenant
+) -> None:
+    """ADR-0039: `rag_playground` and `evaluations` flags gate their APIs."""
+    env.authorizer.disabled_features = {"rag_playground", "evaluations"}
+    params = {"workspace_id": str(tenant.workspace_id)}
+
+    strategies = await env.client.get(
+        "/api/v1/knowledge/strategies", params=params, headers=tenant.headers
+    )
+    datasets = await env.client.get(
+        "/api/v1/knowledge/evaluations/datasets", params=params, headers=tenant.headers
+    )
+
+    assert (strategies.status_code, strategies.json()["code"]) == (403, "feature_disabled")
+    assert (datasets.status_code, datasets.json()["code"]) == (403, "feature_disabled")
+    env.authorizer.disabled_features = set()
+    assert (
+        await env.client.get("/api/v1/knowledge/strategies", params=params, headers=tenant.headers)
+    ).status_code == 200
