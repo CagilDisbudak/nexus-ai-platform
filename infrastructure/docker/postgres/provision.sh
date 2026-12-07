@@ -13,6 +13,8 @@ set -eu
 : "${NEXUS_AGENTS_DB_PASSWORD:?NEXUS_AGENTS_DB_PASSWORD is required}"
 : "${NEXUS_HUB_DB_PASSWORD:?NEXUS_HUB_DB_PASSWORD is required}"
 : "${NEXUS_SANDBOX_DB_PASSWORD:?NEXUS_SANDBOX_DB_PASSWORD is required}"
+: "${NEXUS_WORKFLOWS_DB_PASSWORD:?NEXUS_WORKFLOWS_DB_PASSWORD is required}"
+: "${NEXUS_FLOWABLE_DB_PASSWORD:?NEXUS_FLOWABLE_DB_PASSWORD is required}"
 
 provision_database() {
   role="$1"
@@ -37,3 +39,6 @@ provision_database nexus_knowledge "$NEXUS_KNOWLEDGE_DB_PASSWORD" nexus_knowledg
 provision_database nexus_agents "$NEXUS_AGENTS_DB_PASSWORD" nexus_agents
 provision_database nexus_integrations "$NEXUS_HUB_DB_PASSWORD" nexus_integrations
 provision_database nexus_sandbox "$NEXUS_SANDBOX_DB_PASSWORD" nexus_sandbox
+provision_database nexus_workflows "$NEXUS_WORKFLOWS_DB_PASSWORD" nexus_workflows
+# Flowable's engine tables (owned by the workflow bridge; never read by other services, ADR-0036).
+provision_database nexus_flowable "$NEXUS_FLOWABLE_DB_PASSWORD" nexus_flowable

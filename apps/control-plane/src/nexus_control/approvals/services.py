@@ -33,6 +33,7 @@ from nexus_control.approvals.models import (
 from nexus_control.audit.actors import Actor
 from nexus_control.audit.services import record_event
 from nexus_control.common.exceptions import ConflictError, ProblemError
+from nexus_control.events import services as events
 from nexus_control.iam.models import APIKey, ServiceAccount
 from nexus_control.tenancy.models import Organization, Workspace
 
@@ -200,6 +201,24 @@ def _transition(
     approval.save(update_fields=["status", "decided_at", "decided_by_user", "decision_comment"])
     _append_decision(approval, decision, actor, comment, now)
     _audit(approval, decision, audit_actor, comment=comment)
+    # Consumers (the workflow worker) react to the decision without polling (ADR-0037).
+    events.enqueue(
+        topic=events.APPROVALS_TOPIC,
+        key=approval.pk,
+        event_type="approval.decided",
+        organization_id=approval.organization_id,
+        workspace_id=approval.workspace_id,
+        subject_type="approval",
+        payload={
+            "approval_id": str(approval.pk),
+            "workspace_id": str(approval.workspace_id),
+            "status": target,
+            "comment": comment,
+            "execution_id": str(approval.execution_id) if approval.execution_id else None,
+            "tool": approval.tool,
+            "requesting_service": approval.requesting_service,
+        },
+    )
 
 
 def _expire_locked_if_due(approval: ApprovalRequest, now: datetime) -> bool:

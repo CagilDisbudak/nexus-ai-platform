@@ -14,6 +14,8 @@ import { useOrg } from "@/features/organizations/org-context";
 import { useWorkspaceDetail } from "@/features/organizations/queries";
 import { useUiStore } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
+import { flagEnabled } from "@/lib/api/workflows";
+import { useFeatureFlags } from "@/features/workflows/use-feature-flags";
 
 function SidebarContent({
   collapsed,
@@ -24,7 +26,16 @@ function SidebarContent({
 }) {
   const org = useOrg();
   const workspaceDetail = useWorkspaceDetail(org.currentWorkspace?.id);
-  const sections = buildNavigation(org, new Set(workspaceDetail.data?.my_permissions ?? []));
+  const flags = useFeatureFlags();
+  const workspaceId = org.currentWorkspace?.id;
+  const features = new Map(
+    (flags.data ?? []).map((flag) => [flag.key, flagEnabled(flags.data, flag.key, workspaceId)]),
+  );
+  const sections = buildNavigation(
+    org,
+    new Set(workspaceDetail.data?.my_permissions ?? []),
+    features,
+  );
   return (
     <div className="flex h-full flex-col gap-3 p-3">
       <div className={cn("flex h-9 items-center px-1.5", collapsed && "justify-center px-0")}>

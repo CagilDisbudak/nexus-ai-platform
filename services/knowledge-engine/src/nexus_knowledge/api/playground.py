@@ -183,7 +183,7 @@ async def list_strategies(
     request: Request, session: Session, workspace_id: Annotated[uuid.UUID, Query()]
 ) -> list[StrategyInfoOut]:
     """Retrieval strategies and whether each can run in this deployment for the caller."""
-    auth = await authorize(request, QUERY, workspace_id=workspace_id)
+    auth = await authorize(request, QUERY, workspace_id=workspace_id, feature="rag_playground")
     organization_id, workspace, _ = auth.workspace_scope()
     ctx = retrieval_context(
         request, get_state(request), session, TenantScope(organization_id, workspace), []
@@ -211,7 +211,7 @@ async def compare(
 ) -> PlaygroundResponse:
     """Run the selected strategies on one question; each result has passages, answer, citations, cost."""
     started = time.perf_counter()
-    auth = await authorize(request, QUERY, workspace_id=body.workspace_id)
+    auth = await authorize(request, QUERY, workspace_id=body.workspace_id, feature="rag_playground")
     organization_id, workspace_id, _ = auth.workspace_scope()
     state = get_state(request)
     knowledge_bases = await load_knowledge_bases(

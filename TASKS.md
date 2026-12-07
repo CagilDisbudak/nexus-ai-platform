@@ -2,16 +2,18 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 7 — Advanced RAG and evaluation: **in progress** (branch `feat/phase-7-advanced-rag` from
-`main`). Phase 6 merged to `main` as `a611766` (PR #8, CI green except the known dependency-review 403). The user asked
-to complete Phases 4–11 one after another.
+**Current phase:** Phase 8 — Enterprise distributed workflows: **implemented and verified; PR open** (branch
+`feat/phase-8-workflows`). Next: Phase 9 (observability).
+Phase 7 merged to `main` as `a1150f1` (PR #9, CI green except the known dependency-review 403). The user asked to
+complete Phases 4–11 one after another.
 **Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private).
 **Last updated:** 2026-12-07
 
 ## Next steps
 
-1. Phase 7 (see the Phase 7 section): finish the retrieval package and playground, then the subagent work on
-   indexes and evaluation, dashboard, docs, verification, PR.
+1. Merge the Phase 8 PR after CI, then Phase 9 (observability): read ROADMAP Phase 9, REQUIREMENTS OBS-*, ARCHITECTURE
+   (OpenTelemetry, Prometheus, Grafana, Langfuse); write ADRs before code. Mind memory: the enterprise profile uses
+   about 4 GB on top of the core profile; observability adds more.
 2. Pending user decision: `Security / Dependency review` — the auto-mode classifier blocks editing the workflow; the user
    can edit `.github/workflows/security.yml` (add `&& !github.event.repository.private` to the job condition), allow it,
    or make the repository public.
@@ -186,7 +188,126 @@ Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active p
 (passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
 of OpenAI/Anthropic/Gemini/Bedrock (no credentials), context summarization and memory selection (Phase 4).
 
-## Phase 7 — Advanced RAG and evaluation (Done pending PR, 2026-12-07)
+## Phase 8 — Enterprise distributed workflows (Done, 2026-12-07)
+
+Branch `feat/phase-8-workflows`. Requirements WF-001..004, BPM-001..004, DIST-001..003/006..009, UI-007, DEMO-003,
+DEMO-006, feature flags (deferred from P1). Acceptance: (1) a long-running workflow survives restarts of the bridge,
+agent engine, and workers without duplicating an approved external operation; (2) outbox events published at least
+once, consumed exactly once in effect; (3) saga failures run documented compensations, irreversible effects reported.
+
+**Decisions (ADR-0036 workflows on Flowable, ADR-0037 Kafka events and dead letters, ADR-0038 saga, ADR-0039 feature
+flags):**
+- One business engine: visual workflows (React Flow) are validated and compiled to BPMN by the control plane and run
+  on Flowable in `workflow-bridge` (Spring Boot, own DB `nexus_flowable`). No Python workflow interpreter. Agent nodes
+  start LangGraph executions (agent engine); everything else is BPMN: Condition/Switch → exclusive gateway on a
+  variable computed by a worker, Parallel/Join → parallel gateways, Delay → timer, Subworkflow → call activity, Error
+  Handler → boundary error event, Human Approval → NexusAI approval center (one policy place, ADR-0028).
+- Conditions and Transform use a constrained expression language parsed and evaluated in Python (no `eval`; AST
+  allowlist): literals, variables, comparison, boolean ops, arithmetic, membership, a few pure functions. Generated
+  BPMN gateway conditions only compare worker-set variables (fixed templates, never user text).
+- Workflow definitions, versions (optimistic locking via `revision`), and feature flags live in `nexus_control`
+  (ARCHITECTURE data ownership). Publishing compiles and deploys to the bridge; instances are started through the
+  control plane.
+- Python external worker service `services/workflow-worker` (`nexus_workflows`): fetch-and-lock Flowable external
+  jobs, run node handlers (LLM, Agent, Supervisor, RAG, MCP tool, HTTP request with SSRF guard, Transform, Notification,
+  Code Analysis, Sandbox Execution, Evaluation, Human Approval, condition evaluation), idempotency keys derived from
+  process instance + activity + attempt-independent ids, results recorded before completing the job (crash → replay
+  returns the recorded result, never a second external write). Credentials: delegation token per instance (TTL up to
+  the control plane's max) — long waits documented.
+- Kafka (enterprise): outbox relays publish domain events (DIST-003 envelope, topics per aggregate type, key =
+  aggregate ID); consumers record processed event IDs; dead letters stored with reason and retry history; authorized
+  replay. Core profile: same envelope via the existing outbox → Celery path (documented).
+
+**Detailed design (agreed in session, 2026-12-07):**
+- Graph JSON: `{nodes: [{id, type, label, config, timeout_seconds, retry: {max_attempts, backoff_seconds}, on_error}],
+  edges: [{id, source, target, kind: "next"|"case"|"error", case?}], inputs: [...], outputs: [...]}`; acyclic.
+- Compilation (control plane `workflows/bpmn.py`): work nodes → Flowable external-worker service tasks
+  (`flowable:type="external-worker"`, topic `nexus.<type>`); Condition → worker task setting `<node>_result` + exclusive
+  gateway `${<node>_result == true/false}`; Switch → worker sets `<node>_branch`, gateway `${<node>_branch == '<case>'}`
+  (case ids `[a-z0-9_]`); Parallel/Join → parallel gateways; Delay → timer catch (ISO-8601 duration); Subworkflow →
+  call activity on the published process key; Error Handler → boundary error event on the source task (`error`
+  edge); Human Approval → worker task `nexus.approval` (creates a NexusAI approval, stores `approval_id`) + message
+  catch `approval_<node>` correlated by the control plane when the approval is decided (+ reconciliation sweep), then
+  gateway on `<node>_decision`.
+- Credentials: a run stores the starter's session or API key binding; the worker asks the control plane
+  (`/internal/v1/workflow-runs/{id}/delegation`, service `workflow-worker`) for a fresh short delegation per job;
+  revoked session/key or cancelled run stops the run. Unattended long runs: start with an API key.
+- Worker idempotency: key = `workflow:{run}:{activity}`; external writes go through the hub/agent engine idempotency;
+  the worker records each job result in its DB before completing the job, so redelivery replays the result.
+- Flowable REST: process-api + external-job-api from the Flowable Spring Boot starters behind a service-token filter.
+
+**Progress**
+- [x] Expression language `nexus_common/expressions.py` (AST allowlist, limits) + `apps/control-plane/tests/test_expressions.py` (60 pass).
+- [x] ADRs 0036 (workflows on Flowable), 0037 (Kafka events, dead letters), 0038 (saga), 0039 (feature flags); index updated.
+- [x] Control plane `nexus_control/workflows/` (nodes catalog 21 types, validation, BPMN compiler, 5 templates, models +
+      migration 0001, services with optimistic locking/idempotent runs/sync/cancel/pause, bridge client, views, internal
+      worker endpoints `/internal/v1/workflow-runs/{id}` (+ `/delegation`, `/report`), feature flags API, permissions
+      `workflow:read/manage/execute`, `feature_flag:manage`, `delegation.issue_bound`, httpx dependency, settings
+      `workflow_bridge_url/token`; `workflow-worker` in approval service lists). Tests: test_expressions (60),
+      test_workflow_graphs (25), test_workflows_api (8); control plane suite 309 passed; OpenAPI regenerated.
+- [x] `services/workflow-bridge` (Spring Boot 3.5.16, Flowable 7.2.0 process REST + external-job REST, PostgreSQL,
+      constant-time service-token filter for control-plane and workflow-worker tokens, non-root JRE image). Verified
+      against a throwaway container: all 5 templates deploy; start is idempotent by business key; condition job →
+      gateway; approval job → message `approval_<node>` correlation (`PUT /process-api/runtime/executions/{id}` action
+      `messageEventReceived` with `<node>_decision`) → gateway → timer. Notes: `tenantId` must not be sent with
+      `processDefinitionId` when starting; the next external job appears asynchronously (poll).
+- [x] `services/workflow-worker` (`nexus_workflows`): config, models (job records, pending approvals, saga steps,
+      processed events, dead letters, audit outbox) + Alembic `0001`, clients (Flowable external jobs and message
+      correlation, control plane internal API, platform services with the run's delegation), 15 node handlers, engine
+      (replay of recorded results, `Wait` without spending retries, retry policy with backoff + jitter, external writes
+      never retried, error edge → BPMN error, otherwise saga compensation in reverse order + `failed` report),
+      approval sweep, Kafka consumer (`aiokafka`, topic `nexus.approvals.v1`, envelope check, processed-event IDs,
+      retries then dead letter), dead-letter API `GET /api/v1/workflow-dead-letters?workspace_id=`,
+      `POST /{id}/replay|discard` (`workflow:manage` in the letter's workspace, audited), FastAPI app with background
+      loops, CLI `nexus-workflows migrate|makemigration|openapi|serve`. `deliver_decision` returns an outcome
+      (`not_waiting` → the event is retried, then dead-lettered; approvals of other kinds are ignored). Tests: 51 pass
+      (engine, events + API, handlers), coverage 87 %; ruff, mypy, Bandit clean. The control plane's internal approval
+      GET now includes `decisions` (comments reach the workflow).
+- [x] Provisioning: `nexus_workflows` and `nexus_flowable` databases in `infrastructure/docker/postgres/provision.sh`
+      (needs `NEXUS_WORKFLOWS_DB_PASSWORD`, `NEXUS_FLOWABLE_DB_PASSWORD` in `.env`/Compose — not wired yet).
+- [x] Control plane `nexus_control/events` (DomainEvent outbox written in `approvals.services._transition` when
+      `NEXUS_KAFKA_BOOTSTRAP` is set; `relay_domain_events` command with confluent-kafka, idempotent producer, backoff;
+      migration `events/0001`); `test_domain_events.py` (8). Control plane suite 318+ pass.
+- [x] Feature flags enforced: `workflows` in the workflow views (403 `feature_disabled`), `rag_playground` and
+      `evaluations` in the knowledge engine (`authorize(feature=...)` → `ControlPlaneAuthorizer.feature_enabled`, cached,
+      fails closed; FakeAuthorizer `disabled_features`); dashboard navigation hides disabled modules.
+- [x] BPMN DI generated by the compiler from editor positions (bpmn-js draws it); test per template.
+- [x] Compose (enterprise profile): `kafka` (apache/kafka 4.4.0 KRaft, internal only), `kafka-init` (topic
+      `nexus.approvals.v1` ×3), `domain-event-relay`, `workflow-bridge` (fixed healthcheck: bash, not dash),
+      `workflows-migrate`, `workflow-worker` (127.0.0.1:8311); `.env.example` + `make env` secrets; provisioning env;
+      control plane gets `workflow-worker` token, bridge URL/token, Kafka bootstrap; edge route
+      `/api/v1/workflow-dead-letters`; Makefile (typecheck/test/openapi/bandit) and CI (tests, images
+      workflow-worker + workflow-bridge); every Python Dockerfile copies the new member's pyproject.
+- [x] Dashboard: `lib/api/workflows.ts`; `features/workflows/` (gate with flags, list + create from template + dead
+      letters with replay/discard, editor with node library/React Flow canvas/config panel/edge kinds/problems/
+      save with revision conflict/publish/run dialog with idempotency key, versions with bpmn-js viewer, runs; run page
+      with live node states, timeline, compensations, pause/resume/cancel; feature flags settings page); bpmn-js
+      18.33.1 (bpmn.io license: watermark stays). Tests: graph.test.ts, workflows.test.tsx; frontend 182 pass, build ok.
+- [x] Event envelope aligned with docs/architecture/event-contracts.md (`event_type`, `workspace_id`, `causation_id`,
+      `subject`); `approval.decided` added to the catalog.
+- [x] Live verification with `scripts/verify_workflows.py` on `make up-enterprise` (passed twice): AC1 restarts of the
+      bridge, worker, and agent engine during both approvals, exactly one `notify_customer` notification, idempotent
+      start; AC2 9/9 outbox events published and processed, no dead letters; AC3 a failing branch (HTTP flag off)
+      compensated (`cancel_approval` → approval `cancelled`). Decisions reach waiting runs in about one second.
+- [x] `e2e/workflows.spec.ts` (editor, validation, publish with bpmn-js, run, flags); screenshots 26 and 27
+      (`readme-screenshots -g workflow`); README, CHANGELOG, ROADMAP verification table, ARCHITECTURE updated.
+- [x] Gates (2026-12-07): Ruff, mypy strict (289 files), Bandit (one B406 false positive marked), OpenAPI check;
+      backend tests: control plane 323 (92 %), gateway 73, knowledge 196 + 3 opt-in, agents 111, hub 56, demo 13,
+      sandbox 51(+), worker 51 (87 %); Vitest 182; Playwright 8 passed + 3 opt-in skipped; Trivy fs clean (with
+      `--offline-scan`: Maven Central answered 429 to the online scan; the only local finding is the git-ignored dev
+      JWT key in `apps/control-plane/.nexus/`).
+- [~] PR #10 open (commit `20c2a0a`); CI has not started: GitHub Actions reported a major outage on 2026-12-07
+      (no runs created even after reopening the PR). Merge only after CI is green.
+
+**Known limitations (Phase 8):** runs act for the starter (a session-started run stops at sign-out; use an API key for
+long runs; service accounts cannot start runs); Kafka is a single node without authentication (development only);
+external jobs are polled (~1 s per node) and hub approvals re-checked every 15 s; Flowable job lock expiry for very
+long agent nodes is 1 h; compensation calls that fail are reported, not retried; there is no API to remove a
+workspace flag override (set it to the organization value instead).
+
+---
+
+## Phase 7 — Advanced RAG and evaluation (Done, 2026-12-07)
 
 Branch `feat/phase-7-advanced-rag`. Requirements RAG-001/002/004/006/008 (P7 parts), EVAL-001 to EVAL-004,
 CODE-003 (Neo4j projection deferred from Phase 6).
@@ -261,7 +382,8 @@ evaluation):**
 - [x] ADR-0034, ADR-0035; ARCHITECTURE (5.6 flow, data ownership, ports 8309/8310, profiles), data model (Phase 7
       schema), API conventions (Phase 7 catalog), identity and access (evaluation permissions and delegation), event
       catalog, README, CHANGELOG, ROADMAP verification. OpenAPI re-exported.
-- [ ] PR, CI, merge, Phase 7 report. Not verified with a real model: Multi-query, RAG-Fusion, Self-RAG-inspired,
+- [x] PR #9 merged as `a1150f1`; CI fix during review: Bandit B101 (asserts in `rebuild.py`).
+      Not verified with a real model: Multi-query, RAG-Fusion, Self-RAG-inspired,
       Corrective, generative evaluation answers, and the judge (no small local model installed).
 - [ ] Docs, ADRs, verification, PR.
 
@@ -585,6 +707,9 @@ Phase 1: service accounts and invitations (P5), feature flags (P8), PostgreSQL r
 evaluation (P11), audit export to write-once storage (P11).
 
 ## Known issues and notes
+
+- CI's backend lint job also runs Bandit (`make security` locally; `make lint` does not include it). Run it before
+  pushing: asserts in production code (B101) fail the job.
 
 - Docker memory (2026-12-06): `agentops` + `finflow` (about 6.5 GB) plus the NexusAI core stack overloaded the 7.9 GB
   Docker VM (host load average above 150). At the user's request the VM was raised to 12 GB, and build cache (28 GB),

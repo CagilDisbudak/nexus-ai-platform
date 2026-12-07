@@ -109,13 +109,23 @@ class Settings(BaseSettings):
     delegation_max_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     # Services allowed to create and consume approval requests on behalf of a caller (ADR-0027).
     # The agent engine requests approvals for SDLC stages (plan, final change) in Phase 6.
+    # The workflow worker requests Human Approval nodes' decisions (ADR-0036).
     approval_services: Annotated[list[str], NoDecode] = Field(
-        default_factory=lambda: ["mcp-hub", "agent-engine"]
+        default_factory=lambda: ["mcp-hub", "agent-engine", "workflow-worker"]
     )
     # Services allowed to read approval requests and cancel pending ones.
     approval_readers: Annotated[list[str], NoDecode] = Field(
-        default_factory=lambda: ["mcp-hub", "agent-engine"]
+        default_factory=lambda: ["mcp-hub", "agent-engine", "workflow-worker"]
     )
+    # Workflow bridge (Spring Boot + Flowable, enterprise profile; ADR-0036). Unset: publishing and running
+    # workflows answer 503 workflows_unavailable; drafts and validation still work.
+    workflow_bridge_url: str | None = None
+    workflow_bridge_token: SecretStr | None = None
+    # Kafka bootstrap servers (enterprise profile, ADR-0037). Set: domain events (approval decisions) are written to
+    # the transactional outbox and relayed by `relay_domain_events`. Unset: no domain events are written.
+    kafka_bootstrap: str | None = None
+    # Lifetime of the short delegations the workflow worker obtains per job.
+    workflow_delegation_ttl_seconds: int = Field(default=900, ge=60, le=3600)
 
     @field_validator(
         "allowed_hosts",

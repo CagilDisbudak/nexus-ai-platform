@@ -18,7 +18,10 @@ from rest_framework.response import Response
 
 from nexus_control.approvals import selectors, services
 from nexus_control.approvals.models import ApprovalRequest, RiskCategory
-from nexus_control.approvals.serializers import ApprovalRequestSerializer
+from nexus_control.approvals.serializers import (
+    ApprovalRequestDetailSerializer,
+    ApprovalRequestSerializer,
+)
 from nexus_control.audit.actors import Actor
 from nexus_control.audit.models import Outcome
 from nexus_control.audit.services import record_event
@@ -129,7 +132,11 @@ class ApprovalDetailInternalView(InternalView):
     def get(self, request: Request, approval_id: Any) -> Response:
         require_service(request, get_settings().approval_readers)
         approval = services.expire_if_due(_approval(approval_id))
-        return Response(_representation(approval))
+        # With the decisions (and their comments), so workflow approvals can carry the reviewer's comment.
+        fresh = selectors.approvals().get(pk=approval.pk)
+        data = dict(ApprovalRequestDetailSerializer(fresh).data)
+        data.pop("can_decide", None)  # a person's capability; meaningless for a service
+        return Response(data)
 
 
 class ApprovalConsumeView(InternalView):
