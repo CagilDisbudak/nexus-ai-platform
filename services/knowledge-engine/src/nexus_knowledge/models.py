@@ -1,15 +1,17 @@
 """Knowledge engine data model (`nexus_knowledge`): knowledge bases, documents, versions, chunks, outbox,
-and the code intelligence tables (repositories, versions, files, symbols, edges, dependencies; ADR-0031).
+the code intelligence tables (repositories, versions, files, symbols, edges, dependencies; ADR-0031), and RAG
+evaluation (datasets, items, runs, results; ADR-0035).
 
 Every row carries `organization_id` and `workspace_id` so queries are filtered by tenant without joins.
-Qdrant vectors are derived data keyed by chunk, symbol, or file ID and can be rebuilt from these tables
-(ADR-0019).
+Qdrant vectors, the Elasticsearch lexical index, and the Neo4j graph are derived data keyed by chunk, symbol, or
+file ID and can be rebuilt from these tables (ADR-0019, ADR-0034).
 """
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -20,6 +22,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -33,7 +36,10 @@ from nexus_knowledge.db import Base
 from nexus_service.outbox import OutboxEventMixin
 
 VERSION_STATUSES = ("pending", "processing", "ready", "failed")
-CHUNKING_STRATEGIES = ("fixed", "recursive", "token", "markdown")
+CHUNKING_STRATEGIES = ("fixed", "recursive", "token", "markdown", "code", "parent_child")
+# "chunk": embedded and returned as is; "child": embedded, returns its parent; "parent": returned only.
+CHUNK_KINDS = ("chunk", "parent", "child")
+EVALUATION_RUN_STATUSES = ("queued", "running", "completed", "failed", "cancelled")
 REPOSITORY_SOURCES = ("git", "archive", "sample")
 SYMBOL_KINDS = ("module", "class", "function", "method", "endpoint", "model", "test")
 EDGE_KINDS = (
@@ -76,10 +82,7 @@ class KnowledgeBase(TimestampMixin, Base):
             unique=True,
             postgresql_where="deleted_at IS NULL",
         ),
-        CheckConstraint(
-            "chunking_strategy IN ('fixed', 'recursive', 'token', 'markdown')",
-            name="chunking_strategy",
-        ),
+        CheckConstraint(_in("chunking_strategy", CHUNKING_STRATEGIES), name="chunking_strategy"),
         CheckConstraint("chunk_overlap >= 0 AND chunk_overlap < chunk_size", name="chunk_overlap"),
         Index("ix_knowledge_bases_tenant", "organization_id", "workspace_id"),
     )
@@ -97,6 +100,8 @@ class KnowledgeBase(TimestampMixin, Base):
     chunking_strategy: Mapped[str] = mapped_column(String(16))
     chunk_size: Mapped[int] = mapped_column(Integer)
     chunk_overlap: Mapped[int] = mapped_column(Integer)
+    # Parent size in characters for the parent-child strategy (children use chunk_size and chunk_overlap).
+    parent_chunk_size: Mapped[int | None] = mapped_column(Integer)
     score_threshold: Mapped[float] = mapped_column(Float)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[uuid.UUID] = _uuid()
@@ -167,7 +172,10 @@ class Chunk(Base):
     __tablename__ = "chunks"
     __table_args__ = (
         UniqueConstraint("version_id", "chunk_index"),
+        CheckConstraint(_in("kind", CHUNK_KINDS), name="kind"),
+        CheckConstraint("(kind = 'child') = (parent_id IS NOT NULL)", name="parent"),
         Index("ix_chunks_document", "document_id"),
+        Index("ix_chunks_parent", "parent_id"),
     )
 
     # The chunk ID is also the Qdrant point ID.
@@ -184,6 +192,8 @@ class Chunk(Base):
     start_offset: Mapped[int] = mapped_column(Integer)
     end_offset: Mapped[int] = mapped_column(Integer)
     token_count: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(8), default="chunk", server_default="chunk")
+    parent_id: Mapped[uuid.UUID | None] = _uuid(ForeignKey("chunks.id", ondelete="CASCADE"))
 
 
 class Repository(TimestampMixin, Base):
@@ -377,3 +387,131 @@ class OutboxEvent(OutboxEventMixin, Base):
             "ix_outbox_events_pending", "next_attempt_at", postgresql_where="published_at IS NULL"
         ),
     )
+
+
+class EvaluationDataset(TimestampMixin, Base):
+    """Questions with expected answers, relevant documents, and expected evidence (EVAL-002)."""
+
+    __tablename__ = "evaluation_datasets"
+    __table_args__ = (
+        Index(
+            "uq_evaluation_datasets_workspace_name_active",
+            "workspace_id",
+            "name",
+            unique=True,
+            postgresql_where="deleted_at IS NULL",
+        ),
+        Index("ix_evaluation_datasets_tenant", "organization_id", "workspace_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True, default=uuid7)
+    organization_id: Mapped[uuid.UUID] = _uuid()
+    workspace_id: Mapped[uuid.UUID] = _uuid()
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(1000), default="")
+    # "manual", "import", or "sample" (the bundled benchmark).
+    source: Mapped[str] = mapped_column(String(16), default="manual")
+    item_count: Mapped[int] = mapped_column(Integer, default=0)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID] = _uuid()
+
+
+class EvaluationItem(TimestampMixin, Base):
+    __tablename__ = "evaluation_items"
+    __table_args__ = (UniqueConstraint("dataset_id", "position"),)
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True, default=uuid7)
+    organization_id: Mapped[uuid.UUID] = _uuid()
+    workspace_id: Mapped[uuid.UUID] = _uuid()
+    dataset_id: Mapped[uuid.UUID] = _uuid(ForeignKey("evaluation_datasets.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer)
+    question: Mapped[str] = mapped_column(Text)
+    expected_answer: Mapped[str] = mapped_column(Text, default="")
+    # Document references (filenames, titles, or document IDs), resolved when a run starts.
+    relevant_documents: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    expected_evidence: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    item_metadata: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, default=dict)
+
+
+class EvaluationRun(TimestampMixin, Base):
+    """One evaluation of a dataset against knowledge bases with several strategies (EVAL-003)."""
+
+    __tablename__ = "evaluation_runs"
+    __table_args__ = (
+        CheckConstraint(_in("status", EVALUATION_RUN_STATUSES), name="status"),
+        Index("ix_evaluation_runs_tenant", "organization_id", "workspace_id", "created_at"),
+        Index("ix_evaluation_runs_status", "status", "heartbeat_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True, default=uuid7)
+    organization_id: Mapped[uuid.UUID] = _uuid()
+    workspace_id: Mapped[uuid.UUID] = _uuid()
+    dataset_id: Mapped[uuid.UUID] = _uuid(ForeignKey("evaluation_datasets.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(16), default="queued")
+    knowledge_base_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    strategies: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    # Retrieval and answer parameters (top_k, threshold, rerank, mode, model, judge model, ...).
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    completed: Mapped[int] = mapped_column(Integer, default=0)
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+    # Per-strategy aggregates, written when the run completes.
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    warnings: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    error_message: Mapped[str | None] = mapped_column(String(500))
+    # The requester's delegation token, AES-256-GCM encrypted and bound to the run ID (ADR-0022).
+    delegation: Mapped[str | None] = mapped_column(Text)
+    delegation_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID] = _uuid()
+
+
+class EvaluationResult(Base):
+    """The outcome of one strategy on one dataset item; unique per run, item, and strategy."""
+
+    __tablename__ = "evaluation_results"
+    __table_args__ = (
+        UniqueConstraint("run_id", "item_id", "strategy"),
+        Index("ix_evaluation_results_run_strategy", "run_id", "strategy", "position"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True, default=uuid7)
+    organization_id: Mapped[uuid.UUID] = _uuid()
+    workspace_id: Mapped[uuid.UUID] = _uuid()
+    run_id: Mapped[uuid.UUID] = _uuid(ForeignKey("evaluation_runs.id", ondelete="CASCADE"))
+    item_id: Mapped[uuid.UUID] = _uuid(ForeignKey("evaluation_items.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer)
+    strategy: Mapped[str] = mapped_column(String(32))
+    # "ok" or "error"; errors keep their code and message.
+    status: Mapped[str] = mapped_column(String(16))
+    question: Mapped[str] = mapped_column(Text)
+    # The labels this result was scored against (a snapshot, so later dataset edits do not change it).
+    expected: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    # Ranked passages: rank, chunk, document, filename, title, scores, relevance.
+    ranked: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    answer_status: Mapped[str | None] = mapped_column(String(32))
+    answer: Mapped[str | None] = mapped_column(Text)
+    # Alias, provider kind, and simulated flag of the model that wrote the answer (generative mode).
+    answer_model: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    judge: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    warnings: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    retrieval_latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    model_calls: Mapped[int] = mapped_column(Integer, default=0)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(18, 8), default=Decimal(0))
+    # True when any model call of the strategy or answer was served by the simulated provider.
+    usage_simulated: Mapped[bool] = mapped_column(default=False)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    error_message: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

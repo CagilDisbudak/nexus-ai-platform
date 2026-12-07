@@ -9,10 +9,14 @@ dependencies = [
   "boto3==1.44.19",
   "celery==5.7.0",
   "charset-normalizer==3.5.3",
+  # AES-256-GCM for the delegation tokens of evaluation runs (ADR-0035).
+  "cryptography==51.0.1",
   "fastapi==0.165.2",
   "fastembed==0.9.1",
   "httptools==0.9.0",
   "httpx==0.29.0",
+  # Neo4j Bolt driver for the derived entity and code graphs (ADR-0034, enterprise profile).
+  "neo4j==6.4.1",
   "nexus-common",
   "nexus-service",
   "psycopg[binary]==3.3.9",

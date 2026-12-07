@@ -2,18 +2,16 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 6 — Code intelligence and the Agentic SDLC demonstration: **starting** (branch
-`feat/phase-6-code-intelligence` from `main`). Phase 5 merged to `main` as `dbe30a7` (PR #7, CI green except the known
-dependency-review 403). The user asked to complete Phases 4–11 one after another.
+**Current phase:** Phase 7 — Advanced RAG and evaluation: **in progress** (branch `feat/phase-7-advanced-rag` from
+`main`). Phase 6 merged to `main` as `a611766` (PR #8, CI green except the known dependency-review 403). The user asked
+to complete Phases 4–11 one after another.
 **Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private).
-**Last updated:** 2026-12-06
+**Last updated:** 2026-12-07
 
 ## Next steps
 
-1. Phase 6 (code intelligence and the Agentic SDLC demonstration): read ROADMAP Phase 6, REQUIREMENTS SDLC-*/CODE-*/
-   DEMO-001, ARCHITECTURE §16 (open decisions: sandbox isolation technology, code graph storage). Write ADRs for the
-   sandbox boundary and repository indexing before code. Reuse: approvals (ADR-0028) for pushes and pull requests, the
-   MCP hub's GitHub integration (optional credentials), agent engine tools and timelines.
+1. Phase 7 (see the Phase 7 section): finish the retrieval package and playground, then the subagent work on
+   indexes and evaluation, dashboard, docs, verification, PR.
 2. Pending user decision: `Security / Dependency review` — the auto-mode classifier blocks editing the workflow; the user
    can edit `.github/workflows/security.yml` (add `&& !github.event.repository.private` to the job condition), allow it,
    or make the repository public.
@@ -188,7 +186,88 @@ Deferred from Phase 2 (documented): response caching (LLM-010, SHOULD), active p
 (passive circuit/latency health and on-demand tests exist), shared breaker state across replicas, live verification
 of OpenAI/Anthropic/Gemini/Bedrock (no credentials), context summarization and memory selection (Phase 4).
 
-## Phase 6 — Code intelligence and Agentic SDLC (In progress)
+## Phase 7 — Advanced RAG and evaluation (Done pending PR, 2026-12-07)
+
+Branch `feat/phase-7-advanced-rag`. Requirements RAG-001/002/004/006/008 (P7 parts), EVAL-001 to EVAL-004,
+CODE-003 (Neo4j projection deferred from Phase 6).
+
+**Decisions (ADR-0033 retrieval strategies and chunking, ADR-0034 lexical and graph indexes, ADR-0035 RAG
+evaluation):**
+- One strategy interface in `nexus_knowledge/retrieval/` (`run_strategy(ctx, key, question, params)` →
+  passages, steps, usage, warnings). Keys: `classic`, `rerank`, `multi_query`, `rag_fusion`, `hybrid`,
+  `self_rag` (labeled Self-RAG-inspired, not the trained model), `corrective` (knowledge-base only; external
+  retrieval is not implemented), `graph`. Any strategy can rerank its candidates. Every hit is re-checked in
+  PostgreSQL (tenant, knowledge base, current version).
+- Reranker: fastembed cross-encoder `Xenova/ms-marco-MiniLM-L-6-v2` (Apache-2.0, 80 MB), baked into the image;
+  a labeled deterministic reranker for tests only.
+- Lexical index: Elasticsearch (enterprise profile), one index with mandatory tenant and knowledge base filters,
+  written by the ingestion pipeline when configured; plain REST over httpx (no client dependency).
+- Graph index: Neo4j (enterprise profile, official driver). Document entity graph from a heuristic, model-free
+  extractor (labeled as such) and the code graph projection with CODE-003 labels. Derived and rebuildable from
+  PostgreSQL; every Cypher query filters organization and workspace.
+- Chunking: `code` (Tree-sitter boundaries for source files) and `parent_child` (children are embedded, parents
+  are returned as passages). `chunks.kind` and `chunks.parent_id`; `knowledge_bases.parent_chunk_size`.
+- Evaluation: datasets and items, runs executed by the knowledge worker with a delegation token (the control
+  plane's `NEXUS_DELEGATION_SERVICES` gains `knowledge-engine`), resumable per (item, strategy); deterministic
+  metrics at document level (definitions in `evaluation/metrics.py`); LLM-as-a-judge metrics labeled with the
+  judge model; CSV/JSON exports from stored records; `scripts/rag_eval.py`; sample benchmark
+  `examples/rag-benchmark`.
+- Live verification without a model: classic, rerank, hybrid, and graph with extractive answers cover AC1's "at
+  least four strategies"; model-based strategies are verified at engine level with the fake gateway (no small
+  local model is installed; the 16–20 GB models do not fit next to the stack).
+
+**Progress**
+- [x] Benchmark `examples/rag-benchmark` (subagent): 10 synthetic policy documents of a fictional bank, 30 labeled items
+      (10 factual, 6 paraphrase, 5 lexical, 6 multi-hop, 3 unanswerable), `validate.py` passes; the transaction limits
+      policy matches the banking-api daily-limit requirement (it doubles as the DEMO-001 policy knowledge base).
+- [x] Schema: migration 0003 (chunk kind/parent, parent size, chunking strategies, evaluation tables, and the missing
+      `code_repositories` version foreign keys from 0002); verified upgrade → downgrade → upgrade and no autogenerate
+      drift on PostgreSQL 18.
+- [x] Settings (reranker, lexical, graph, encryption key, evaluation limits); retrieval package
+      (`retrieval/base.py`, `search.py`, `fusion.py`, `model_calls.py`, `rerank.py`, `strategies.py`, `searchers.py`);
+      `answering.compose_answer`; `api/playground.py` (`GET /strategies`, `POST /playground`); `/query` gained `strategy`
+      and `rerank`. Real cross-encoder checked locally (approval passage ranked first). Tests:
+      `test_retrieval_strategies.py` (14), `test_evaluation_metrics.py` (10).
+- [x] Chunking: `code` (Tree-sitter boundaries, symbol sections, source files accepted as documents) and `parent_child`
+      (children embedded, parents returned with `matched_passage`); `test_advanced_chunking.py` (10). Image downloads
+      the reranker at build time (`download-model`).
+- [!] All three subagents (indexes, evaluation, dashboard) stopped on 2026-12-07 at the account's weekly usage limit
+      (resets 2026-12-11 13:00 Istanbul); the lead continues their work directly. Their partial files were reviewed
+      (no unsafe content) and kept where sound.
+- [x] Evaluation backend: `evaluation/` (datasets parsing, references, scoring, judge — from the subagent; `delegation.py`,
+      `runner.py`, `exports.py` — lead), `api/evaluations.py` (datasets, import, sample install, runs, results, cancel,
+      resume, delete, export), Celery task `nexus_knowledge.run_evaluation` with a 20-minute budget per task (continues
+      in a new task), sweeper requeues stale runs, `state.delegations`, `secrets_box.py`, encryption key required outside
+      tests (`NEXUS_KNOWLEDGE_ENCRYPTION_KEY` in compose and `.env.example`; local `.env` updated with `make env`).
+      `scripts/rag_eval.py` (setup, run, verify). `test_evaluation_api.py` (7): AC1 (4 strategies on the 30-item sample)
+      and AC3 (JSON and CSV equal the API; `verify` passes and catches tampering), crash/resume, cancel, revoked
+      delegation, judge (labeled; simulated judges give no scores), scoping. Control plane: `evaluation:read`/`manage`
+      mirror the knowledge permissions; `knowledge-engine` added to `delegation_services`; 216 tests pass.
+- [x] Indexes: `entities.py` (subagent draft, fixed), `lexical.py` (Elasticsearch REST), `graph_store.py` (Neo4j driver 6.4.1:
+      entity graph, GraphRAG search, code graph projection), ingestion and code-indexing hooks (transient errors retry),
+      `retrieval/searchers.py`, lifespan and readiness (reported, not gating), `rebuild.py` + CLI `rebuild-lexical` /
+      `rebuild-graph`, compose `enterprise` profile (`elasticsearch:9.5.7`, `neo4j:2026.10.2-community` on
+      127.0.0.1:8309/8310), `make up-enterprise`, `.env.example` passwords (local `.env` updated). `test_indexes.py` (8) against
+      real Elasticsearch and Neo4j Testcontainers: isolation, BM25, GraphRAG ranking, ingestion → hybrid/graph, code graph
+      projection counts equal PostgreSQL, rebuild. Knowledge suite: 196 passed, 3 opt-in skipped, 90% coverage.
+- [x] Dashboard: RAG Playground tab on the Knowledge page (`playground-panel.tsx`), evaluations pages (`features/evaluations/`:
+      datasets, sample install, import, new run, runs, run detail with summary, labeled judge table, results, JSON/CSV
+      download), nav "Evaluations"; subagent edits to the ask panel, form, and upload kept. Vitest 173 passed.
+- [x] Playwright `rag-evaluation.spec.ts` (benchmark → four-strategy run with the enterprise profile → JSON export →
+      playground) and the full suite: 7 specs pass. README screenshots 24 (RAG Playground) and 25 (evaluation run).
+      Live AC1 run: Classic R@5 0.963 / NDCG 0.953, Reranking and Hybrid R@5 0.981 / NDCG 0.969, GraphRAG R@5 0.370
+      (heuristic entity graph); see ROADMAP Phase 7.
+- [x] Fix found live: the knowledge engine image lacked `cryptography` (now declared).
+- [x] ADR-0034, ADR-0035; ARCHITECTURE (5.6 flow, data ownership, ports 8309/8310, profiles), data model (Phase 7
+      schema), API conventions (Phase 7 catalog), identity and access (evaluation permissions and delegation), event
+      catalog, README, CHANGELOG, ROADMAP verification. OpenAPI re-exported.
+- [ ] PR, CI, merge, Phase 7 report. Not verified with a real model: Multi-query, RAG-Fusion, Self-RAG-inspired,
+      Corrective, generative evaluation answers, and the judge (no small local model installed).
+- [ ] Docs, ADRs, verification, PR.
+
+---
+
+## Phase 6 — Code intelligence and Agentic SDLC (Done, 2026-12-06)
 
 Decisions (to be recorded in ADRs 0030–0032):
 - **ADR-0030 Sandbox runner:** new service `services/sandbox-runner` (package `nexus_sandbox`, DB `nexus_sandbox`) is
@@ -287,7 +366,8 @@ Progress (2026-12-06):
       (close other apps, model at 16K context, provider `timeout_seconds` 300) with
       `/private/.../scratchpad/demo001.py`-style setup: users lead + reviewer, LM Studio provider with tools, policy KB,
       sample repository, demo PR tool enabled, `set=sdlc`.
-- [ ] PR, CI, merge, Phase 6 report.
+- [x] PR #8 merged as `a611766`. CI fixes during review: `dompurify` override to 3.5.1 (CVE-2026-144292 via
+      monaco-editor 0.58.0; Trivy HIGH), reaper test waited for the killed container to stop (race seen in CI).
 
 ## Phase 5 — MCP integration hub and approvals (Done, 2026-12-06)
 

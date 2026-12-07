@@ -21,7 +21,7 @@ const kb: KnowledgeBase = {
     dimension: 256,
     simulated: true,
   },
-  chunking: { strategy: "markdown", size: 1200, overlap: 0, unit: "characters" },
+  chunking: { strategy: "markdown", size: 1200, overlap: 0, unit: "characters", parent_size: null },
   score_threshold: 0.15,
   document_count: 1,
   ready_document_count: 0,

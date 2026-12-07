@@ -132,6 +132,8 @@ records audit events. Decisions: [ADR-0008](../adr/0008-tenant-isolation.md),
 | `repository:read` | workspace | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `repository:manage` | workspace | | ✓ | ✓ | ✓ | | | | |
 | `sandbox:execute` | workspace | | ✓ | ✓ | ✓ | | | | |
+| `evaluation:read` | workspace | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `evaluation:manage` | workspace | | ✓ | | ✓ | | | | |
 
 Later phases extend the catalog and update this table. `approval:approve` and `service_account:manage` are not
 grantable to API keys; approval decisions additionally require a signed-in person. Running an agent needs `agent:execute` and `model:invoke`; each tool additionally needs its own
@@ -234,3 +236,19 @@ deletes; a PostgreSQL trigger rejects `UPDATE` and `DELETE` unless the transacti
 - Failed logins for unknown emails are recorded without an organization.
 - User deletion workflows that reconcile personal data in audit events with retention obligations are
   planned (P11). NexusAI makes no regulatory compliance claims.
+
+## RAG evaluations and derived indexes (Phase 7)
+
+- `evaluation:read` and `evaluation:manage` follow `knowledge:read` and `knowledge:manage` in every system role.
+  Starting, cancelling, resuming, or deleting a run needs `evaluation:manage`; runs also need `knowledge:query`, and
+  `model:invoke` when the answer mode, a strategy, or the judge calls a model.
+- A run executes in the knowledge worker with a delegation token (ADR-0022): the control plane's default
+  `NEXUS_DELEGATION_SERVICES` includes `knowledge-engine`. The token holds only the scopes the run needs, is stored
+  with AES-256-GCM bound to the run ID (`NEXUS_KNOWLEDGE_ENCRYPTION_KEY`), is re-validated by the control plane on
+  every use, and is deleted when the run ends. Only the requester can resume a run, with a fresh delegation.
+- Elasticsearch and Neo4j (enterprise profile) hold derived copies of chunk text, entity names, and code structure.
+  Every query filters organization and workspace server-side, and every hit is re-checked in PostgreSQL before it
+  is returned. Elasticsearch has basic authentication and no published port; Neo4j Browser listens on `127.0.0.1`
+  only and is an operator tool (Neo4j Community has a single user), not a tenant-facing interface.
+- Prompts of model-based strategies and of the judge mark retrieved passages as untrusted data; model replies are
+  parsed as data and never executed.
