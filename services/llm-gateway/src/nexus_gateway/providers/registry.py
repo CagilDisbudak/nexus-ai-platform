@@ -54,4 +54,5 @@ def build_provider(provider: Provider, model: ModelDeployment, api_key: str | No
         base_url=provider.base_url,
         api_key=api_key,
         timeout=float(provider.timeout_seconds),
+        settings=provider.settings or {},
     )
