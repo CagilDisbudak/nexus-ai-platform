@@ -625,6 +625,65 @@ paths:
                 items:
                   $ref: '#/components/schemas/AuditEvent'
           description: ''
+  /api/v1/organizations/{organization_id}/feature-flags:
+    get:
+      operationId: feature_flags
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - feature-flags
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    put:
+      operationId: feature_flags_set
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - feature-flags
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/organizations/{organization_id}/invitations:
     get:
       operationId: invitations_list
@@ -1621,6 +1680,474 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkspaceDetail'
           description: ''
+  /api/v1/workspaces/{workspace_id}/workflow-runs/{run_id}:
+    get:
+      operationId: workflow_runs_retrieve
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: run_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/workspaces/{workspace_id}/workflow-runs/{run_id}/{action}:
+    post:
+      operationId: workflow_runs_action
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: action
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: run_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/workspaces/{workspace_id}/workflows:
+    get:
+      operationId: workflows_list
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: workflows_create
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DefinitionWriteRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/workspaces/{workspace_id}/workflows/{workflow_id}:
+    get:
+      operationId: workflows_retrieve
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workflow_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    patch:
+      operationId: workflows_update
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workflow_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedDefinitionUpdateRequest'
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: workflows_destroy
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workflow_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/workspaces/{workspace_id}/workflows/{workflow_id}/export:
+    get:
+      operationId: workflows_export
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workflow_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/workspaces/{workspace_id}/workflows/{workflow_id}/publish:
+    post:
+      operationId: workflows_publish
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workflow_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevisionRequest'
+        required: true
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/workspaces/{workspace_id}/workflows/{workflow_id}/runs:
+    get:
+      operationId: workflow_runs_list
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workflow_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: workflow_runs_start
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workflow_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunStartRequest'
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/workspaces/{workspace_id}/workflows/{workflow_id}/versions:
+    get:
+      operationId: workflows_versions
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workflow_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/workspaces/{workspace_id}/workflows/catalog:
+    get:
+      operationId: workflows_node_catalog
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/workspaces/{workspace_id}/workflows/validate:
+    post:
+      operationId: workflows_validate
+      description: |-
+        Base view for resources inside an organization or workspace.
+
+        Subclasses declare ``required_permissions`` per HTTP method and implement ``resolve_access``.
+      parameters:
+      - in: path
+        name: workspace_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - workflows
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+      - apiKey: []
+      - accessToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
 components:
   schemas:
     APIKey:
@@ -2207,6 +2734,25 @@ components:
         * `internal` - Internal
         * `confidential` - Confidential
         * `restricted` - Restricted
+    DefinitionWriteRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          default: ''
+          maxLength: 1000
+        graph:
+          nullable: true
+        template:
+          allOf:
+          - $ref: '#/components/schemas/TemplateEnum'
+          default: ''
+      required:
+      - name
     Invitation:
       type: object
       properties:
@@ -2630,6 +3176,20 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ServiceAccountRoleAssignment'
+    PatchedDefinitionUpdateRequest:
+      type: object
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 1000
+        graph: {}
     PatchedOrganizationUpdateRequest:
       type: object
       properties:
@@ -2784,6 +3344,14 @@ components:
       - display_name
       - email
       - password
+    RevisionRequest:
+      type: object
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+      required:
+      - revision
     RiskCategoryEnum:
       enum:
       - read_only
@@ -2905,6 +3473,19 @@ components:
       description: |-
         * `platform` - platform
         * `organization` - organization
+    RunStartRequest:
+      type: object
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        inputs:
+          type: object
+          additionalProperties: {}
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 200
     ScopeTypeEnum:
       enum:
       - platform
@@ -3164,6 +3745,20 @@ components:
         * `up` - up
         * `degraded` - degraded
         * `down` - down
+    TemplateEnum:
+      enum:
+      - agentic_sdlc_approval
+      - banking_api_change_request
+      - document_approval
+      - security_incident_review
+      - support_escalation
+      type: string
+      description: |-
+        * `agentic_sdlc_approval` - agentic_sdlc_approval
+        * `banking_api_change_request` - banking_api_change_request
+        * `document_approval` - document_approval
+        * `security_incident_review` - security_incident_review
+        * `support_escalation` - support_escalation
     TokenResponse:
       type: object
       properties:

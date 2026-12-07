@@ -294,6 +294,18 @@ definitions; feature flags.
 2. Outbox events are published at least once and consumed exactly once in effect (processed-event records).
 3. Saga failures trigger the documented compensations; non-reversible effects are reported honestly.
 
+**Verification (2026-12-07, development machine with the enterprise profile; GitHub Actions on the Phase 8 pull
+request):**
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | Met | Live (`scratchpad` script against `make up-enterprise`, recorded in TASKS.md): a workflow Transform → Human Approval → MCP Tool (`desk/notify_customer`, external write) → End. While the human approval waited, the workflow bridge, the workflow worker, and the agent engine were restarted; the decision was still delivered (Kafka) within about one second. While the tool's own approval waited, the worker and the bridge were restarted again. After approval the run completed and the demo service desk recorded exactly **one** notification (the worker's job record shows one attempt). A repeated start with the same idempotency key returned the same run. Engine tests cover crash replay (`test_a_recorded_success_is_replayed_without_running_the_node_again`), waits without spent retries, and external writes that never retry |
+| 2 | Met | Live: 6/6 `approval.decided` outbox rows published by `domain-event-relay` (idempotent confluent-kafka producer) and 6 processed-event records in the worker; no dead letters. Tests: `test_domain_events.py` (written in the decision's transaction, rolled back with it, relayed once, backoff on produce or delivery failure) and the worker's `test_events.py` (duplicates acknowledged without effect, malformed and repeatedly failing events dead-lettered with history, authorized and audited replay/discard, cross-workspace isolation) |
+| 3 | Met | Live: a parallel workflow whose HTTP Request branch fails (flag `workflow_http_requests` off) after the Human Approval branch created its approval; the run was reported failed with compensation `cancel_approval: compensated`, and the approval request's status became `cancelled`. Tests: reverse-order compensation with an already-finished agent execution, `irreversible` entries reported for external tool writes, and the Error Handler `compensate` action destroying a sandbox |
+
+The dashboard flow (blank canvas, validation after save, publish with the bpmn-js diagram, run to completion, the
+`workflows` flag hiding the module) is covered by `e2e/workflows.spec.ts`.
+
 ---
 
 ## Phase 9 — Observability

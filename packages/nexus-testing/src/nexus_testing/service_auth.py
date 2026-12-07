@@ -30,6 +30,13 @@ class Principal:
 class FakeAuthorizer:
     principals: dict[str, Principal] = field(default_factory=dict)
     calls: int = 0
+    # Feature flags turned off (by key) for every workspace; all others are on.
+    disabled_features: set[str] = field(default_factory=set)
+
+    async def feature_enabled(
+        self, organization_id: uuid.UUID, workspace_id: uuid.UUID | None, key: str
+    ) -> bool:
+        return key not in self.disabled_features
 
     async def authorize(
         self, token: str, *, organization_id: uuid.UUID | None, workspace_id: uuid.UUID | None

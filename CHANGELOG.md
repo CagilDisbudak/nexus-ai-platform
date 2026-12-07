@@ -52,6 +52,35 @@ All notable changes to this project are documented here. The format follows
   scans, end-to-end tests, dependency review, and filesystem scanning (actions pinned to commit SHAs);
   Dependabot configuration; pre-commit hooks.
 
+### Added — Phase 8 (enterprise distributed workflows)
+- Visual workflows in the control plane (`nexus_control/workflows/`, ADR-0036): 21 node types, graph validation, a
+  constrained expression language (`nexus_common/expressions.py`, AST allowlist, no `eval`), definitions with optimistic
+  locking (`revision`), immutable published versions, five templates, export, idempotent runs (key + input
+  fingerprint), pause, resume, cancel, and permissions `workflow:read/manage/execute`.
+- BPMN compilation (with diagram interchange from editor positions) and deployment to Flowable 7.2 in the new
+  `services/workflow-bridge` (Spring Boot 3.5, service-token filter, own database `nexus_flowable`).
+- `services/workflow-worker` (`nexus_workflows`): executes Flowable external jobs for every work node with the
+  starter's delegated permissions; records job outcomes before completing them (no repeated side effects after a crash),
+  waits without spending retries, retry policies with backoff and jitter (external writes never retry), error edges,
+  human approvals through the approval center, an SSRF-guarded HTTP Request node behind a feature flag, saga
+  compensation with honest reporting of irreversible effects (ADR-0038), and an approval sweep.
+- Domain events (ADR-0037): transactional outbox in the control plane (`approval.decided` → `nexus.approvals.v1`),
+  `relay_domain_events` with an idempotent Kafka producer, an aiokafka consumer in the worker with processed-event
+  records, dead letters with retry history, and an authorized, audited replay/discard API
+  (`/api/v1/workflow-dead-letters`).
+- Feature flags (ADR-0039): organization values and workspace overrides for `workflows`, `workflow_http_requests`,
+  `rag_playground`, and `evaluations`, enforced in the control plane and the knowledge engine
+  (`ControlPlaneAuthorizer.feature_enabled`) and reflected in the navigation; permission `feature_flag:manage`.
+- Dashboard: workflows list with templates and dead letters, the React Flow editor (node library, configuration panel,
+  edge kinds, validation, save with conflict detection, publish, run), versions with a bpmn-js viewer, run pages with
+  live node states, timeline, compensations, and controls, and a feature-flags settings page.
+- Compose `enterprise` profile: Kafka 4.4 (KRaft), topic initialization, the domain-event relay, the workflow bridge, and
+  the worker; new secrets in `.env.example`; Makefile and CI cover the worker; ADRs 0036–0039.
+
+### Changed — Phase 8
+- The control plane's internal approval read includes the decisions (comments reach workflows).
+- Every Python image copies the new workspace member's `pyproject.toml`.
+
 ### Added — Phase 7 (advanced RAG and evaluation)
 - Retrieval strategies behind one interface (`nexus_knowledge/retrieval/`, ADR-0033): Classic, Reranking (local
   cross-encoder `Xenova/ms-marco-MiniLM-L-6-v2`, baked into the image), Multi-query, RAG-Fusion, Hybrid (Elasticsearch

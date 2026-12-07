@@ -12,6 +12,7 @@ from nexus_control.common import health
 from nexus_control.config import get_settings
 from nexus_control.iam import views as iam
 from nexus_control.tenancy import views as tenancy
+from nexus_control.workflows import views as workflows
 
 auth_patterns = [
     path("register", accounts.RegisterView.as_view(), name="auth-register"),
@@ -120,6 +121,11 @@ organization_patterns = [
         "<uuid:organization_id>/approvals", approvals.ApprovalListView.as_view(), name="approvals"
     ),
     path(
+        "<uuid:organization_id>/feature-flags",
+        workflows.FeatureFlagView.as_view(),
+        name="feature-flags",
+    ),
+    path(
         "<uuid:organization_id>/approvals/<uuid:approval_id>",
         approvals.ApprovalDetailView.as_view(),
         name="approval",
@@ -152,6 +158,56 @@ api_v1_patterns: list[URLPattern | URLResolver] = [
     path("organizations", tenancy.OrganizationListCreateView.as_view(), name="organizations"),
     path("organizations/", include(organization_patterns)),
     path("workspaces/<uuid:workspace_id>", tenancy.WorkspaceDetailView.as_view(), name="workspace"),
+    path(
+        "workspaces/<uuid:workspace_id>/workflows",
+        workflows.WorkflowListView.as_view(),
+        name="workflows",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/workflows/catalog",
+        workflows.NodeCatalogView.as_view(),
+        name="workflow-catalog",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/workflows/validate",
+        workflows.WorkflowValidateView.as_view(),
+        name="workflow-validate",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/workflows/<uuid:workflow_id>",
+        workflows.WorkflowDetailView.as_view(),
+        name="workflow",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/workflows/<uuid:workflow_id>/publish",
+        workflows.WorkflowPublishView.as_view(),
+        name="workflow-publish",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/workflows/<uuid:workflow_id>/versions",
+        workflows.WorkflowVersionListView.as_view(),
+        name="workflow-versions",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/workflows/<uuid:workflow_id>/export",
+        workflows.WorkflowExportView.as_view(),
+        name="workflow-export",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/workflows/<uuid:workflow_id>/runs",
+        workflows.WorkflowRunListView.as_view(),
+        name="workflow-runs",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/workflow-runs/<uuid:run_id>",
+        workflows.WorkflowRunDetailView.as_view(),
+        name="workflow-run",
+    ),
+    path(
+        "workspaces/<uuid:workspace_id>/workflow-runs/<uuid:run_id>/<str:action>",
+        workflows.WorkflowRunActionView.as_view(),
+        name="workflow-run-action",
+    ),
     path("invitations/<str:token>", tenancy.InvitationPreviewView.as_view(), name="invitation"),
     path(
         "invitations/<str:token>/accept",

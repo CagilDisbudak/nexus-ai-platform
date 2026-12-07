@@ -151,6 +151,26 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: "w/:workspaceSlug/workflows",
+                lazy: async () => ({
+                  Component: (await import("@/features/workflows/workflows-page")).WorkflowsPage,
+                }),
+              },
+              {
+                path: "w/:workspaceSlug/workflows/:workflowId",
+                lazy: async () => ({
+                  Component: (await import("@/features/workflows/workflow-editor-page"))
+                    .WorkflowEditorPage,
+                }),
+              },
+              {
+                path: "w/:workspaceSlug/workflow-runs/:runId",
+                lazy: async () => ({
+                  Component: (await import("@/features/workflows/workflow-run-page"))
+                    .WorkflowRunPage,
+                }),
+              },
+              {
                 path: "approvals",
                 lazy: async () => ({
                   Component: (await import("@/features/approvals/approvals-page")).ApprovalsPage,
@@ -226,6 +246,13 @@ export const routes: RouteObject[] = [
                   Component: (
                     await import("@/features/service-accounts/service-account-detail-page")
                   ).ServiceAccountDetailPage,
+                }),
+              },
+              {
+                path: "settings/feature-flags",
+                lazy: async () => ({
+                  Component: (await import("@/features/workflows/feature-flags-page"))
+                    .FeatureFlagsPage,
                 }),
               },
               {
