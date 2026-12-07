@@ -15,6 +15,9 @@ x-hardening: &hardening
   tmpfs: ["/tmp"]
 
 x-control-plane-env: &control-plane-env
+  NEXUS_OTEL_ENDPOINT: ${NEXUS_OTEL_ENDPOINT:-}
+  NEXUS_TELEMETRY_SENSITIVE_KEYS: ${NEXUS_TELEMETRY_SENSITIVE_KEYS:-}
+  NEXUS_TELEMETRY_CAPTURE_CONTENT: ${NEXUS_TELEMETRY_CAPTURE_CONTENT:-false}
   NEXUS_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
   NEXUS_SECRET_KEY: ${NEXUS_SECRET_KEY:?Run `make env` to create .env}
   NEXUS_DATABASE_URL: postgresql://nexus_control:${NEXUS_CONTROL_DB_PASSWORD:?missing}@postgres:5432/nexus_control
@@ -36,6 +39,9 @@ x-control-plane-env: &control-plane-env
   GUNICORN_FORWARDED_ALLOW_IPS: "*"
 
 x-llm-gateway-env: &llm-gateway-env
+  NEXUS_OTEL_ENDPOINT: ${NEXUS_OTEL_ENDPOINT:-}
+  NEXUS_TELEMETRY_SENSITIVE_KEYS: ${NEXUS_TELEMETRY_SENSITIVE_KEYS:-}
+  NEXUS_TELEMETRY_CAPTURE_CONTENT: ${NEXUS_TELEMETRY_CAPTURE_CONTENT:-false}
   NEXUS_GATEWAY_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
   NEXUS_GATEWAY_DATABASE_URL: postgresql://nexus_gateway:${NEXUS_GATEWAY_DB_PASSWORD:?missing}@postgres:5432/nexus_gateway
   NEXUS_GATEWAY_ENCRYPTION_KEY: ${NEXUS_GATEWAY_ENCRYPTION_KEY:?Run `make env` to add the gateway settings}
@@ -46,6 +52,9 @@ x-llm-gateway-env: &llm-gateway-env
   NEXUS_GATEWAY_LOG_FORMAT: json
 
 x-knowledge-env: &knowledge-env
+  NEXUS_OTEL_ENDPOINT: ${NEXUS_OTEL_ENDPOINT:-}
+  NEXUS_TELEMETRY_SENSITIVE_KEYS: ${NEXUS_TELEMETRY_SENSITIVE_KEYS:-}
+  NEXUS_TELEMETRY_CAPTURE_CONTENT: ${NEXUS_TELEMETRY_CAPTURE_CONTENT:-false}
   NEXUS_KNOWLEDGE_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
   NEXUS_KNOWLEDGE_DATABASE_URL: postgresql://nexus_knowledge:${NEXUS_KNOWLEDGE_DB_PASSWORD:?Run `make env` to add the knowledge engine settings}@postgres:5432/nexus_knowledge
   NEXUS_KNOWLEDGE_SERVICE_TOKEN: ${NEXUS_KNOWLEDGE_SERVICE_TOKEN:?missing}
@@ -71,6 +80,9 @@ x-knowledge-env: &knowledge-env
   NEXUS_KNOWLEDGE_GRAPH_PASSWORD: ${NEXUS_NEO4J_PASSWORD:-}
 
 x-agents-env: &agents-env
+  NEXUS_OTEL_ENDPOINT: ${NEXUS_OTEL_ENDPOINT:-}
+  NEXUS_TELEMETRY_SENSITIVE_KEYS: ${NEXUS_TELEMETRY_SENSITIVE_KEYS:-}
+  NEXUS_TELEMETRY_CAPTURE_CONTENT: ${NEXUS_TELEMETRY_CAPTURE_CONTENT:-false}
   NEXUS_AGENTS_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
   NEXUS_AGENTS_DATABASE_URL: postgresql://nexus_agents:${NEXUS_AGENTS_DB_PASSWORD:?Run `make env` to add the agent engine settings}@postgres:5432/nexus_agents
   NEXUS_AGENTS_ENCRYPTION_KEY: ${NEXUS_AGENTS_ENCRYPTION_KEY:?missing}
@@ -86,6 +98,9 @@ x-agents-env: &agents-env
   NEXUS_AGENTS_LOG_FORMAT: json
 
 x-hub-env: &hub-env
+  NEXUS_OTEL_ENDPOINT: ${NEXUS_OTEL_ENDPOINT:-}
+  NEXUS_TELEMETRY_SENSITIVE_KEYS: ${NEXUS_TELEMETRY_SENSITIVE_KEYS:-}
+  NEXUS_TELEMETRY_CAPTURE_CONTENT: ${NEXUS_TELEMETRY_CAPTURE_CONTENT:-false}
   NEXUS_HUB_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
   NEXUS_HUB_DATABASE_URL: postgresql://nexus_integrations:${NEXUS_HUB_DB_PASSWORD:?Run `make env` to add the MCP hub settings}@postgres:5432/nexus_integrations
   NEXUS_HUB_ENCRYPTION_KEY: ${NEXUS_HUB_ENCRYPTION_KEY:?missing}
@@ -98,6 +113,9 @@ x-hub-env: &hub-env
   NEXUS_HUB_LOG_FORMAT: json
 
 x-sandbox-env: &sandbox-env
+  NEXUS_OTEL_ENDPOINT: ${NEXUS_OTEL_ENDPOINT:-}
+  NEXUS_TELEMETRY_SENSITIVE_KEYS: ${NEXUS_TELEMETRY_SENSITIVE_KEYS:-}
+  NEXUS_TELEMETRY_CAPTURE_CONTENT: ${NEXUS_TELEMETRY_CAPTURE_CONTENT:-false}
   NEXUS_SANDBOX_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
   NEXUS_SANDBOX_DATABASE_URL: postgresql://nexus_sandbox:${NEXUS_SANDBOX_DB_PASSWORD:?Run `make env` to add the sandbox runner settings}@postgres:5432/nexus_sandbox
   NEXUS_SANDBOX_SERVICE_TOKEN: ${NEXUS_SANDBOX_SERVICE_TOKEN:?missing}
@@ -115,6 +133,9 @@ x-sandbox-env: &sandbox-env
 
 
 x-workflows-env: &workflows-env
+  NEXUS_OTEL_ENDPOINT: ${NEXUS_OTEL_ENDPOINT:-}
+  NEXUS_TELEMETRY_SENSITIVE_KEYS: ${NEXUS_TELEMETRY_SENSITIVE_KEYS:-}
+  NEXUS_TELEMETRY_CAPTURE_CONTENT: ${NEXUS_TELEMETRY_CAPTURE_CONTENT:-false}
   NEXUS_WORKFLOWS_ENVIRONMENT: ${NEXUS_ENVIRONMENT:-development}
   NEXUS_WORKFLOWS_DATABASE_URL: postgresql://nexus_workflows:${NEXUS_WORKFLOWS_DB_PASSWORD:?Run `make env` to add the workflow settings}@postgres:5432/nexus_workflows
   NEXUS_WORKFLOWS_SERVICE_TOKEN: ${NEXUS_WORKFLOWS_SERVICE_TOKEN:?missing}
@@ -165,6 +186,8 @@ services:
       NEXUS_SANDBOX_DB_PASSWORD: ${NEXUS_SANDBOX_DB_PASSWORD:?missing}
       NEXUS_WORKFLOWS_DB_PASSWORD: ${NEXUS_WORKFLOWS_DB_PASSWORD:?Run `make env` to add the workflow settings}
       NEXUS_FLOWABLE_DB_PASSWORD: ${NEXUS_FLOWABLE_DB_PASSWORD:?Run `make env` to add the workflow settings}
+      NEXUS_LANGFUSE_DB_PASSWORD: ${NEXUS_LANGFUSE_DB_PASSWORD:?Run `make env` to add the observability settings}
+      NEXUS_MONITOR_DB_PASSWORD: ${NEXUS_MONITOR_DB_PASSWORD:?Run `make env` to add the observability settings}
     volumes:
       - ./infrastructure/docker/postgres/provision.sh:/opt/nexus/provision.sh:ro
     depends_on:
@@ -263,6 +286,8 @@ services:
       RABBITMQ_DEFAULT_VHOST: nexus
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
+      # Prometheus metrics on the internal port 15692 (ADR-0040).
+      - ./infrastructure/docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     ports:
       - "127.0.0.1:${NEXUS_RABBITMQ_PORT:-56372}:5672"
     healthcheck:
@@ -712,6 +737,199 @@ services:
     mem_limit: 384m
     restart: unless-stopped
 
+  # --- Observability (ADR-0040–0042): `make up-observability` ------------------------------------------------
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    profiles: [observability]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    environment:
+      # base64("<public key>:<secret key>") of the Langfuse project created by headless initialization.
+      LANGFUSE_OTLP_AUTH: ${NEXUS_LANGFUSE_OTLP_AUTH:?Run `make env` to add the observability settings}
+    volumes:
+      - ./infrastructure/observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+      - ./infrastructure/observability/otel-collector.langsmith.yaml:/etc/otelcol/langsmith.yaml:ro
+    <<: *hardening
+    mem_limit: 256m
+    restart: unless-stopped
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: [observability]
+    ports:
+      - "127.0.0.1:${NEXUS_JAEGER_PORT:-8315}:16686"
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    restart: unless-stopped
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    profiles: [observability]
+    environment:
+      DATA_SOURCE_NAME: postgresql://nexus_monitor:${NEXUS_MONITOR_DB_PASSWORD:?Run `make env` to add the observability settings}@postgres:5432/postgres?sslmode=disable
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+    <<: *hardening
+    mem_limit: 64m
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [observability]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mkdir -p /tmp/secrets && printf '%s' "$$QDRANT_API_KEY" > /tmp/secrets/qdrant-api-key
+        && sed 's#/etc/prometheus/secrets/#/tmp/secrets/#' /etc/prometheus/prometheus.yml > /tmp/prometheus.yml
+        && exec /bin/prometheus --config.file=/tmp/prometheus.yml --storage.tsdb.path=/prometheus
+        --storage.tsdb.retention.time=15d
+    environment:
+      QDRANT_API_KEY: ${NEXUS_QDRANT_API_KEY:?missing}
+    volumes:
+      - ./infrastructure/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/observability/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${NEXUS_PROMETHEUS_PORT:-8314}:9090"
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    profiles: [observability]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${NEXUS_GRAFANA_ADMIN_PASSWORD:?Run `make env` to add the observability settings}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/nexus-platform.json
+    volumes:
+      - ./infrastructure/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${NEXUS_GRAFANA_PORT:-8313}:3000"
+    depends_on:
+      - prometheus
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    restart: unless-stopped
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.9-alpine
+    profiles: [observability]
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${NEXUS_CLICKHOUSE_PASSWORD:?Run `make env` to add the observability settings}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8123/ping | grep -q Ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
+    restart: unless-stopped
+
+  langfuse-redis:
+    image: redis:8.12.1-alpine
+    profiles: [observability]
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory-policy noeviction --save ''"]
+    environment:
+      REDIS_PASSWORD: ${NEXUS_LANGFUSE_REDIS_PASSWORD:?Run `make env` to add the observability settings}
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped
+
+  langfuse-bucket:
+    image: chrislusf/seaweedfs:4.56
+    profiles: [observability]
+    entrypoint: ["/bin/sh", "-c"]
+    # Idempotent: an existing bucket counts as success.
+    command:
+      - >-
+        out=$$(echo 's3.bucket.create -name langfuse' | weed shell -master=object-store:9333 2>&1);
+        echo "$$out"; echo "$$out" | grep -qE 'created bucket|already exists'
+    depends_on:
+      object-store:
+        condition: service_healthy
+    restart: "no"
+
+  langfuse-worker:
+    image: langfuse/langfuse-worker:4.94.0
+    profiles: [observability]
+    environment: &langfuse-env
+      DATABASE_URL: postgresql://nexus_langfuse:${NEXUS_LANGFUSE_DB_PASSWORD:?Run `make env` to add the observability settings}@postgres:5432/nexus_langfuse
+      SALT: ${NEXUS_LANGFUSE_SALT:?missing}
+      ENCRYPTION_KEY: ${NEXUS_LANGFUSE_ENCRYPTION_KEY:?missing}
+      TELEMETRY_ENABLED: "false"
+      LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false"
+      CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${NEXUS_CLICKHOUSE_PASSWORD:?missing}
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      REDIS_HOST: langfuse-redis
+      REDIS_PORT: "6379"
+      REDIS_AUTH: ${NEXUS_LANGFUSE_REDIS_PASSWORD:?missing}
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${NEXUS_S3_ACCESS_KEY:?missing}
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${NEXUS_S3_SECRET_KEY:?missing}
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://object-store:8333
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+      NEXTAUTH_URL: http://localhost:${NEXUS_LANGFUSE_PORT:-8312}
+      NEXTAUTH_SECRET: ${NEXUS_LANGFUSE_NEXTAUTH_SECRET:?missing}
+      # Headless initialization: one organization, project, API key pair, and admin user (ADR-0041).
+      LANGFUSE_INIT_ORG_ID: nexusai
+      LANGFUSE_INIT_ORG_NAME: NexusAI
+      LANGFUSE_INIT_PROJECT_ID: nexusai
+      LANGFUSE_INIT_PROJECT_NAME: NexusAI
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${NEXUS_LANGFUSE_PUBLIC_KEY:?missing}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${NEXUS_LANGFUSE_SECRET_KEY:?missing}
+      LANGFUSE_INIT_USER_EMAIL: admin@nexusai.local
+      LANGFUSE_INIT_USER_NAME: NexusAI admin
+      LANGFUSE_INIT_USER_PASSWORD: ${NEXUS_LANGFUSE_ADMIN_PASSWORD:?missing}
+      AUTH_DISABLE_SIGNUP: "true"
+    depends_on:
+      db-provision:
+        condition: service_completed_successfully
+      clickhouse:
+        condition: service_healthy
+      langfuse-redis:
+        condition: service_healthy
+      langfuse-bucket:
+        condition: service_completed_successfully
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    restart: unless-stopped
+
+  langfuse-web:
+    image: langfuse/langfuse:4.94.0
+    profiles: [observability]
+    environment:
+      <<: *langfuse-env
+      NODE_OPTIONS: --max-old-space-size=1280
+    ports:
+      - "127.0.0.1:${NEXUS_LANGFUSE_PORT:-8312}:3000"
+    depends_on:
+      langfuse-worker:
+        condition: service_started
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
+    restart: unless-stopped
+
   dashboard:
     image: nexus/dashboard:local
     build:
@@ -760,3 +978,6 @@ volumes:
   elasticsearch-data:
   neo4j-data:
   kafka-data:
+  prometheus-data:
+  grafana-data:
+  clickhouse-data:

@@ -42,6 +42,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "nexus_control.common.middleware.AccessLogMiddleware",
+    "nexus_control.common.metrics.MetricsMiddleware",
 ]
 
 ROOT_URLCONF = "nexus_control.urls"

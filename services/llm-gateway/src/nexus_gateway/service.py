@@ -23,6 +23,7 @@ from sqlalchemy.orm import joinedload
 
 from nexus_common.ids import uuid7
 from nexus_gateway import budgets
+from nexus_gateway import telemetry as gateway_telemetry
 from nexus_gateway.audit import enqueue_audit_event
 from nexus_gateway.config import Settings
 from nexus_gateway.models import ModelDeployment, Provider, UsageRecord
@@ -375,6 +376,28 @@ class ChatService:
                     correlation_id=get_request_context().correlation_id,
                 )
             )
+        provider_kind = (
+            model.provider.kind if model else (attempts[-1].provider_kind if attempts else None)
+        )
+        gateway_telemetry.record_call(
+            provider=provider_kind,
+            model=model.alias if model else (attempts[-1].alias if attempts else None),
+            provider_model=model.provider_model if model else None,
+            status=status,
+            error_type=error_type,
+            input_tokens=usage.input_tokens if usage else 0,
+            output_tokens=usage.output_tokens if usage else 0,
+            cost=cost,
+            latency_ms=latency_ms,
+            ttft_ms=ttft_ms,
+            attempts=sum(a.tries for a in attempts),
+            fallback_from=fallback_from,
+            streamed=streamed,
+            simulated=provider_kind == "deterministic",
+            execution_id=auth.delegation_reference or None,
+            acting_service=auth.acting_service,
+            correlation_id=get_request_context().correlation_id,
+        )
         return cost
 
     def _no_candidate_error(

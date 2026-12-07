@@ -8,8 +8,11 @@ from typing import Literal
 
 import structlog
 
+from nexus_common.telemetry import add_trace_ids
+
 _SHARED_PROCESSORS: list[structlog.types.Processor] = [
     structlog.contextvars.merge_contextvars,
+    add_trace_ids,
     structlog.stdlib.add_logger_name,
     structlog.stdlib.add_log_level,
     structlog.processors.TimeStamper(fmt="iso", utc=True),

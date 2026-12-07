@@ -7,12 +7,15 @@ without a scope. Results are checked again against PostgreSQL by the retriever (
 
 from __future__ import annotations
 
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
 
 from qdrant_client import QdrantClient
 from qdrant_client import models as qm
+
+from nexus_knowledge.metrics import VECTOR_DURATION
 
 _TENANT_FIELDS = ("organization_id", "workspace_id")
 _KEYWORD_FIELDS = ("knowledge_base_id", "document_id", "version_id")
@@ -70,12 +73,16 @@ class VectorIndex:
         self._ready: set[str] = set()
 
     def _call(self, operation: str, function: Any, /, **kwargs: Any) -> Any:
+        started = time.perf_counter()
         try:
-            return function(**kwargs)
+            result = function(**kwargs)
         except Exception as exc:
+            VECTOR_DURATION.labels(operation, "error").observe(time.perf_counter() - started)
             raise VectorIndexError(
                 f"Qdrant {operation} failed: {type(exc).__name__}: {exc}"
             ) from exc
+        VECTOR_DURATION.labels(operation, "ok").observe(time.perf_counter() - started)
+        return result
 
     def ensure_collection(
         self, name: str, dimension: int, keyword_fields: tuple[str, ...] = _KEYWORD_FIELDS

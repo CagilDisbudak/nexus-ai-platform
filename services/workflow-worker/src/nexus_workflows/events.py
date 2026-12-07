@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from nexus_service.authz import AuthContext
 from nexus_service.outbox import enqueue_audit_event
 from nexus_workflows.engine import Engine
+from nexus_workflows.metrics import EVENTS, KAFKA_LAG
 from nexus_workflows.models import DeadLetter, OutboxEvent, ProcessedEvent
 
 logger = structlog.get_logger(__name__)
@@ -292,9 +293,16 @@ async def consume(
     try:
         while not stop.is_set():
             batches = await consumer.getmany(timeout_ms=1000, max_records=50)
+            for partition in consumer.assignment():
+                highwater = consumer.highwater(partition)
+                if highwater is not None:
+                    position = await consumer.position(partition)
+                    KAFKA_LAG.labels(partition.topic, str(partition.partition), group).set(
+                        max(highwater - position, 0)
+                    )
             for partition, messages in batches.items():
                 for message in messages:
-                    await handle(
+                    outcome = await handle(
                         engine,
                         sessions,
                         message.value or b"",
@@ -302,6 +310,7 @@ async def consume(
                         key=(message.key or b"").decode(errors="replace"),
                         max_attempts=max_attempts,
                     )
+                    EVENTS.labels(message.topic, outcome).inc()
                     await consumer.commit(
                         {TopicPartition(partition.topic, partition.partition): message.offset + 1}
                     )

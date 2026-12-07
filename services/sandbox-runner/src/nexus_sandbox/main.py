@@ -20,6 +20,7 @@ from nexus_sandbox.models import OutboxEvent
 from nexus_sandbox.runtime import Runtime, runtime
 from nexus_service.errors import install_exception_handlers
 from nexus_service.middleware import RequestContextMiddleware
+from nexus_service.observability import setup_observability
 from nexus_service.outbox import OutboxRelay
 
 logger = structlog.get_logger("nexus.sandbox")
@@ -94,6 +95,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_request_bytes=settings.max_request_bytes,
     )
     install_exception_handlers(app)
+    setup_observability(
+        app, service="sandbox-runner", version=__version__, environment=settings.environment
+    )
 
     @app.get("/health/ready", include_in_schema=False)
     async def ready() -> JSONResponse:

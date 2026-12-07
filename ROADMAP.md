@@ -319,6 +319,14 @@ Grafana dashboards; LLM analytics; agent traces; SLI/SLO reporting; telemetry re
 2. Dashboards show measured data only; SLO targets are labeled as targets.
 3. Redaction tests prove that secrets and configured sensitive fields never reach telemetry backends.
 
+**Verification (2026-12-07, development machine with `make up-observability`):**
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | Met | `scripts/verify_observability.py`: a Research agent execution on a simulated model completed; Jaeger trace `<execution UUID>` contains spans from agent-worker, control-plane, knowledge-engine, and llm-gateway (`agent.execution.run`, `tool knowledge_search`, `retrieve classic`, `chat sim-chat`); agent-worker log lines carry the same trace ID; the gateway's usage records share the correlation ID; Langfuse shows the GENERATION, TOOL, and SPAN observations with session = execution ID |
+| 2 | Met | Grafana dashboards are generated from measured Prometheus series only; SLO targets are separate `nexus:slo_target:*` rules drawn as dashed "Target (configured)" lines |
+| 3 | Met | `services/llm-gateway/tests/test_telemetry.py`: bearer tokens, API keys, JWTs, private keys, URL passwords, `key=value` secrets, configured fields, and prompts never reach the exporter; a real gateway call's spans and metrics contain no prompt text |
+
 ---
 
 ## Phase 10 — AWS integration
