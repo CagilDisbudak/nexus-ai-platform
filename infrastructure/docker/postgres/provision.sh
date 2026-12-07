@@ -15,6 +15,8 @@ set -eu
 : "${NEXUS_SANDBOX_DB_PASSWORD:?NEXUS_SANDBOX_DB_PASSWORD is required}"
 : "${NEXUS_WORKFLOWS_DB_PASSWORD:?NEXUS_WORKFLOWS_DB_PASSWORD is required}"
 : "${NEXUS_FLOWABLE_DB_PASSWORD:?NEXUS_FLOWABLE_DB_PASSWORD is required}"
+: "${NEXUS_LANGFUSE_DB_PASSWORD:?NEXUS_LANGFUSE_DB_PASSWORD is required}"
+: "${NEXUS_MONITOR_DB_PASSWORD:?NEXUS_MONITOR_DB_PASSWORD is required}"
 
 provision_database() {
   role="$1"
@@ -42,3 +44,13 @@ provision_database nexus_sandbox "$NEXUS_SANDBOX_DB_PASSWORD" nexus_sandbox
 provision_database nexus_workflows "$NEXUS_WORKFLOWS_DB_PASSWORD" nexus_workflows
 # Flowable's engine tables (owned by the workflow bridge; never read by other services, ADR-0036).
 provision_database nexus_flowable "$NEXUS_FLOWABLE_DB_PASSWORD" nexus_flowable
+# Langfuse's own metadata (observability profile, ADR-0041).
+provision_database nexus_langfuse "$NEXUS_LANGFUSE_DB_PASSWORD" nexus_langfuse
+
+# Read-only monitoring role for postgres-exporter (pg_monitor: statistics views only, no table data).
+psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --dbname postgres --set password="$NEXUS_MONITOR_DB_PASSWORD" <<'SQL'
+SELECT 'CREATE ROLE nexus_monitor LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nexus_monitor') \gexec
+SELECT format('ALTER ROLE nexus_monitor WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L', :'password') \gexec
+GRANT pg_monitor TO nexus_monitor;
+SQL
+echo "provisioned monitoring role nexus_monitor"

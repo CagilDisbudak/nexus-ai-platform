@@ -10,9 +10,11 @@ from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any
 
 import structlog
+from opentelemetry import trace
 
 from nexus_common.ids import uuid7
 from nexus_service.context import RequestContext, reset_request_context, set_request_context
+from nexus_service.observability import observe_http
 
 Scope = MutableMapping[str, Any]
 Message = MutableMapping[str, Any]
@@ -91,11 +93,14 @@ class RequestContextMiddleware:
             if length and length.isdigit() and int(length) > self.max_request_bytes:
                 await self._reject_too_large(scope, send_with_header, correlation_id)
                 return
+            # The correlation ID joins the trace (FastAPI's server span is current when tracing is on).
+            trace.get_current_span().set_attribute("nexus.correlation_id", correlation_id)
             with structlog.contextvars.bound_contextvars(correlation_id=correlation_id):
                 await self.app(scope, receive, send_with_header)
         finally:
             path = scope.get("path", "")
-            if not path.startswith("/health/"):
+            observe_http(scope, status_holder["status"], time.perf_counter() - started)
+            if not path.startswith("/health/") and path != "/metrics":
                 logger.info(
                     "http_request",
                     method=scope.get("method"),

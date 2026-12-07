@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from jsonschema import Draft202012Validator
+from opentelemetry.trace import Status, StatusCode
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
@@ -27,6 +28,7 @@ from nexus_agents.code_tools import CODE_HANDLERS
 from nexus_agents.models import Artifact, Execution, MemoryRecord, OutboxEvent, ToolInvocation
 from nexus_agents.runtime import ENGINE_ACTOR, ExecutionStop, Runtime, emit
 from nexus_agents.tool_catalog import TOOLS, McpToolSpec
+from nexus_common.telemetry import tracer
 from nexus_service.errors import ProblemError
 from nexus_service.outbox import enqueue_audit_event
 
@@ -284,7 +286,28 @@ async def _authorized(ctx: ToolContext, permissions: frozenset[str]) -> set[str]
 async def call_tool(
     ctx: ToolContext, call_key: str, name: str, raw_arguments: str, *, evidence: str = ""
 ) -> dict[str, Any]:
-    """Run one tool call under every check; returns the result the model sees."""
+    """Run one tool call under every check, inside a `tool <name>` span; returns the result the model sees."""
+    with tracer("nexus.agents").start_as_current_span(
+        f"tool {name}",
+        attributes={
+            "gen_ai.operation.name": "execute_tool",
+            "gen_ai.tool.name": name,
+            "nexus.tool.call_key": call_key,
+            "nexus.execution_id": str(ctx.execution.id),
+            "langfuse.observation.type": "tool",
+        },
+    ) as span:
+        result = await _call_tool(ctx, call_key, name, raw_arguments, evidence=evidence)
+        failed = bool(result.get("error"))
+        span.set_attribute("nexus.tool.outcome", "error" if failed else "ok")
+        if failed:
+            span.set_status(Status(StatusCode.ERROR, "tool returned an error"))
+        return result
+
+
+async def _call_tool(
+    ctx: ToolContext, call_key: str, name: str, raw_arguments: str, *, evidence: str = ""
+) -> dict[str, Any]:
     execution = ctx.execution
     async with ctx.rt.sessions() as session:
         existing = (
