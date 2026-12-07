@@ -18,6 +18,11 @@ dependencies = [
   # Client of the workflow bridge (Flowable REST API, ADR-0036).
   "httpx==0.29.0",
   "nexus-common",
+  # Tracing and Prometheus metrics (ADR-0040).
+  "opentelemetry-instrumentation-django==0.67b1",
+  "opentelemetry-instrumentation-httpx==0.67b1",
+  "opentelemetry-instrumentation-psycopg==0.67b1",
+  "prometheus-client==0.26.0",
   "psycopg[binary]==3.3.9",
   "pydantic==2.14.4",
   "pydantic-settings==2.16.4",

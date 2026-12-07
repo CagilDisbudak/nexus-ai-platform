@@ -1,0 +1,52 @@
+# Service level indicators (measured) and objectives (configured targets) — OBS-004, ADR-0042.
+# Edit the `nexus:slo_target:*` values to change the targets; dashboards label them "target".
+groups:
+  - name: nexus-sli
+    interval: 30s
+    rules:
+      # Availability: share of requests that did not fail on the server side (5xx), per service.
+      - record: nexus:sli_availability:ratio_rate5m
+        expr: |
+          1 - (
+            sum by (service) (rate(nexus_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum by (service) (rate(nexus_http_requests_total[5m])), 1e-9)
+          )
+      - record: nexus:sli_availability:ratio_rate30d
+        expr: |
+          1 - (
+            sum by (service) (increase(nexus_http_requests_total{status=~"5.."}[30d]))
+            / clamp_min(sum by (service) (increase(nexus_http_requests_total[30d])), 1e-9)
+          )
+      - record: nexus:sli_latency_p95:seconds_5m
+        expr: histogram_quantile(0.95, sum by (service, le) (rate(nexus_http_request_duration_seconds_bucket[5m])))
+      - record: nexus:sli_latency_p99:seconds_5m
+        expr: histogram_quantile(0.99, sum by (service, le) (rate(nexus_http_request_duration_seconds_bucket[5m])))
+      - record: nexus:sli_latency_p50:seconds_5m
+        expr: histogram_quantile(0.50, sum by (service, le) (rate(nexus_http_request_duration_seconds_bucket[5m])))
+      - record: nexus:sli_llm_success:ratio_rate1h
+        expr: |
+          sum(rate(nexus_llm_requests_total{status="success"}[1h]))
+          / clamp_min(sum(rate(nexus_llm_requests_total[1h])), 1e-9)
+  - name: nexus-slo-targets
+    rules:
+      # Configured targets (not measurements).
+      - record: nexus:slo_target:availability
+        expr: vector(0.995)
+      - record: nexus:slo_target:latency_p95_seconds
+        expr: vector(1.0)
+      - record: nexus:slo_target:llm_success
+        expr: vector(0.99)
+  - name: nexus-alerts
+    rules:
+      - alert: NexusAvailabilityBelowTarget
+        expr: nexus:sli_availability:ratio_rate5m < on() group_left() nexus:slo_target:availability
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }} availability is below its configured target"
+      - alert: NexusDeadLettersOpen
+        expr: sum(nexus_dead_letters{status="open"}) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Workflow dead letters need attention

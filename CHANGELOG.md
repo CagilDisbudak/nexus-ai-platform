@@ -52,6 +52,20 @@ All notable changes to this project are documented here. The format follows
   scans, end-to-end tests, dependency review, and filesystem scanning (actions pinned to commit SHAs);
   Dependabot configuration; pre-commit hooks.
 
+### Added — Phase 9 (observability)
+- OpenTelemetry tracing in every service (FastAPI, Django, Celery, httpx, SQLAlchemy, psycopg) with W3C propagation;
+  agent executions use their UUID as trace ID across tasks; logs carry `trace_id`/`span_id` (ADR-0040).
+- Redaction before export (`RedactingExporter`): sensitive keys, embedded credentials, configured keys; prompts and
+  completions off by default; a second redaction pass in the collector.
+- Prometheus `/metrics` on every service: HTTP by route template, model calls/tokens/cost/latency/TTFT, retrieval by
+  strategy, Qdrant latency, workflow jobs, Kafka lag, and database-measured agent, tool, MCP, ingestion, approval,
+  workflow, and outbox gauges; postgres-exporter, RabbitMQ and Qdrant metrics.
+- `observability` Compose profile (`make up-observability`): OpenTelemetry Collector, Prometheus with SLI/SLO rules and
+  alerts, Grafana with three generated dashboards (targets labeled), Jaeger, and self-hosted Langfuse 4 (ClickHouse,
+  Redis, S3) receiving generations, tools, retrievals, and execution sessions; optional LangSmith exporter (ADR-0041,
+  ADR-0042).
+- `scripts/verify_observability.py`; ADRs 0040–0042.
+
 ### Added — Phase 8 (enterprise distributed workflows)
 - Visual workflows in the control plane (`nexus_control/workflows/`, ADR-0036): 21 node types, graph validation, a
   constrained expression language (`nexus_common/expressions.py`, AST allowlist, no `eval`), definitions with optimistic
