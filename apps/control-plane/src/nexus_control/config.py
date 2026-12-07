@@ -102,8 +102,9 @@ class Settings(BaseSettings):
     # Service-to-service authentication for /internal/v1 (comma-separated "name:token" pairs).
     internal_service_tokens: Annotated[dict[str, SecretStr], NoDecode] = Field(default_factory=dict)
     # Services allowed to exchange a caller's credential for a delegation token (comma-separated names).
+    # The knowledge engine runs RAG evaluations with a delegation (ADR-0035).
     delegation_services: Annotated[list[str], NoDecode] = Field(
-        default_factory=lambda: ["agent-engine"]
+        default_factory=lambda: ["agent-engine", "knowledge-engine"]
     )
     delegation_max_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     # Services allowed to create and consume approval requests on behalf of a caller (ADR-0027).

@@ -744,3 +744,31 @@ erDiagram
 ```
 
 Cross-database relationships in the planned diagram are references by ID, resolved through APIs or events.
+
+## Phase 7 schema (retrieval and evaluation in `nexus_knowledge`, implemented)
+
+Migration 0003 adds chunk kinds for parent-child chunking (`chunks.kind` in chunk/parent/child, `chunks.parent_id`,
+`knowledge_bases.parent_chunk_size`; only `chunk` and `child` rows are embedded and indexed), the `code` and
+`parent_child` chunking strategies, the evaluation tables, and the `code_repositories` version foreign keys that
+migration 0002 declared but never created.
+
+```mermaid
+erDiagram
+    KnowledgeBase ||--o{ Chunk : contains
+    Chunk ||--o{ Chunk : "parent of (child chunks)"
+    EvaluationDataset ||--o{ EvaluationItem : "ordered items"
+    EvaluationDataset ||--o{ EvaluationRun : "evaluated by"
+    EvaluationRun ||--o{ EvaluationResult : "one per item × strategy"
+    EvaluationItem ||--o{ EvaluationResult : "scored in"
+```
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `evaluation_datasets` | name (unique per workspace among active), source (manual/import/sample), item_count | soft delete |
+| `evaluation_items` | dataset_id, position (unique per dataset), question, expected_answer, relevant_documents, expected_evidence, metadata | references are filenames, titles, or document IDs |
+| `evaluation_runs` | dataset_id, status (queued/running/completed/failed/cancelled), knowledge_base_ids, strategies, config (incl. reference resolution), total/completed/failed, summary, warnings, error, delegation (AES-256-GCM), heartbeat, cancel_requested_at | soft delete; delegation deleted when the run ends |
+| `evaluation_results` | run_id, item_id, strategy (unique together), status, expected (label snapshot), ranked, answer, citations, answer_model, metrics, judge, steps, latency, tokens, cost, usage_simulated, error | written once with `ON CONFLICT DO NOTHING` |
+
+Derived stores of the enterprise profile (ADR-0034): Elasticsearch index `nexus-chunks` (searchable chunks with tenant
+keyword fields) and the Neo4j graph (`Chunk`, `Entity`, `MENTIONS`, `CO_OCCURS`; `Code` nodes with CODE-003 labels and
+relationship types). Both are rebuildable from these tables.

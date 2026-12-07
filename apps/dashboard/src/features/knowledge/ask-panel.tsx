@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AnswerView } from "@/features/knowledge/answer-view";
+import { strategyBlocker } from "@/features/knowledge/retrieval";
 import type { KnowledgeContext } from "@/features/knowledge/workspace-gate";
 import { useOrg } from "@/features/organizations/org-context";
 import { ChatProblem } from "@/features/playground/chat-problem";
@@ -33,6 +34,7 @@ import {
   knowledgeApi,
   knowledgeKeys,
   type QueryRequest,
+  type RetrievalStrategy,
 } from "@/lib/api/knowledge";
 import { cn } from "@/lib/utils";
 
@@ -52,6 +54,10 @@ export function AskPanel({ workspace, permissions }: KnowledgeContext) {
     queryFn: () => gatewayApi.invocableModels(workspace.id),
     enabled: canInvoke,
   });
+  const strategies = useQuery({
+    queryKey: knowledgeKeys.strategies(workspace.id),
+    queryFn: () => knowledgeApi.strategies(workspace.id),
+  });
 
   const [question, setQuestion] = useState("");
   const [mode, setMode] = useState<AnswerMode>(canInvoke ? "generative" : "extractive");
@@ -60,8 +66,13 @@ export function AskPanel({ workspace, permissions }: KnowledgeContext) {
   const [model, setModel] = useState(AUTO);
   const [topK, setTopK] = useState("5");
   const [threshold, setThreshold] = useState("");
+  const [strategy, setStrategy] = useState<RetrievalStrategy>("classic");
+  const [rerank, setRerank] = useState(false);
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [asked, setAsked] = useState<string | null>(null);
+  const selectedStrategy = strategies.data?.find((item) => item.key === strategy);
+  const labelOf = (key: RetrievalStrategy) =>
+    strategies.data?.find((item) => item.key === key)?.label ?? key;
 
   const ask = useMutation({
     mutationFn: (body: QueryRequest) => knowledgeApi.query(body),
@@ -86,6 +97,7 @@ export function AskPanel({ workspace, permissions }: KnowledgeContext) {
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setAsked(text);
+    const modelCalls = mode === "generative" || selectedStrategy?.uses_model === true;
     ask.mutate({
       workspace_id: workspace.id,
       question: text,
@@ -93,7 +105,10 @@ export function AskPanel({ workspace, permissions }: KnowledgeContext) {
       top_k: k,
       ...(allBases ? {} : { knowledge_base_ids: selectedBases }),
       ...(scoreThreshold !== null ? { score_threshold: scoreThreshold } : {}),
-      ...(mode === "generative" && model !== AUTO ? { model } : {}),
+      ...(modelCalls && model !== AUTO ? { model } : {}),
+      // Defaults (classic, no reranking) are left to the engine.
+      ...(strategy !== "classic" ? { strategy } : {}),
+      ...(rerank ? { rerank: true } : {}),
     });
   }
 
@@ -163,7 +178,7 @@ export function AskPanel({ workspace, permissions }: KnowledgeContext) {
               {ask.isPending ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
                   <LoaderCircleIcon className="size-4 animate-spin" />
-                  {mode === "generative"
+                  {mode === "generative" || selectedStrategy?.uses_model
                     ? "Retrieving passages and asking the model…"
                     : "Retrieving passages…"}
                 </p>
@@ -175,7 +190,11 @@ export function AskPanel({ workspace, permissions }: KnowledgeContext) {
                   providersPath={can("model:read") ? orgPath("model-providers") : undefined}
                 />
               ) : (
-                <AnswerView key={ask.submittedAt} result={ask.data} />
+                <AnswerView
+                  key={ask.submittedAt}
+                  result={ask.data}
+                  strategyLabel={labelOf(ask.data.retrieval.strategy)}
+                />
               )}
             </CardContent>
           </Card>
@@ -229,7 +248,7 @@ export function AskPanel({ workspace, permissions }: KnowledgeContext) {
             )}
           </div>
 
-          {mode === "generative" && canInvoke && (
+          {(mode === "generative" || selectedStrategy?.uses_model === true) && canInvoke && (
             <FormField
               label="Model"
               hint={models.isError ? "The model catalog could not be loaded." : undefined}
@@ -290,6 +309,62 @@ export function AskPanel({ workspace, permissions }: KnowledgeContext) {
               )}
             </fieldset>
           )}
+
+          <FormField
+            label="Retrieval strategy"
+            hint={
+              strategies.isError
+                ? "Retrieval strategies could not be loaded; questions use Classic retrieval."
+                : selectedStrategy
+                  ? (strategyBlocker(selectedStrategy, canInvoke) ?? selectedStrategy.description)
+                  : undefined
+            }
+          >
+            {(props) => (
+              <Select
+                value={strategy}
+                onValueChange={(value) => setStrategy(value as RetrievalStrategy)}
+                disabled={!strategies.isSuccess}
+              >
+                <SelectTrigger id={props.id} aria-describedby={props["aria-describedby"]}>
+                  <SelectValue
+                    placeholder={strategies.isPending ? "Loading strategies…" : "Classic"}
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {(strategies.data ?? []).map((item) => {
+                    const blocker = strategyBlocker(item, canInvoke);
+                    return (
+                      <SelectItem key={item.key} value={item.key} disabled={blocker !== null}>
+                        {item.label}
+                        {item.uses_model ? " · uses a model" : ""}
+                        {!item.available ? " · unavailable" : ""}
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
+            )}
+          </FormField>
+
+          <div className="grid gap-1">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="ask-rerank"
+                checked={rerank || strategy === "rerank"}
+                disabled={strategy === "rerank"}
+                onCheckedChange={(checked) => setRerank(checked === true)}
+              />
+              <Label htmlFor="ask-rerank" className="font-normal">
+                Rerank passages with the cross-encoder
+              </Label>
+            </div>
+            <p className="pl-6 text-xs text-muted-foreground">
+              {strategy === "rerank"
+                ? "The Reranking strategy always reranks."
+                : "Re-scores the retrieved candidates with a local cross-encoder model."}
+            </p>
+          </div>
 
           <div className="grid grid-cols-2 gap-3">
             <FormField label="Passages (top-k)" errors={errors.top_k}>

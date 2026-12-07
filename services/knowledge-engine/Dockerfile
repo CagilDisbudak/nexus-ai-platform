@@ -37,7 +37,8 @@ COPY services/knowledge-engine/src services/knowledge-engine/src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --package nexus-knowledge-engine
 
-# The embedding model is part of the image, so the service never downloads anything at runtime.
+# The embedding and reranking models are part of the image, so the service never downloads anything at
+# runtime.
 ARG EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
 RUN NEXUS_KNOWLEDGE_ENVIRONMENT=test \
     NEXUS_KNOWLEDGE_EMBEDDING_MODEL=${EMBEDDING_MODEL} \

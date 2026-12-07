@@ -9,7 +9,12 @@ import {
 import { type DragEvent, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { ACCEPT_ATTRIBUTE, formatBytes, validateFile } from "@/features/knowledge/labels";
+import {
+  ACCEPT_ATTRIBUTE,
+  ACCEPTED_FORMATS,
+  formatBytes,
+  validateFile,
+} from "@/features/knowledge/labels";
 import { describeError } from "@/lib/api/errors";
 import { knowledgeApi, knowledgeKeys } from "@/lib/api/knowledge";
 import { cn } from "@/lib/utils";
@@ -110,7 +115,7 @@ export function UploadPanel({ knowledgeBaseId }: { knowledgeBaseId: string }) {
         <UploadIcon className="size-5 text-muted-foreground" />
         <p className="text-sm font-medium">Drop files here to upload</p>
         <p className="text-xs text-muted-foreground">
-          PDF, DOCX, Markdown, text, HTML, or CSV · up to 20 MB each · identical content is detected
+          {ACCEPTED_FORMATS} · up to 20 MB each · identical content is detected
         </p>
         <input
           ref={inputRef}

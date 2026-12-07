@@ -219,6 +219,25 @@ async def upload_document(
     settings = get_state(request).settings
     filename = safe_filename(file.filename or "document")
     data = await _read_upload(file, settings.max_upload_bytes)
+    result = await add_document(
+        request, session, kb, auth, filename=filename, data=data, title=title
+    )
+    if result.deduplicated:
+        response.status_code = 200
+    return result
+
+
+async def add_document(
+    request: Request,
+    session: AsyncSession,
+    kb: KnowledgeBase,
+    auth: AuthContext,
+    *,
+    filename: str,
+    data: bytes,
+    title: str | None,
+) -> UploadResult:
+    """Validate, deduplicate, store, and enqueue one document (also used by the evaluation sample)."""
     media_type = _validate(filename, data)
     content_hash = hashlib.sha256(data).hexdigest()
 
@@ -251,7 +270,6 @@ async def upload_document(
             deduplicated=True,
         )
         await session.rollback()  # releases the advisory lock; nothing was written
-        response.status_code = 200
         return result
 
     document = Document(

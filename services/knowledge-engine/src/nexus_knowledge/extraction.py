@@ -19,12 +19,21 @@ from pathlib import PurePosixPath
 
 from charset_normalizer import from_bytes
 
+from nexus_knowledge.code_chunking import GRAMMAR_BY_MEDIA_TYPE, code_headings
+
 PDF = "application/pdf"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MARKDOWN = "text/markdown"
 TEXT = "text/plain"
 HTML = "text/html"
 CSV = "text/csv"
+# Source code (RAG-001 "local source code"): indentation is kept, and sections name the enclosing definitions.
+PYTHON = "text/x-python"
+JAVASCRIPT = "text/javascript"
+TYPESCRIPT = "text/x-typescript"
+TSX = "text/x-tsx"
+JAVA = "text/x-java"
+SOURCE_TYPES = {PYTHON, JAVASCRIPT, TYPESCRIPT, TSX, JAVA}
 
 EXTENSIONS = {
     ".pdf": PDF,
@@ -36,8 +45,18 @@ EXTENSIONS = {
     ".html": HTML,
     ".htm": HTML,
     ".csv": CSV,
+    ".py": PYTHON,
+    ".js": JAVASCRIPT,
+    ".mjs": JAVASCRIPT,
+    ".cjs": JAVASCRIPT,
+    ".jsx": JAVASCRIPT,
+    ".ts": TYPESCRIPT,
+    ".mts": TYPESCRIPT,
+    ".cts": TYPESCRIPT,
+    ".tsx": TSX,
+    ".java": JAVA,
 }
-TEXT_TYPES = {MARKDOWN, TEXT, HTML, CSV}
+TEXT_TYPES = {MARKDOWN, TEXT, HTML, CSV, *SOURCE_TYPES}
 _DOCX_MAX_UNCOMPRESSED = 200 * 1_048_576
 _DOCX_MAX_RATIO = 200
 _ATX_HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
@@ -146,6 +165,13 @@ def normalize(text: str) -> str:
     text = re.sub(r" *\n *", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
+
+
+def _source_page(text: str, media_type: str) -> Page:
+    """Source code keeps its indentation; only line endings, NUL bytes, and trailing blank space change."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
+    text = "\n".join(line.rstrip() for line in text.split("\n")).strip("\n")
+    return Page(text=text, headings=code_headings(GRAMMAR_BY_MEDIA_TYPE[media_type], text))
 
 
 def _markdown_page(text: str) -> Page:
@@ -315,6 +341,8 @@ def extract(
             page = _markdown_page(decode_text(data))
         elif media_type == TEXT:
             page = Page(text=normalize(decode_text(data)))
+        elif media_type in SOURCE_TYPES:
+            page = _source_page(decode_text(data), media_type)
         else:
             raise ExtractionError("unsupported_type", f"Unsupported media type {media_type}.")
         document = ExtractedDocument(
