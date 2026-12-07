@@ -72,7 +72,8 @@ def rebuild_lexical(
         raise RebuildError("NEXUS_KNOWLEDGE_LEXICAL_URL is not set.")
     total = 0
     for document, kb in _documents(sessions, knowledge_base_id):
-        assert document.current_version_id is not None  # noqa: S101 - filtered by the query
+        if document.current_version_id is None:  # filtered by the query; kept for type narrowing
+            continue
         scope = TenantScope(document.organization_id, document.workspace_id)
         chunks = _chunks(sessions, document.current_version_id)
         index.delete_document(scope, document.id)
@@ -102,7 +103,8 @@ def rebuild_graph(
     try:
         if repository_id is None:
             for document, kb in _documents(sessions, knowledge_base_id):
-                assert document.current_version_id is not None  # noqa: S101 - filtered by the query
+                if document.current_version_id is None:  # filtered by the query
+                    continue
                 scope = TenantScope(document.organization_id, document.workspace_id)
                 chunks = _chunks(sessions, document.current_version_id)
                 entities = extract_document_entities([chunk.text for chunk in chunks])
