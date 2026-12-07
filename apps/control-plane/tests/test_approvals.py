@@ -218,7 +218,9 @@ class TestInternalRequest:
 
         read = world.agents.get(f"/internal/v1/approvals/{approval['id']}")
         assert read.status_code == 200
-        assert read.json() == approval
+        detail = read.json()
+        assert [d["decision"] for d in detail.pop("decisions")] == ["requested"]
+        assert detail == approval
 
     def test_idempotent_creation(self, world: World) -> None:
         body = approval_body(world, world.developer.access, idempotency_key="exec-1:call-1")

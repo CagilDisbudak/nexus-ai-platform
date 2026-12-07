@@ -85,6 +85,37 @@ def issue(
     reference: str,
     ttl_seconds: int,
 ) -> IssuedDelegation:
+    return issue_bound(
+        user=user,
+        session_id=auth.session.pk if isinstance(auth, SessionAuth) else None,
+        api_key_id=auth.pk if isinstance(auth, APIKey) else None,
+        organization_id=organization_id,
+        workspace_id=workspace_id,
+        scopes=scopes,
+        service=service,
+        reference=reference,
+        ttl_seconds=ttl_seconds,
+    )
+
+
+def issue_bound(
+    *,
+    user: User | ServiceAccount,
+    session_id: uuid.UUID | None,
+    api_key_id: uuid.UUID | None,
+    organization_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    scopes: frozenset[str],
+    service: str,
+    reference: str,
+    ttl_seconds: int,
+) -> IssuedDelegation:
+    """A delegation bound to a stored session or API key (both re-validated whenever the token is used).
+
+    Workflow runs use this to act for the person who started them (ADR-0036).
+    """
+    if (session_id is None) == (api_key_id is None):
+        raise ValueError("Exactly one of session_id and api_key_id is required.")
     key = get_key_ring().current
     if key.private_key is None:  # pragma: no cover - the current key always has a private part
         raise RuntimeError("The current signing key has no private key.")
@@ -93,8 +124,8 @@ def issue(
     claims = DelegationClaims(
         token_id=uuid.uuid4(),
         user_id=user.pk,
-        session_id=auth.session.pk if isinstance(auth, SessionAuth) else None,
-        api_key_id=auth.pk if isinstance(auth, APIKey) else None,
+        session_id=session_id,
+        api_key_id=api_key_id,
         organization_id=organization_id,
         workspace_id=workspace_id,
         scopes=scopes,

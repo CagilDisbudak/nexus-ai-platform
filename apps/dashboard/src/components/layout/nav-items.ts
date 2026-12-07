@@ -20,7 +20,9 @@ import {
   ScrollTextIcon,
   ShieldCheckIcon,
   StampIcon,
+  ToggleLeftIcon,
   UsersIcon,
+  WorkflowIcon,
 } from "lucide-react";
 
 import type { OrgContextValue } from "@/features/organizations/org-context";
@@ -44,7 +46,10 @@ export interface NavSection {
 export function buildNavigation(
   org: OrgContextValue,
   workspacePermissions: ReadonlySet<string> = new Set(),
+  /** Feature flags in effect for the current workspace (ADR-0039); a missing key counts as on. */
+  features: ReadonlyMap<string, boolean> = new Map(),
 ): NavSection[] {
+  const on = (key: string) => features.get(key) !== false;
   const workspace = org.currentWorkspace;
   const overview = workspace ? org.workspacePath(workspace) : org.orgPath();
   const intelligence: NavItem[] = [];
@@ -71,7 +76,11 @@ export function buildNavigation(
       icon: LibraryBigIcon,
       to: org.orgPath(`w/${workspace.slug}/knowledge`),
     });
-  if (workspace && (workspacePermissions.has("evaluation:read") || org.can("evaluation:read")))
+  if (
+    workspace &&
+    on("evaluations") &&
+    (workspacePermissions.has("evaluation:read") || org.can("evaluation:read"))
+  )
     intelligence.push({
       label: "Evaluations",
       icon: GaugeIcon,
@@ -98,6 +107,16 @@ export function buildNavigation(
       label: "Memory",
       icon: BrainIcon,
       to: org.orgPath(`w/${workspace.slug}/memory`),
+    });
+  if (
+    workspace &&
+    on("workflows") &&
+    (workspacePermissions.has("workflow:read") || org.can("workflow:read"))
+  )
+    intelligence.push({
+      label: "Workflows",
+      icon: WorkflowIcon,
+      to: org.orgPath(`w/${workspace.slug}/workflows`),
     });
   if (workspace && (workspacePermissions.has("integration:read") || org.can("integration:read")))
     intelligence.push({
@@ -140,6 +159,11 @@ export function buildNavigation(
       icon: BotMessageSquareIcon,
       to: org.orgPath("settings/service-accounts"),
     });
+  settings.push({
+    label: "Feature flags",
+    icon: ToggleLeftIcon,
+    to: org.orgPath("settings/feature-flags"),
+  });
   settings.push({ label: "Security", icon: LockKeyholeIcon, to: org.orgPath("settings/security") });
   sections.push({ title: "Monitoring", items: monitoring }, { title: "Settings", items: settings });
   return sections;
