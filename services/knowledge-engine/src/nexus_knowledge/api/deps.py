@@ -52,7 +52,9 @@ async def authorize(
     *,
     workspace_id: uuid.UUID,
     organization_id: uuid.UUID | None = None,
+    feature: str | None = None,
 ) -> AuthContext:
+    """The caller's context after the permission check; `feature` also requires that feature flag."""
     state = get_state(request)
     auth = await state.authorizer.authorize(
         extract_credential(request), organization_id=organization_id, workspace_id=workspace_id
@@ -78,6 +80,14 @@ async def authorize(
                     },
                 )
         raise permission_denied(permission)
+    if (
+        feature is not None
+        and auth.organization_id is not None
+        and not await state.authorizer.feature_enabled(auth.organization_id, workspace_id, feature)
+    ):
+        raise ProblemError(
+            403, "feature_disabled", f"This feature is turned off for the workspace ({feature})."
+        )
     return auth
 
 

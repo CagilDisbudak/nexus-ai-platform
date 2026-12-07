@@ -43,6 +43,10 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | [0033](0033-retrieval-strategies-and-chunking.md) | Retrieval strategies and advanced chunking | Accepted |
 | [0034](0034-lexical-and-graph-indexes.md) | Lexical and graph indexes (Elasticsearch and Neo4j) | Accepted |
 | [0035](0035-rag-evaluation.md) | RAG evaluation | Accepted |
+| [0036](0036-workflows-on-flowable.md) | Visual workflows compiled to BPMN and run on Flowable | Accepted |
+| [0037](0037-kafka-domain-events-and-dead-letters.md) | Kafka domain events, idempotent consumers, and dead letters | Accepted |
+| [0038](0038-saga-compensation.md) | Saga compensation for workflow runs | Accepted |
+| [0039](0039-feature-flags.md) | Feature flags | Accepted |
 
 ## Coverage of the brief's required ADR topics (brief §32)
 

@@ -103,6 +103,8 @@ class ControlPlaneAuthorizer:
     ) -> None:
         self._client = client
         self._url = base_url.rstrip("/") + "/internal/v1/authorize"
+        self._flags_url = base_url.rstrip("/") + "/internal/v1/feature-flags"
+        self._flags: dict[tuple[uuid.UUID, uuid.UUID | None, str], tuple[float, bool]] = {}
         self._service_token = service_token
         self._ttl = ttl_seconds
         self._cache: OrderedDict[
@@ -164,8 +166,44 @@ class ControlPlaneAuthorizer:
             503, "authorization_unavailable", "The authorization service rejected this service."
         )
 
+    async def feature_enabled(
+        self, organization_id: uuid.UUID, workspace_id: uuid.UUID | None, key: str
+    ) -> bool:
+        """Whether a feature flag is on for the workspace (ADR-0039); cached like authorizations."""
+        cache_key = (organization_id, workspace_id, key)
+        now = time.monotonic()
+        cached = self._flags.get(cache_key)
+        if cached is not None and now - cached[0] < self._ttl:
+            return cached[1]
+        params = {"organization_id": str(organization_id), "key": key}
+        if workspace_id is not None:
+            params["workspace_id"] = str(workspace_id)
+        try:
+            response = await self._client.get(
+                self._flags_url,
+                params=params,
+                headers={
+                    "Authorization": f"Bearer {self._service_token}",
+                    "X-Request-ID": get_request_context().correlation_id,
+                },
+                timeout=5.0,
+            )
+        except httpx.HTTPError as exc:
+            raise ProblemError(
+                503, "authorization_unavailable", "The authorization service is unavailable."
+            ) from exc
+        if response.status_code != 200:
+            raise ProblemError(503, "authorization_unavailable", "Feature flags could not be read.")
+        enabled = bool(response.json().get("enabled"))
+        if self._ttl > 0:
+            if len(self._flags) >= _MAX_CACHE_ENTRIES:
+                self._flags.clear()
+            self._flags[cache_key] = (now, enabled)
+        return enabled
+
     def invalidate(self) -> None:
         self._cache.clear()
+        self._flags.clear()
 
 
 def extract_credential(request: Request) -> str:

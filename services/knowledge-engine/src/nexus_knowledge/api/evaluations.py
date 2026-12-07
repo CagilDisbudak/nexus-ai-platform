@@ -104,6 +104,7 @@ async def _dataset_for(
         permission,
         workspace_id=dataset.workspace_id,
         organization_id=dataset.organization_id,
+        feature="evaluations",
     )
     return dataset, auth
 
@@ -115,7 +116,11 @@ async def _run_for(
     if run is None or run.deleted_at is not None:
         raise not_found("Evaluation run not found.")
     auth = await authorize(
-        request, permission, workspace_id=run.workspace_id, organization_id=run.organization_id
+        request,
+        permission,
+        workspace_id=run.workspace_id,
+        organization_id=run.organization_id,
+        feature="evaluations",
     )
     return run, auth
 
@@ -228,7 +233,9 @@ async def _new_dataset(
 
 @router.post("/datasets", response_model=DatasetOut, status_code=201)
 async def create_dataset(request: Request, session: Session, body: DatasetCreate) -> DatasetOut:
-    auth = await authorize(request, MANAGE_EVALUATIONS, workspace_id=body.workspace_id)
+    auth = await authorize(
+        request, MANAGE_EVALUATIONS, workspace_id=body.workspace_id, feature="evaluations"
+    )
     dataset = await _new_dataset(
         session,
         auth,
@@ -255,7 +262,9 @@ async def import_dataset(
         Form(alias="format", description="Defaults to the file extension or content."),
     ] = None,
 ) -> ImportResult:
-    auth = await authorize(request, MANAGE_EVALUATIONS, workspace_id=workspace_id)
+    auth = await authorize(
+        request, MANAGE_EVALUATIONS, workspace_id=workspace_id, feature="evaluations"
+    )
     data = await file.read(MAX_IMPORT_BYTES + 1)
     if len(data) > MAX_IMPORT_BYTES:
         raise ProblemError(413, "file_too_large", "Dataset files are limited to 5 MiB.")
@@ -292,7 +301,9 @@ async def list_datasets(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> DatasetPage:
-    auth = await authorize(request, READ_EVALUATIONS, workspace_id=workspace_id)
+    auth = await authorize(
+        request, READ_EVALUATIONS, workspace_id=workspace_id, feature="evaluations"
+    )
     organization_id, workspace, _ = auth.workspace_scope()
     query = select(EvaluationDataset).where(
         EvaluationDataset.organization_id == organization_id,
@@ -449,7 +460,9 @@ async def delete_item(
 @router.post("/samples/banking-policies", response_model=SampleResult)
 async def install_sample(request: Request, session: Session, body: SampleRequest) -> SampleResult:
     """Install the bundled benchmark: a knowledge base of synthetic policies and its labeled dataset."""
-    auth = await authorize(request, MANAGE_EVALUATIONS, workspace_id=body.workspace_id)
+    auth = await authorize(
+        request, MANAGE_EVALUATIONS, workspace_id=body.workspace_id, feature="evaluations"
+    )
     _require(auth, MANAGE)
     organization_id, workspace_id, _ = auth.workspace_scope()
     state = get_state(request)
@@ -593,7 +606,9 @@ async def _enqueue(request: Request, run_id: uuid.UUID) -> None:
 
 @router.post("/runs", response_model=RunOut, status_code=202)
 async def create_run(request: Request, session: Session, body: RunCreate) -> RunOut:
-    auth = await authorize(request, MANAGE_EVALUATIONS, workspace_id=body.workspace_id)
+    auth = await authorize(
+        request, MANAGE_EVALUATIONS, workspace_id=body.workspace_id, feature="evaluations"
+    )
     _require(auth, QUERY)
     organization_id, workspace_id, _ = auth.workspace_scope()
     dataset = await session.get(EvaluationDataset, body.dataset_id)
@@ -684,7 +699,9 @@ async def list_runs(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> RunPage:
-    auth = await authorize(request, READ_EVALUATIONS, workspace_id=workspace_id)
+    auth = await authorize(
+        request, READ_EVALUATIONS, workspace_id=workspace_id, feature="evaluations"
+    )
     organization_id, workspace, _ = auth.workspace_scope()
     query = select(EvaluationRun).where(
         EvaluationRun.organization_id == organization_id,

@@ -32,8 +32,9 @@ up: env ## Build and start the core environment (http://localhost:8300)
 	$(COMPOSE) up -d --build --wait
 	@echo "NexusAI is running at http://localhost:$${NEXUS_HTTP_PORT:-8300}"
 
-up-enterprise: env ## Start the core environment plus Elasticsearch and Neo4j (hybrid retrieval, GraphRAG)
+up-enterprise: env ## Core plus Elasticsearch, Neo4j, Kafka, and Flowable workflows (about 4 GB more memory)
 	NEXUS_KNOWLEDGE_LEXICAL_URL=http://elasticsearch:9200 NEXUS_KNOWLEDGE_GRAPH_URL=bolt://neo4j:7687 \
+		NEXUS_WORKFLOW_BRIDGE_URL=http://workflow-bridge:8080 NEXUS_KAFKA_BOOTSTRAP=kafka:9092 \
 		$(COMPOSE) --profile enterprise up -d --build --wait
 	@echo "NexusAI (enterprise profile) is running at http://localhost:$${NEXUS_HTTP_PORT:-8300}"
 	@echo "Index earlier documents: docker compose exec knowledge-worker nexus-knowledge rebuild-lexical (and rebuild-graph)"
@@ -70,7 +71,7 @@ format: ## Apply formatters (Ruff, Prettier)
 typecheck: typecheck-backend typecheck-frontend ## Run all type checkers
 
 typecheck-backend: ## Mypy (strict) for Python code
-	NEXUS_ENVIRONMENT=test NEXUS_GATEWAY_ENVIRONMENT=test NEXUS_KNOWLEDGE_ENVIRONMENT=test NEXUS_AGENTS_ENVIRONMENT=test NEXUS_HUB_ENVIRONMENT=test NEXUS_SANDBOX_ENVIRONMENT=test uv run mypy apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src services/mcp-hub/src services/mcp-demo-server/src services/sandbox-runner/src packages/nexus-common/src packages/nexus-service/src packages/nexus-testing/src
+	NEXUS_ENVIRONMENT=test NEXUS_GATEWAY_ENVIRONMENT=test NEXUS_KNOWLEDGE_ENVIRONMENT=test NEXUS_AGENTS_ENVIRONMENT=test NEXUS_HUB_ENVIRONMENT=test NEXUS_SANDBOX_ENVIRONMENT=test NEXUS_WORKFLOWS_ENVIRONMENT=test uv run mypy apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src services/mcp-hub/src services/mcp-demo-server/src services/sandbox-runner/src services/workflow-worker/src packages/nexus-common/src packages/nexus-service/src packages/nexus-testing/src
 
 typecheck-frontend: ## TypeScript compiler check
 	$(PNPM) typecheck
@@ -87,6 +88,7 @@ test-backend: ## Backend tests on real PostgreSQL (Testcontainers unless databas
 	cd services/mcp-hub && uv run pytest --cov=nexus_hub --cov-report=term-missing:skip-covered
 	cd services/mcp-demo-server && uv run pytest --cov=nexus_mcp_demo --cov-report=term-missing:skip-covered
 	cd services/sandbox-runner && uv run pytest --cov=nexus_sandbox --cov-report=term-missing:skip-covered
+	cd services/workflow-worker && uv run pytest --cov=nexus_workflows --cov-report=term-missing:skip-covered
 
 test-frontend: ## Dashboard unit and component tests (Vitest)
 	$(PNPM) test
@@ -108,6 +110,7 @@ openapi: ## Export the OpenAPI schemas of every API service to docs/api/openapi
 	NEXUS_AGENTS_ENVIRONMENT=test uv run nexus-agents openapi --output docs/api/openapi/agent-engine.json
 	NEXUS_HUB_ENVIRONMENT=test uv run nexus-mcp-hub openapi --output docs/api/openapi/mcp-hub.json
 	NEXUS_SANDBOX_ENVIRONMENT=test uv run nexus-sandbox openapi --output docs/api/openapi/sandbox-runner.json
+	NEXUS_WORKFLOWS_ENVIRONMENT=test uv run nexus-workflows openapi --output docs/api/openapi/workflow-worker.json
 
 openapi-check: ## Fail if the committed OpenAPI schema is out of date
 	cd $(CONTROL_PLANE) && NEXUS_ENVIRONMENT=test uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/nexus-openapi-check.yaml
@@ -122,9 +125,11 @@ openapi-check: ## Fail if the committed OpenAPI schema is out of date
 	diff -u docs/api/openapi/mcp-hub.json /tmp/nexus-hub-openapi-check.json
 	NEXUS_SANDBOX_ENVIRONMENT=test uv run nexus-sandbox openapi --output /tmp/nexus-sandbox-openapi-check.json
 	diff -u docs/api/openapi/sandbox-runner.json /tmp/nexus-sandbox-openapi-check.json
+	NEXUS_WORKFLOWS_ENVIRONMENT=test uv run nexus-workflows openapi --output /tmp/nexus-workflows-openapi-check.json
+	diff -u docs/api/openapi/workflow-worker.json /tmp/nexus-workflows-openapi-check.json
 
 security: ## Bandit (Python) and Trivy filesystem scan (via Docker)
-	uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src services/mcp-hub/src services/mcp-demo-server/src services/sandbox-runner/src packages -q
+	uv run bandit -c pyproject.toml -r apps/control-plane/src services/llm-gateway/src services/knowledge-engine/src services/agent-engine/src services/mcp-hub/src services/mcp-demo-server/src services/sandbox-runner/src services/workflow-worker/src packages -q
 	docker run --rm -v "$(CURDIR):/src:ro" aquasec/trivy:0.77.0 fs --scanners vuln,secret,misconfig --exit-code 1 --severity HIGH,CRITICAL --skip-dirs node_modules --skip-dirs .venv /src
 
 ## --- Host-side development --------------------------------------------------------------------

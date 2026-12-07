@@ -67,6 +67,13 @@ class InvitationRequiredError(ProblemError):
     title = "Invitation required"
 
 
+class FeatureDisabledError(ProblemError):
+    status_code = status.HTTP_403_FORBIDDEN
+    default_detail = "This feature is turned off for the workspace."
+    default_code = "feature_disabled"
+    title = "Feature disabled"
+
+
 class HumanDecisionRequiredError(ProblemError):
     status_code = status.HTTP_403_FORBIDDEN
     default_detail = (

@@ -1,0 +1,66 @@
+# NexusAI workflow bridge. Every value comes from the environment (NEXUS_BRIDGE_*); nothing secret is defaulted.
+server:
+  port: 8080
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application:
+    name: workflow-bridge
+  datasource:
+    url: ${NEXUS_BRIDGE_DATABASE_URL}
+    username: ${NEXUS_BRIDGE_DATABASE_USER}
+    password: ${NEXUS_BRIDGE_DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
+
+flowable:
+  database-schema-update: true
+  async-executor-activate: true
+  # Only the BPMN process engine; no IDM/CMMN/DMN/app engines or their REST APIs.
+  idm:
+    enabled: false
+  cmmn:
+    enabled: false
+  dmn:
+    enabled: false
+  app:
+    enabled: false
+  eventregistry:
+    enabled: false
+  rest:
+    app:
+      authentication-mode: any-user
+  process:
+    servlet:
+      path: /process-api
+  external-job-rest:
+    servlet:
+      path: /external-job-api
+  # Deployments come only from the control plane (no classpath auto-deployment).
+  check-process-definitions: false
+
+nexus:
+  bridge:
+    control-plane-token: ${NEXUS_BRIDGE_CONTROL_PLANE_TOKEN}
+    worker-token: ${NEXUS_BRIDGE_WORKER_TOKEN}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+logging:
+  level:
+    root: INFO
+    org.flowable: WARN
