@@ -24,7 +24,7 @@ from typing import Any
 
 import structlog
 from sqlalchemy import delete, insert, select, text, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from nexus_common.ids import uuid7
 from nexus_knowledge.code.analysis import analyze, file_role, is_manifest, language_for
@@ -44,6 +44,7 @@ from nexus_knowledge.code.snapshot import (
 from nexus_knowledge.code.sources import clone_repository, sample_directory
 from nexus_knowledge.config import Settings
 from nexus_knowledge.embeddings import EmbeddingError, get_embedder
+from nexus_knowledge.graph_store import GraphIndexError, GraphStore
 from nexus_knowledge.ingestion import IngestionDeps, Outcome
 from nexus_knowledge.models import (
     CodeDependency,
@@ -67,7 +68,7 @@ logger = structlog.get_logger("nexus.code.indexing")
 WORKER_ACTOR = system_actor("knowledge-worker")
 MAX_ATTEMPTS = 5
 _EMBED_BATCH = 64
-_TRANSIENT = (ObjectStoreError, VectorIndexError, EmbeddingError)
+_TRANSIENT = (ObjectStoreError, VectorIndexError, EmbeddingError, GraphIndexError)
 _SYMBOL_CHUNK_KINDS = ("endpoint", "model", "class", "function", "method", "test")
 _CHUNK_LINES = 60
 _CHUNK_CHARACTERS = 1500
@@ -242,6 +243,7 @@ def _run(deps: IngestionDeps, version: RepositoryVersion, repository: Repository
         _progress(deps, version.id, "snapshot", 20)
         duplicate = _duplicate_of(deps, version, snapshot.content_hash)
         if duplicate is not None:
+            project_version(deps.sessions, deps.graph, repository, duplicate.id)
             return _complete_duplicate(deps, version, duplicate, commit)
         key = snapshot_key(
             version.organization_id,
@@ -275,6 +277,7 @@ def _run(deps: IngestionDeps, version: RepositoryVersion, repository: Repository
     embedding = _embed(deps, version)
     stats["search_chunks"] = embedding.pop("chunks")
     stats["search_truncated"] = embedding.pop("truncated")
+    project_version(deps.sessions, deps.graph, repository, version.id)
     return _complete(deps, version, snapshot, commit, stats, embedding)
 
 
@@ -644,6 +647,107 @@ def _complete(
     return "ready"
 
 
+def project_version(
+    sessions: sessionmaker[Session],
+    graph: GraphStore | None,
+    repository: Repository,
+    data_version_id: uuid.UUID,
+) -> None:
+    """Project a version's code graph into Neo4j when configured (CODE-003, ADR-0034).
+
+    `data_version_id` is the version whose rows hold the analysis (a deduplicated version reuses an earlier one).
+    The projection replaces the repository's previous one.
+    """
+    if graph is None:
+        return
+    with sessions() as session:
+        files = (
+            session.execute(
+                select(CodeFile)
+                .where(CodeFile.version_id == data_version_id)
+                .order_by(CodeFile.path)
+            )
+            .scalars()
+            .all()
+        )
+        symbols = (
+            session.execute(select(CodeSymbol).where(CodeSymbol.version_id == data_version_id))
+            .scalars()
+            .all()
+        )
+        edges = (
+            session.execute(select(CodeEdge).where(CodeEdge.version_id == data_version_id))
+            .scalars()
+            .all()
+        )
+        dependencies = (
+            session.execute(
+                select(CodeDependency).where(CodeDependency.version_id == data_version_id)
+            )
+            .scalars()
+            .all()
+        )
+    counts = graph.project_repository(
+        TenantScope(repository.organization_id, repository.workspace_id),
+        repository_id=repository.id,
+        repository_name=repository.name,
+        version_id=data_version_id,
+        files=[
+            {
+                "id": str(f.id),
+                "path": f.path,
+                "name": f.path.rsplit("/", 1)[-1],
+                "language": f.language,
+                "role": f.role,
+                "size": f.size,
+                "line_count": f.line_count,
+                "parse_status": f.parse_status,
+            }
+            for f in files
+        ],
+        symbols=[
+            {
+                "id": str(s.id),
+                "file_id": str(s.file_id),
+                "parent_id": str(s.parent_id) if s.parent_id else None,
+                "kind": s.kind,
+                "method": s.kind == "method",
+                "name": s.name,
+                "qualified_name": s.qualified_name,
+                "start_line": s.start_line,
+                "end_line": s.end_line,
+                "signature": s.signature,
+            }
+            for s in symbols
+        ],
+        edges=[
+            {
+                "kind": e.kind,
+                "source_file_id": str(e.source_file_id),
+                "source_symbol_id": str(e.source_symbol_id) if e.source_symbol_id else None,
+                "target_file_id": str(e.target_file_id) if e.target_file_id else None,
+                "target_symbol_id": str(e.target_symbol_id) if e.target_symbol_id else None,
+                "target_external": e.target_external,
+                "provenance": e.provenance,
+                "confidence": e.confidence,
+                "line": e.line,
+            }
+            for e in edges
+        ],
+        dependencies=[
+            {
+                "name": d.name,
+                "ecosystem": d.ecosystem,
+                "version_spec": d.version_spec,
+                "scope": d.scope,
+                "manifest_path": d.manifest_path,
+            }
+            for d in dependencies
+        ],
+    )
+    logger.info("code_graph_projected", repository_id=str(repository.id), **counts)
+
+
 def purge_repository(deps: IngestionDeps, repository_id: uuid.UUID) -> bool:
     """Remove a deleted repository's vectors, stored snapshots and uploads, then its rows. Safe to repeat."""
     with deps.sessions() as session:
@@ -661,6 +765,8 @@ def purge_repository(deps: IngestionDeps, repository_id: uuid.UUID) -> bool:
     scope = TenantScope(repository.organization_id, repository.workspace_id)
     for collection in collections:
         deps.index.delete_where(str(collection), scope, "repository_id", repository.id)
+    if deps.graph is not None:
+        deps.graph.delete_repository(scope, repository.id)
     deps.store.delete_prefix(
         repository_prefix(repository.organization_id, repository.workspace_id, repository.id)
     )

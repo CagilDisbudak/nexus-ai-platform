@@ -2,11 +2,22 @@
 
 import { apiRequest } from "@/lib/api/client";
 import type { ISODateTime, UUID } from "@/lib/api/types";
-import type { ReasoningEffort } from "@/lib/api/gateway";
+import type { CostBasis, ReasoningEffort } from "@/lib/api/gateway";
 
-export type ChunkingStrategy = "fixed" | "recursive" | "token" | "markdown";
+export type ChunkingStrategy =
+  "fixed" | "recursive" | "token" | "markdown" | "code" | "parent_child";
 export type VersionStatus = "pending" | "processing" | "ready" | "failed";
 export type AnswerMode = "generative" | "extractive";
+/** Retrieval strategies (RAG-006); `GET /strategies` says which can run in this deployment. */
+export type RetrievalStrategy =
+  | "classic"
+  | "rerank"
+  | "multi_query"
+  | "rag_fusion"
+  | "hybrid"
+  | "self_rag"
+  | "corrective"
+  | "graph";
 
 export interface KnowledgeBase {
   id: UUID;
@@ -20,6 +31,8 @@ export interface KnowledgeBase {
     size: number;
     overlap: number;
     unit: "characters" | "tokens";
+    /** Parent-child chunking only: the parent passage size in characters. */
+    parent_size: number | null;
   };
   score_threshold: number;
   document_count: number;
@@ -36,6 +49,8 @@ export interface KnowledgeBaseInput {
   chunking_strategy?: ChunkingStrategy;
   chunk_size?: number;
   chunk_overlap?: number;
+  /** Parent-child strategy only (characters). */
+  parent_chunk_size?: number;
   score_threshold?: number;
 }
 
@@ -115,7 +130,14 @@ export interface QueryRequest {
   model?: string | null;
   max_tokens?: number;
   reasoning_effort?: ReasoningEffort | null;
+  /** Defaults to `classic`. */
+  strategy?: RetrievalStrategy;
+  /** Rerank the candidates with the cross-encoder (default false). */
+  rerank?: boolean;
 }
+
+/** Scores behind a passage's rank by source — `dense`, `bm25`, `rrf`, `rerank`, `graph` — as its strategy used them. */
+export type PassageScores = Record<string, number>;
 
 export interface Citation {
   number: number;
@@ -131,7 +153,23 @@ export interface Citation {
   page: number | null;
   source_url: string | null;
   passage: string;
+  /** Parent-child chunking: the child chunk that matched, inside this parent passage. */
+  matched_passage?: string | null;
   score: number;
+  scores?: PassageScores;
+}
+
+/** One intermediate step of a retrieval strategy; `detail` depends on the step. */
+export interface StrategyStep {
+  name: string;
+  detail: Record<string, unknown>;
+  latency_ms: number;
+}
+
+export interface AnswerModel {
+  alias: string;
+  provider_kind: string;
+  simulated: boolean;
 }
 
 export interface QueryResponse {
@@ -140,7 +178,7 @@ export interface QueryResponse {
   answer: string | null;
   citations: Citation[];
   sources: Citation[];
-  model: { alias: string; provider_kind: string; simulated: boolean } | null;
+  model: AnswerModel | null;
   usage: {
     prompt_tokens: number;
     completion_tokens: number;
@@ -155,7 +193,83 @@ export interface QueryResponse {
     passages: number;
     embedding_simulated: boolean;
     latency_ms: number;
+    strategy: RetrievalStrategy;
+    rerank: boolean;
+    steps: StrategyStep[];
   };
+  latency_ms: number;
+}
+
+export interface StrategyInfo {
+  key: RetrievalStrategy;
+  label: string;
+  description: string;
+  uses_model: boolean;
+  /** The enterprise index the strategy needs, if any. */
+  requires: "lexical" | "graph" | null;
+  available: boolean;
+  unavailable_reason: string | null;
+}
+
+export interface PlaygroundRequest {
+  workspace_id: UUID;
+  question: string;
+  knowledge_base_ids?: UUID[] | null;
+  /** 1 to 8 strategies, run one after another. */
+  strategies: RetrievalStrategy[];
+  mode?: AnswerMode;
+  top_k?: number;
+  score_threshold?: number | null;
+  rerank?: boolean;
+  /** Hits retrieved before fusion, grading, or reranking (5–100). */
+  candidates?: number;
+  /** Model-written query variants for multi-query and RAG-Fusion (1–5). */
+  query_variants?: number;
+  model?: string | null;
+  max_tokens?: number;
+  reasoning_effort?: ReasoningEffort | null;
+}
+
+export interface StrategyUsage {
+  model_calls: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  /** Decimal string. */
+  cost_usd: string;
+  cost_basis: CostBasis;
+  simulated: boolean;
+  models: string[];
+}
+
+export type PlaygroundStatus = "answered" | "insufficient_evidence" | "unavailable" | "error";
+
+export interface PlaygroundResult {
+  strategy: RetrievalStrategy;
+  label: string;
+  status: PlaygroundStatus;
+  answer: string | null;
+  citations: Citation[];
+  sources: Citation[];
+  steps: StrategyStep[];
+  model: AnswerModel | null;
+  retrieval_usage: StrategyUsage;
+  answer_usage: StrategyUsage;
+  /** Retrieval and answer together. */
+  usage: StrategyUsage;
+  retrieval_latency_ms: number;
+  latency_ms: number;
+  warnings: string[];
+  error: { code: string; detail: string } | null;
+}
+
+export interface PlaygroundResponse {
+  question: string;
+  mode: AnswerMode;
+  top_k: number;
+  rerank: boolean;
+  knowledge_base_ids: UUID[];
+  embedding_simulated: boolean;
+  results: PlaygroundResult[];
   latency_ms: number;
 }
 
@@ -220,6 +334,10 @@ export const knowledgeApi = {
 
   query: (body: QueryRequest, signal?: AbortSignal) =>
     apiRequest<QueryResponse>(`${base}/query`, { method: "POST", body, signal }),
+  strategies: (workspaceId: string) =>
+    apiRequest<StrategyInfo[]>(`${base}/strategies${query({ workspace_id: workspaceId })}`),
+  playground: (body: PlaygroundRequest, signal?: AbortSignal) =>
+    apiRequest<PlaygroundResponse>(`${base}/playground`, { method: "POST", body, signal }),
 };
 
 export const knowledgeKeys = {
@@ -233,4 +351,5 @@ export const knowledgeKeys = {
   versions: (documentId: string) => ["knowledge-documents", documentId, "versions"] as const,
   chunks: (versionId: string, offset: number) =>
     ["knowledge-versions", versionId, "chunks", offset] as const,
+  strategies: (workspaceId: string) => ["workspaces", workspaceId, "retrieval-strategies"] as const,
 };

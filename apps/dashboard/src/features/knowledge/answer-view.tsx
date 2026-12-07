@@ -1,7 +1,7 @@
 import {
   BotIcon,
   ChevronDownIcon,
-  FileTextIcon,
+  FlaskConicalIcon,
   QuoteIcon,
   SearchXIcon,
   TriangleAlertIcon,
@@ -12,87 +12,28 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { answerSegments } from "@/features/knowledge/labels";
+import { PassageCard } from "@/features/knowledge/passage-card";
+import { usedSimulatedReranker } from "@/features/knowledge/retrieval";
+import { StrategySteps } from "@/features/knowledge/strategy-steps";
 import { CostBasisBadge, SimulatedBadge } from "@/features/models/gateway-badges";
 import { formatMs, formatTokens, formatUsd } from "@/features/models/labels";
 import type { CostBasis } from "@/lib/api/gateway";
-import type { Citation, QueryResponse } from "@/lib/api/knowledge";
+import type { QueryResponse } from "@/lib/api/knowledge";
 import { cn } from "@/lib/utils";
 
-const PASSAGE_PREVIEW = 320;
-
-function CitationCard({
-  citation,
-  highlighted,
-  register,
-}: {
-  citation: Citation;
-  highlighted: boolean;
-  register?: (element: HTMLElement | null) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const long = citation.passage.length > PASSAGE_PREVIEW;
-  const shown =
-    expanded || !long
-      ? citation.passage
-      : `${citation.passage.slice(0, PASSAGE_PREVIEW).trimEnd()} …`;
-  const location = [
-    citation.section,
-    citation.page !== null ? `page ${citation.page}` : null,
-    `version ${citation.version_number}`,
-  ].filter(Boolean);
-  return (
-    <li
-      ref={register}
-      tabIndex={-1}
-      aria-label={`Source ${citation.number}: ${citation.document_title}`}
-      className={cn(
-        "space-y-2 rounded-lg border p-3 text-sm transition-colors outline-none",
-        highlighted && "border-primary bg-primary/5 ring-2 ring-primary/40",
-      )}
-      data-testid={`citation-${citation.number}`}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 items-start gap-2">
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 font-mono text-xs text-primary">
-            {citation.number}
-          </span>
-          <div className="min-w-0">
-            <p className="font-medium break-words">{citation.document_title}</p>
-            <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-              <FileTextIcon className="size-3" />
-              <span className="break-all">{citation.filename}</span>
-              {location.map((part) => (
-                <span key={part}>· {part}</span>
-              ))}
-            </p>
-          </div>
-        </div>
-        <Badge variant="outline" title="Cosine similarity between the question and this passage">
-          score {citation.score.toFixed(3)}
-        </Badge>
-      </div>
-      <blockquote className="border-l-2 pl-3 leading-relaxed whitespace-pre-wrap text-muted-foreground">
-        {shown}
-      </blockquote>
-      {long && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 px-2 text-xs"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {expanded ? "Show less" : "Show the whole passage"}
-        </Button>
-      )}
-    </li>
-  );
-}
-
 /** A grounded answer: inline `[n]` markers jump to their citation; all retrieved passages stay visible. */
-export function AnswerView({ result }: { result: QueryResponse }) {
+export function AnswerView({
+  result,
+  strategyLabel,
+}: {
+  result: QueryResponse;
+  /** The retrieval strategy's display name (from `GET /strategies`); the key is shown otherwise. */
+  strategyLabel?: string;
+}) {
   const [highlighted, setHighlighted] = useState<number | null>(null);
   const [showSources, setShowSources] = useState(result.status === "insufficient_evidence");
+  const [showSteps, setShowSteps] = useState(true);
+  const steps = result.retrieval.steps;
   const cards = useRef(new Map<number, HTMLElement>());
   const known = new Set(result.citations.map((citation) => citation.number));
 
@@ -120,6 +61,11 @@ export function AnswerView({ result }: { result: QueryResponse }) {
         {result.model?.simulated && <SimulatedBadge prominent />}
         {result.retrieval.embedding_simulated && (
           <Badge variant="warning">Simulated embeddings</Badge>
+        )}
+        {usedSimulatedReranker(steps) && (
+          <Badge variant="warning">
+            <FlaskConicalIcon /> Simulated reranker
+          </Badge>
         )}
       </header>
 
@@ -172,6 +118,13 @@ export function AnswerView({ result }: { result: QueryResponse }) {
 
       <dl className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
         <div className="flex gap-1.5">
+          <dt>Strategy</dt>
+          <dd className="text-foreground">
+            {strategyLabel ?? result.retrieval.strategy}
+            {result.retrieval.rerank && result.retrieval.strategy !== "rerank" && " · reranked"}
+          </dd>
+        </div>
+        <div className="flex gap-1.5">
           <dt>Passages</dt>
           <dd className="text-foreground tabular-nums">{result.retrieval.passages}</dd>
         </div>
@@ -208,7 +161,7 @@ export function AnswerView({ result }: { result: QueryResponse }) {
           <h3 className="text-sm font-medium">Citations</h3>
           <ol className="space-y-2">
             {result.citations.map((citation) => (
-              <CitationCard
+              <PassageCard
                 key={citation.number}
                 citation={citation}
                 highlighted={highlighted === citation.number}
@@ -237,10 +190,31 @@ export function AnswerView({ result }: { result: QueryResponse }) {
           {showSources && (
             <ol className="space-y-2">
               {result.sources.map((source) => (
-                <CitationCard key={source.chunk_id} citation={source} highlighted={false} />
+                <PassageCard
+                  key={source.chunk_id}
+                  citation={source}
+                  testId={`source-${source.number}`}
+                  showScores
+                />
               ))}
             </ol>
           )}
+        </section>
+      )}
+
+      {steps.length > 0 && (
+        <section aria-label="Retrieval steps" className="space-y-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2"
+            aria-expanded={showSteps}
+            onClick={() => setShowSteps((value) => !value)}
+          >
+            <ChevronDownIcon className={cn("transition-transform", showSteps && "rotate-180")} />
+            Retrieval steps ({steps.length})
+          </Button>
+          {showSteps && <StrategySteps steps={steps} label="Steps" />}
         </section>
       )}
     </article>

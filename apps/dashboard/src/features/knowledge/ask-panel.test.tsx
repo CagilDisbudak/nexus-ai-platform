@@ -49,6 +49,9 @@ function response(overrides: Partial<QueryResponse> = {}): QueryResponse {
     retrieval: {
       top_k: 5,
       score_threshold: null,
+      strategy: "classic",
+      rerank: false,
+      steps: [],
       knowledge_base_ids: [],
       passages: 2,
       embedding_simulated: false,

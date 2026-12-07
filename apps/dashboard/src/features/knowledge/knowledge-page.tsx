@@ -19,6 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { AskPanel } from "@/features/knowledge/ask-panel";
 import { KnowledgeBaseFormDialog } from "@/features/knowledge/knowledge-base-form-dialog";
+import { PlaygroundPanel } from "@/features/knowledge/playground-panel";
 import { STRATEGY_BY_VALUE } from "@/features/knowledge/labels";
 import { type KnowledgeContext, KnowledgeWorkspaceGate } from "@/features/knowledge/workspace-gate";
 import { useOrg } from "@/features/organizations/org-context";
@@ -27,7 +28,7 @@ import { type KnowledgeBase, knowledgeApi, knowledgeKeys } from "@/lib/api/knowl
 import { toastError, toastSuccess } from "@/lib/toast";
 import { cn, formatRelative } from "@/lib/utils";
 
-type Tab = "bases" | "ask";
+type Tab = "bases" | "ask" | "compare";
 
 export function EmbeddingSummary({ knowledgeBase }: { knowledgeBase: KnowledgeBase }) {
   const { embedding, chunking } = knowledgeBase;
@@ -48,6 +49,8 @@ export function EmbeddingSummary({ knowledgeBase }: { knowledgeBase: KnowledgeBa
         {STRATEGY_BY_VALUE[chunking.strategy].label} · {chunking.size.toLocaleString("en")}{" "}
         {chunking.unit}
         {chunking.overlap > 0 && ` · ${chunking.overlap} overlap`}
+        {typeof chunking.parent_size === "number" &&
+          ` · parents ${chunking.parent_size.toLocaleString("en")} characters`}
       </Badge>
     </div>
   );
@@ -223,13 +226,17 @@ function KnowledgeTabs(context: KnowledgeContext) {
   const [params, setParams] = useSearchParams();
   const canRead = permissions.has("knowledge:read");
   const canQuery = permissions.has("knowledge:query");
-  const requested = params.get("tab") === "ask" ? "ask" : "bases";
-  const tab: Tab = !canRead ? "ask" : !canQuery ? "bases" : requested;
+  const param = params.get("tab");
+  const requested: Tab = param === "ask" || param === "compare" ? param : "bases";
+  const tab: Tab = !canQuery ? "bases" : !canRead && requested === "bases" ? "ask" : requested;
   const tabs: { value: Tab; label: string; icon: typeof LibraryBigIcon }[] = [
     ...(canRead
       ? [{ value: "bases" as const, label: "Knowledge bases", icon: LibraryBigIcon }]
       : []),
     ...(canQuery ? [{ value: "ask" as const, label: "Ask", icon: MessageCircleQuestionIcon }] : []),
+    ...(canQuery
+      ? [{ value: "compare" as const, label: "RAG Playground", icon: FlaskConicalIcon }]
+      : []),
   ];
 
   return (
@@ -254,7 +261,7 @@ function KnowledgeTabs(context: KnowledgeContext) {
               aria-selected={tab === item.value}
               aria-controls={`knowledge-panel-${item.value}`}
               onClick={() =>
-                setParams(item.value === "ask" ? { tab: "ask" } : {}, { replace: true })
+                setParams(item.value === "bases" ? {} : { tab: item.value }, { replace: true })
               }
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 text-sm transition-colors [&>svg]:size-4",
@@ -269,7 +276,13 @@ function KnowledgeTabs(context: KnowledgeContext) {
         </div>
       )}
       <div role="tabpanel" id={`knowledge-panel-${tab}`} aria-labelledby={`knowledge-tab-${tab}`}>
-        {tab === "bases" ? <KnowledgeBases {...context} /> : <AskPanel {...context} />}
+        {tab === "bases" ? (
+          <KnowledgeBases {...context} />
+        ) : tab === "ask" ? (
+          <AskPanel {...context} />
+        ) : (
+          <PlaygroundPanel {...context} />
+        )}
       </div>
     </>
   );

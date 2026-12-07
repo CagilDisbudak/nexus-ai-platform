@@ -1,9 +1,9 @@
-"""Retrieval and grounded answers with citations (RAG-006 classic strategy, RAG-007, ADR-0021).
+"""Grounded answers with citations (RAG-007, ADR-0021).
 
-Retrieval embeds the question, searches Qdrant within the caller's tenant scope, and re-checks every hit in
-PostgreSQL: the chunk must belong to the scope and to a selected knowledge base, its document must not be
-deleted, and it must come from the document's current version. Below the similarity threshold there is no
-evidence, and the answer says so without calling a model.
+Passages come from a retrieval strategy (`nexus_knowledge.retrieval`, ADR-0033), which re-checks every hit in
+PostgreSQL: the chunk must belong to the caller's scope and a selected knowledge base, its document must not be
+deleted, and it must come from the document's current version. Without passages there is no evidence, and the
+answer says so without calling a model.
 
 Generative answers go through the LLM gateway with the caller's own credential, so model permission, data
 classification, and budgets apply there. The model must cite numbered sources; citation markers that do not
@@ -13,22 +13,16 @@ return the best passages verbatim and use no model.
 
 from __future__ import annotations
 
-import functools
 import re
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
-import anyio
 import httpx
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from nexus_knowledge.config import Settings
-from nexus_knowledge.embeddings import get_embedder
-from nexus_knowledge.models import Chunk, Document, DocumentVersion, KnowledgeBase
-from nexus_knowledge.vectors import TenantScope, VectorHit, VectorIndex
+from nexus_knowledge.models import Chunk
+from nexus_knowledge.retrieval.base import Usage
 from nexus_service.context import get_request_context
 from nexus_service.errors import ProblemError
 
@@ -54,6 +48,10 @@ class Passage:
     document_title: str
     version_number: int
     filename: str
+    # Parent-child chunking: the child chunk that matched, when the passage is its parent.
+    matched_text: str | None = None
+    # Scores behind the ranking, by source ("dense", "bm25", "rrf", "rerank", "graph").
+    scores: dict[str, float] = field(default_factory=dict)
 
     def as_citation(self) -> dict[str, Any]:
         return {
@@ -70,87 +68,10 @@ class Passage:
             "page": self.chunk.page,
             "source_url": None,
             "passage": self.chunk.text,
+            "matched_passage": self.matched_text,
             "score": round(self.score, 4),
+            "scores": {name: round(value, 4) for name, value in self.scores.items()},
         }
-
-
-async def retrieve(
-    session: AsyncSession,
-    settings: Settings,
-    index: VectorIndex,
-    scope: TenantScope,
-    knowledge_bases: list[KnowledgeBase],
-    question: str,
-    *,
-    top_k: int,
-    score_threshold: float | None,
-) -> list[Passage]:
-    """Passages above the threshold, best first, numbered from 1."""
-    groups: dict[tuple[str, str, str, int], list[KnowledgeBase]] = {}
-    for kb in knowledge_bases:
-        groups.setdefault(
-            (kb.embedding_backend, kb.embedding_model, kb.collection, kb.embedding_dimension), []
-        ).append(kb)
-
-    hits: list[VectorHit] = []
-    thresholds: dict[uuid.UUID, float] = {}
-    for (backend, model, collection, _dimension), kbs in groups.items():
-        embedder = get_embedder(settings, backend, model)
-        vector = await anyio.to_thread.run_sync(embedder.embed_query, question)
-        threshold = (
-            score_threshold
-            if score_threshold is not None
-            else min(kb.score_threshold for kb in kbs)
-        )
-        for kb in kbs:
-            thresholds[kb.id] = (
-                score_threshold if score_threshold is not None else kb.score_threshold
-            )
-        search = functools.partial(
-            index.search,
-            collection,
-            scope,
-            knowledge_base_ids=[kb.id for kb in kbs],
-            vector=vector,
-            limit=top_k * 2,
-            score_threshold=threshold,
-        )
-        found = await anyio.to_thread.run_sync(search)
-        hits.extend(found)
-    if not hits:
-        return []
-
-    scores = {hit.chunk_id: max(hit.score, 0.0) for hit in hits}
-    rows = await session.execute(
-        select(Chunk, Document.title, DocumentVersion.version_number, DocumentVersion.filename)
-        .join(Document, Document.id == Chunk.document_id)
-        .join(DocumentVersion, DocumentVersion.id == Chunk.version_id)
-        .where(
-            Chunk.id.in_(list(scores)),
-            Chunk.organization_id == scope.organization_id,
-            Chunk.workspace_id == scope.workspace_id,
-            Chunk.knowledge_base_id.in_([kb.id for kb in knowledge_bases]),
-            Document.deleted_at.is_(None),
-            Document.current_version_id == Chunk.version_id,
-        )
-    )
-    candidates = [
-        (chunk, title, number, filename)
-        for chunk, title, number, filename in rows
-        if scores[chunk.id] >= thresholds.get(chunk.knowledge_base_id, 1.0)
-    ]
-    candidates.sort(key=lambda row: (-scores[row[0].id], row[0].chunk_index))
-    return [
-        Passage(
-            number=position,
-            score=scores[chunk.id],
-            chunk=chunk,
-            document_title=title,
-            version_number=number,
-            filename=filename,
-        )
-        for position, (chunk, title, number, filename) in enumerate(candidates[:top_k], start=1)
-    ]
 
 
 def build_messages(question: str, passages: list[Passage]) -> list[dict[str, str]]:
@@ -211,6 +132,99 @@ def extractive_answer(passages: list[Passage]) -> tuple[str, list[int]]:
             text = text[:_EXTRACTIVE_CHARACTERS].rsplit(" ", 1)[0] + " …"
         parts.append(f"{text} [{passage.number}]")
     return "\n\n".join(parts), [passage.number for passage in selected]
+
+
+@dataclass(slots=True)
+class AnswerOutcome:
+    """An answer composed from passages, as the API and evaluations report it."""
+
+    status: str  # "answered" or "insufficient_evidence"
+    mode: str
+    text: str | None
+    cited: list[int]
+    passages: list[Passage]
+    model: dict[str, Any] | None
+    usage: Usage
+    warnings: list[str]
+
+
+async def compose_answer(
+    gateway: GatewayClient | None,
+    credential: dict[str, str] | None,
+    workspace_id: uuid.UUID,
+    question: str,
+    passages: list[Passage],
+    *,
+    mode: str,
+    model: str | None,
+    max_tokens: int,
+    reasoning_effort: str | None = None,
+    instructions: str | None = None,
+) -> AnswerOutcome:
+    """Answer from `passages`: quoted (extractive, no model) or written by a model with validated citations."""
+    usage = Usage()
+    if not passages:
+        return AnswerOutcome("insufficient_evidence", mode, None, [], [], None, usage, [])
+    if mode == "extractive":
+        text, numbers = extractive_answer(passages)
+        return AnswerOutcome(
+            "answered",
+            "extractive",
+            text,
+            numbers,
+            passages,
+            None,
+            usage,
+            ["Extractive answer: the most relevant passages, quoted; no language model was used."],
+        )
+    if gateway is None or credential is None:
+        raise ProblemError(
+            409, "model_required", "Generative answers need a model; use the extractive mode."
+        )
+    messages = build_messages(question, passages)
+    if instructions:
+        messages[0]["content"] += " " + instructions
+    payload: dict[str, Any] = {
+        "workspace_id": str(workspace_id),
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": 0.1,
+    }
+    if model:
+        payload["model"] = model
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
+    completion = await gateway.complete(credential, payload)
+    usage.add_completion(completion)
+    nexus = completion.get("nexus", {})
+    content = ((completion.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    parsed = parse_answer(content, len(passages))
+    answer_model = {
+        "alias": str(nexus.get("model_alias", completion.get("model", ""))),
+        "provider_kind": str(nexus.get("provider_kind", "")),
+        "simulated": bool(nexus.get("simulated", False)),
+    }
+    warnings = [str(warning) for warning in nexus.get("warnings") or []]
+    if answer_model["simulated"]:
+        warnings.append("The answer comes from the simulated provider: no AI inference happened.")
+    if parsed.insufficient:
+        warnings.append("The model found no answer to the question in the retrieved passages.")
+        return AnswerOutcome(
+            "insufficient_evidence", "generative", None, [], passages, answer_model, usage, warnings
+        )
+    if parsed.removed:
+        warnings.append(
+            "Removed citation markers that matched no source: "
+            + ", ".join(f"[{n}]" for n in parsed.removed)
+            + "."
+        )
+    if not parsed.cited:
+        warnings.append(
+            "The model did not cite any source; check the answer against the sources below."
+        )
+    return AnswerOutcome(
+        "answered", "generative", parsed.text, parsed.cited, passages, answer_model, usage, warnings
+    )
 
 
 class GatewayClient:

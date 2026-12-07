@@ -19,7 +19,7 @@ const created: KnowledgeBase = {
     dimension: 384,
     simulated: false,
   },
-  chunking: { strategy: "token", size: 200, overlap: 30, unit: "tokens" },
+  chunking: { strategy: "token", size: 200, overlap: 30, unit: "tokens", parent_size: null },
   score_threshold: 0.35,
   document_count: 0,
   ready_document_count: 0,

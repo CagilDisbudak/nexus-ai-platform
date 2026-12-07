@@ -20,10 +20,13 @@ import structlog
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from nexus_knowledge.chunking import ChunkingConfig, chunk_document, embedding_input
+from nexus_knowledge.chunking import ChunkDraft, ChunkingConfig, chunk_document, embedding_input
 from nexus_knowledge.config import Settings
 from nexus_knowledge.embeddings import EmbeddingError, get_embedder
+from nexus_knowledge.entities import extract_document_entities
 from nexus_knowledge.extraction import ExtractionError, extract
+from nexus_knowledge.graph_store import GraphChunk, GraphIndexError, GraphStore
+from nexus_knowledge.lexical import LexicalChunk, LexicalIndex, LexicalIndexError
 from nexus_knowledge.models import Chunk, Document, DocumentVersion, KnowledgeBase, OutboxEvent
 from nexus_knowledge.storage import ObjectStore, ObjectStoreError, document_prefix
 from nexus_knowledge.vectors import TenantScope, VectorIndex, VectorIndexError, VectorPoint
@@ -34,7 +37,13 @@ WORKER_ACTOR = system_actor("knowledge-worker")
 MAX_ATTEMPTS = 5
 _EMBED_BATCH = 64
 _CHUNK_NAMESPACE = uuid.UUID("6f6b2f3e-6b2c-4c47-9a3e-2c7d9c2f1a10")
-_TRANSIENT = (ObjectStoreError, VectorIndexError, EmbeddingError)
+_TRANSIENT = (
+    ObjectStoreError,
+    VectorIndexError,
+    EmbeddingError,
+    LexicalIndexError,
+    GraphIndexError,
+)
 
 Outcome = Literal["ready", "failed", "skipped", "retry"]
 
@@ -49,6 +58,9 @@ class IngestionDeps:
     sessions: sessionmaker[Session]
     store: ObjectStore
     index: VectorIndex
+    # Derived indexes of the enterprise profile (ADR-0034); None when not configured.
+    lexical: LexicalIndex | None = None
+    graph: GraphStore | None = None
 
 
 def chunk_id(version_id: uuid.UUID, index: int) -> uuid.UUID:
@@ -180,20 +192,27 @@ def _run(deps: IngestionDeps, version: DocumentVersion, kb: KnowledgeBase) -> Ou
         )
     drafts = chunk_document(
         extracted,
-        ChunkingConfig(kb.chunking_strategy, kb.chunk_size, kb.chunk_overlap),
+        ChunkingConfig(
+            kb.chunking_strategy, kb.chunk_size, kb.chunk_overlap, parent_size=kb.parent_chunk_size
+        ),
         embedder.tokenizer,
+        media_type=version.media_type,
     )
-    if not drafts:
+    # Parent chunks (parent-child strategy) are returned as context but never embedded or searched.
+    searchable = [index for index, draft in enumerate(drafts) if draft.kind != "parent"]
+    if not searchable:
         raise ExtractionError("no_text", "No text remained after chunking.")
 
     _progress(deps, version.id, "embedding", 35)
     vectors: list[list[float]] = []
-    for start in range(0, len(drafts), _EMBED_BATCH):
-        batch = drafts[start : start + _EMBED_BATCH]
+    for start in range(0, len(searchable), _EMBED_BATCH):
+        batch = [drafts[index] for index in searchable[start : start + _EMBED_BATCH]]
         vectors.extend(
             embedder.embed_documents([embedding_input(d.text, d.section) for d in batch])
         )
-        _progress(deps, version.id, "embedding", 35 + int(50 * (start + len(batch)) / len(drafts)))
+        _progress(
+            deps, version.id, "embedding", 35 + int(50 * (start + len(batch)) / len(searchable))
+        )
 
     _progress(deps, version.id, "indexing", 88)
     deps.index.ensure_collection(kb.collection, kb.embedding_dimension)
@@ -212,9 +231,10 @@ def _run(deps: IngestionDeps, version: DocumentVersion, kb: KnowledgeBase) -> Ou
                 version_id=version.id,
                 chunk_index=index,
             )
-            for index, vector in enumerate(vectors)
+            for index, vector in zip(searchable, vectors, strict=True)
         ],
     )
+    _write_derived_indexes(deps, version, kb, drafts, searchable)
 
     superseded: uuid.UUID | None = None
     with deps.sessions() as session, session.begin():
@@ -237,6 +257,8 @@ def _run(deps: IngestionDeps, version: DocumentVersion, kb: KnowledgeBase) -> Ou
                 start_offset=draft.start,
                 end_offset=draft.end,
                 token_count=draft.token_count,
+                kind=draft.kind,
+                parent_id=chunk_id(version.id, draft.parent) if draft.parent is not None else None,
             )
             for index, draft in enumerate(drafts)
         )
@@ -247,7 +269,7 @@ def _run(deps: IngestionDeps, version: DocumentVersion, kb: KnowledgeBase) -> Ou
                 status="ready",
                 stage="ready",
                 progress=100,
-                chunk_count=len(drafts),
+                chunk_count=len(searchable),
                 character_count=extracted.character_count,
                 page_count=extracted.page_count,
                 error_code=None,
@@ -278,20 +300,58 @@ def _run(deps: IngestionDeps, version: DocumentVersion, kb: KnowledgeBase) -> Ou
             resource_id=version.document_id,
             metadata={
                 "version": version.version_number,
-                "chunks": len(drafts),
+                "chunks": len(searchable),
                 "embedding_model": kb.embedding_model,
             },
         )
     if superseded is not None:
-        # Retrieval only cites current versions, so leftover vectors are harmless; remove them anyway.
+        # Retrieval only cites current versions, so leftover index entries are harmless; remove them anyway.
         try:
             deps.index.delete_version(kb.collection, scope, superseded)
-        except VectorIndexError as exc:
+            if deps.lexical is not None:
+                deps.lexical.delete_version(scope, superseded)
+            if deps.graph is not None:
+                deps.graph.delete_version(scope, kb.id, superseded)
+        except (VectorIndexError, LexicalIndexError, GraphIndexError) as exc:
             logger.warning(
-                "superseded_vectors_not_deleted", version_id=str(superseded), error=str(exc)
+                "superseded_index_entries_not_deleted", version_id=str(superseded), error=str(exc)
             )
-    logger.info("ingestion_ready", version_id=str(version.id), chunks=len(drafts))
+    logger.info("ingestion_ready", version_id=str(version.id), chunks=len(searchable))
     return "ready"
+
+
+def _write_derived_indexes(
+    deps: IngestionDeps,
+    version: DocumentVersion,
+    kb: KnowledgeBase,
+    drafts: list[ChunkDraft],
+    searchable: list[int],
+) -> None:
+    """Index the searchable chunks in Elasticsearch and their entities in Neo4j when configured (ADR-0034)."""
+    scope = TenantScope(version.organization_id, version.workspace_id)
+    if deps.lexical is not None:
+        deps.lexical.index_chunks(
+            scope,
+            knowledge_base_id=kb.id,
+            document_id=version.document_id,
+            version_id=version.id,
+            chunks=[
+                LexicalChunk(chunk_id(version.id, index), drafts[index].text, drafts[index].section)
+                for index in searchable
+            ],
+        )
+    if deps.graph is not None:
+        entities = extract_document_entities([drafts[index].text for index in searchable])
+        deps.graph.write_version(
+            scope,
+            knowledge_base_id=kb.id,
+            document_id=version.document_id,
+            version_id=version.id,
+            chunks=[
+                GraphChunk(chunk_id(version.id, index), found)
+                for index, found in zip(searchable, entities, strict=True)
+            ],
+        )
 
 
 def purge_document(deps: IngestionDeps, document_id: uuid.UUID) -> bool:
@@ -309,6 +369,10 @@ def purge_document(deps: IngestionDeps, document_id: uuid.UUID) -> bool:
         return False
     scope = TenantScope(document.organization_id, document.workspace_id)
     deps.index.delete_document(kb.collection, scope, document.id)
+    if deps.lexical is not None:
+        deps.lexical.delete_document(scope, document.id)
+    if deps.graph is not None:
+        deps.graph.delete_document(scope, kb.id, document.id)
     deps.store.delete_prefix(
         document_prefix(document.organization_id, document.workspace_id, kb.id, document.id)
     )
@@ -325,6 +389,10 @@ def purge_knowledge_base(deps: IngestionDeps, knowledge_base_id: uuid.UUID) -> b
         return False
     scope = TenantScope(kb.organization_id, kb.workspace_id)
     deps.index.delete_knowledge_base(kb.collection, scope, kb.id)
+    if deps.lexical is not None:
+        deps.lexical.delete_knowledge_base(scope, kb.id)
+    if deps.graph is not None:
+        deps.graph.delete_knowledge_base(scope, kb.id)
     deps.store.delete_prefix(f"org/{kb.organization_id}/ws/{kb.workspace_id}/kb/{kb.id}/")
     with deps.sessions() as session, session.begin():
         session.execute(delete(KnowledgeBase).where(KnowledgeBase.id == kb.id))

@@ -266,6 +266,19 @@ deterministic and model-based metrics, exports, reproducible scripts.
    labeled.
 3. Exports (CSV/JSON) reproduce the displayed results.
 
+**Verification (2026-12-07, development machine with the enterprise profile; GitHub Actions on the Phase 7 pull
+request):**
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | Met | Live, through the dashboard (`e2e/rag-evaluation.spec.ts`, real embedding model and cross-encoder, Elasticsearch, Neo4j): the bundled benchmark (30 questions, K = 5) evaluated with Classic, Reranking, Hybrid, and GraphRAG, with per-strategy passages, answers, citations, latency, tokens, cost, and metrics. Results: Classic P@5 0.230 · R@5 0.963 · MRR 0.981 · NDCG 0.953 · evidence 0.833 (p50 36 ms); Reranking 0.237 · 0.981 · 0.981 · 0.969 · 0.889 (p50 534 ms); Hybrid 0.237 · 0.981 · 0.981 · 0.969 · 0.889 (p50 62 ms); GraphRAG 0.074 · 0.370 · 0.370 · 0.370 · 0.333 (p50 17 ms; heuristic entity graph). The engine test `test_sample_benchmark_run_compares_four_strategies_and_exports_reproduce_it` covers four strategies including a model-based one through a fake gateway. **Not verified with a real model:** Multi-query, RAG-Fusion, Self-RAG-inspired, Corrective, generative answers in runs, and the LLM-as-a-judge (no small local model is installed) |
+| 2 | Met | `test_evaluation_metrics.py`: Precision@K, Recall@K, MRR, NDCG@K, evidence recall, citation correctness, means, and percentiles on hand-computed examples; judge metrics are stored under `judge` with `method: llm_as_a_judge` and the judge model, shown in a separate "LLM-as-a-judge" table, and a simulated judge yields no scores (`test_judge_metrics_are_labeled_and_simulated_judges_give_no_scores`) |
+| 3 | Met | JSON and CSV exports are built from the stored rows with the API's own serializers: the test asserts the export's summary and results equal the API's, every CSV metric cell equals the displayed value, and `scripts/rag_eval.py verify` recomputes every deterministic metric and per-strategy mean (and fails on a tampered export); the live e2e export carries 30 results per strategy |
+
+Quality gates on 2026-12-07: knowledge engine 196 passed + 3 opt-in (90% coverage, real PostgreSQL, Qdrant,
+Elasticsearch 9.5, Neo4j 2026.10), control plane 216, Vitest 173, Playwright 7 specs (including `rag-evaluation`),
+Ruff, mypy strict, and the OpenAPI check.
+
 ---
 
 ## Phase 8 — Enterprise distributed workflows

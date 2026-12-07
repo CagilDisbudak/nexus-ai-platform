@@ -55,12 +55,39 @@ export const STRATEGIES: StrategyOption[] = [
     min: 100,
     max: 8000,
   },
+  {
+    value: "code",
+    label: "Code-aware",
+    description:
+      "Source files split at function and class boundaries (Tree-sitter); other files by Markdown headings.",
+    unit: "characters",
+    defaultSize: 1500,
+    defaultOverlap: 0,
+    min: 200,
+    max: 8000,
+  },
+  {
+    value: "parent_child",
+    label: "Parent-child",
+    description:
+      "Small child chunks are embedded and searched; the larger parent section around a match is the passage.",
+    unit: "characters",
+    defaultSize: 400,
+    defaultOverlap: 50,
+    min: 100,
+    max: 4000,
+  },
 ];
+
+/** Parent-child parents: default and upper bound in characters; at least twice the child size. */
+export const DEFAULT_PARENT_SIZE = 1600;
+export const MAX_PARENT_SIZE = 16000;
 
 export const STRATEGY_BY_VALUE = Object.fromEntries(
   STRATEGIES.map((option) => [option.value, option]),
 ) as Record<ChunkingStrategy, StrategyOption>;
 
+/** `nexus_knowledge.extraction.EXTENSIONS`: documents and source files. */
 export const ACCEPTED_EXTENSIONS = [
   ".pdf",
   ".docx",
@@ -71,7 +98,20 @@ export const ACCEPTED_EXTENSIONS = [
   ".html",
   ".htm",
   ".csv",
+  ".py",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".jsx",
+  ".ts",
+  ".mts",
+  ".cts",
+  ".tsx",
+  ".java",
 ] as const;
+/** Human-readable list of the accepted formats, for hints and empty states. */
+export const ACCEPTED_FORMATS =
+  "PDF, DOCX, Markdown, text, HTML, CSV, or source code (Python, JavaScript, TypeScript, Java)";
 export const ACCEPT_ATTRIBUTE = ACCEPTED_EXTENSIONS.join(",");
 /** `NEXUS_KNOWLEDGE_MAX_UPLOAD_BYTES` default; the server stays authoritative. */
 export const MAX_UPLOAD_BYTES = 20 * 1_048_576;
@@ -118,6 +158,11 @@ export const MEDIA_TYPE_LABELS: Record<string, string> = {
   "text/plain": "Text",
   "text/html": "HTML",
   "text/csv": "CSV",
+  "text/x-python": "Python",
+  "text/javascript": "JavaScript",
+  "text/x-typescript": "TypeScript",
+  "text/x-tsx": "TypeScript (TSX)",
+  "text/x-java": "Java",
 };
 
 export function isInProgress(status: VersionStatus | undefined): boolean {
