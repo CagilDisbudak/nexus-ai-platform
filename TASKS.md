@@ -296,7 +296,8 @@ flags):**
       sandbox 51(+), worker 51 (87 %); Vitest 182; Playwright 8 passed + 3 opt-in skipped; Trivy fs clean (with
       `--offline-scan`: Maven Central answered 429 to the online scan; the only local finding is the git-ignored dev
       JWT key in `apps/control-plane/.nexus/`).
-- [ ] PR, CI, merge.
+- [~] PR #10 open (commit `20c2a0a`); CI has not started: GitHub Actions reported a major outage on 2026-12-07
+      (no runs created even after reopening the PR). Merge only after CI is green.
 
 **Known limitations (Phase 8):** runs act for the starter (a session-started run stops at sign-out; use an API key for
 long runs; service accounts cannot start runs); Kafka is a single node without authentication (development only);
