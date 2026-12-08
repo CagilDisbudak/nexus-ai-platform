@@ -13,18 +13,50 @@
 
 ---
 
-> **Project status: Phase 10 (optional AWS integration) implemented; Phase 11 next.** The control plane
-> (identity, tenancy, access control, audit, approvals, workflows, feature flags), the LLM gateway, the knowledge
-> engine (documents, eight retrieval strategies, the RAG Playground, evaluations, code intelligence), the agent engine
-> (multi-agent executions, skills, memory, the Agentic SDLC agents), the MCP integration hub, the sandbox runner, the
-> workflow bridge (Flowable) and worker, Kafka domain events, and the dashboard are implemented and tested. Not
-> verified with a real model yet: the end-to-end Agentic SDLC run (Phase 6) and the model-based retrieval strategies
-> and judge (Phase 7; see [ROADMAP.md](ROADMAP.md)). AWS integrations are optional and untested against AWS ([docs/cloud/aws.md](docs/cloud/aws.md)); Kubernetes arrives in Phase 11. Nothing
-> in this README describes functionality that does not exist yet unless it is explicitly marked as planned.
+> **Project status: all phases (0–11) are implemented.** [docs/completion-report.md](docs/completion-report.md)
+> checks every completion criterion with its evidence: 20 are met and 3 are partially met.
+>
+> The partially met criteria were not run end to end with a real model:
+> - the full Agentic SDLC run;
+> - the model-based retrieval strategies and the LLM judge.
+>
+> Also outstanding:
+> - **AWS:** the integrations are optional and untested against AWS ([docs/cloud/aws.md](docs/cloud/aws.md)).
+> - **Load testing:** deferred, so no load numbers are published.
+>
+> This README describes only functionality that exists.
 
 <p align="center">
   <img src="docs/assets/screenshots/02-overview.png" alt="NexusAI workspace overview with organization summary, AI gateway usage, and recent audit activity" width="900" />
 </p>
+
+## See it in action
+
+Recorded from the running application with synthetic data and the deterministic model provider, which the
+dashboard labels as simulated. To regenerate the recordings:
+
+```sh
+NEXUS_CAPTURE_GIFS=1 pnpm --dir apps/dashboard test:e2e readme-gifs && scripts/make-readme-gifs.sh
+```
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/gifs/01-tour.gif" alt="Moving through the dashboard's areas with the icon rail and the contextual sub-navigation" /><br /><sub><b>A tour of the dashboard.</b> The icon rail opens each area, and the sub-navigation lists its pages.</sub></td>
+    <td width="50%"><img src="docs/assets/gifs/02-command-palette.gif" alt="Opening the Playground from the command palette and streaming a response through the LLM gateway" /><br /><sub><b>The command palette (⌘K).</b> Jump to the Playground and stream a response through the gateway, with tokens, cost, and latency.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/gifs/03-knowledge-answer.gif" alt="Asking a knowledge base a question and receiving an answer with citations to the exact passages" /><br /><sub><b>Answers from your documents.</b> Each answer cites the passages it comes from.</sub></td>
+    <td width="50%"><img src="docs/assets/gifs/04-approval.gif" alt="A security reviewer approving the exact, hash-bound action requested by an MCP tool call" /><br /><sub><b>The approval center.</b> A security reviewer approves the exact, hash-bound action. The requester cannot approve their own request.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/gifs/05-code-intelligence.gif" alt="Browsing an analyzed repository: code viewer, interactive code graph, and summary" /><br /><sub><b>Code intelligence.</b> A Tree-sitter analysis shown as files, the code graph, and a summary.</sub></td>
+    <td width="50%"><img src="docs/assets/gifs/06-agents-and-skills.gif" alt="Agents with their run dialog, installed skills, and the MCP integrations page" /><br /><sub><b>Agents, skills, and MCP integrations.</b> Tools stay disabled until a person reviews them.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/gifs/07-language-and-theme.gif" alt="Switching the interface to Turkish and between dark and light themes" /><br /><sub><b>Interface options.</b> The interface switches between English and Turkish, and between dark and light themes.</sub></td>
+    <td width="50%"><img src="docs/assets/screenshots/24-rag-playground.png" alt="RAG Playground comparing retrieval strategies on one question" /><br /><sub><b>RAG Playground.</b> Retrieval strategies compared side by side on one question.</sub></td>
+  </tr>
+</table>
 
 ## Why NexusAI
 
@@ -76,15 +108,19 @@ giving up control. NexusAI is designed around that constraint:
 | Access control | Eight system roles, granular `resource:action` permissions, organization- and workspace-scoped role assignments, escalation prevention, last-administrator protection, platform administrators without implicit tenant access |
 | API keys | Personal keys with scopes limited to the owner's permissions, optional workspace binding, expiry, revocation; secrets stored as keyed hashes |
 | Audit | Append-only audit trail (API, ORM guard, PostgreSQL trigger), keyed integrity hashes, redaction, retention purge, filtered queries |
+| Deployment | Docker Compose profiles for development (core, enterprise, observability) and a Helm chart for Kubernetes: hardened pods, probes, rolling updates, HPAs, PodDisruptionBudgets, and default-deny network policies ([docs/operations/kubernetes.md](docs/operations/kubernetes.md), ADR-0044) |
 | Platform | Structured JSON logs with correlation IDs, RFC 9457 problem details, OpenAPI schema, health probes, hardened containers, CI with security scanning |
-| Dashboard | Sign-in, onboarding, organization and workspace switching, members and roles, workspaces, API keys, audit log, sessions and security settings; model providers and models, a streaming Playground, LLM usage and budgets; knowledge bases with uploads, ingestion progress, versions, chunks, and an Ask panel with clickable citations; agents, executions with a live timeline and controls, skills, and memory review; MCP integrations and tool review, the approval center, service accounts, and invitations; repositories with a Monaco code viewer, code graph, impact, search, and summary; the SDLC workspace (stages, sandbox files, diff, tests, security findings, plan, report) |
+| Dashboard | Icon rail with contextual sub-navigation, a command palette (⌘K), light and dark themes, an English and Turkish interface, and an overview built from live platform data (ADR-0045). Sign-in, onboarding, organization and workspace switching, members and roles, workspaces, API keys, audit log, sessions and security settings; model providers and models, a streaming Playground, LLM usage and budgets; knowledge bases with uploads, ingestion progress, versions, chunks, and an Ask panel with clickable citations; agents, executions with a live timeline and controls, skills, and memory review; MCP integrations and tool review, the approval center, service accounts, and invitations; repositories with a Monaco code viewer, code graph, impact, search, and summary; the SDLC workspace (stages, sandbox files, diff, tests, security findings, plan, report) |
 
 ### Screenshots
 
 Captured from the running application with synthetic data
 (`NEXUS_CAPTURE_SCREENSHOTS=1 pnpm --dir apps/dashboard test:e2e readme-screenshots` regenerates them). The
-Playground, knowledge answers, and the agent executions are real output from a local model (Qwen 3.6 35B-A3B in
-LM Studio).
+Playground, knowledge answers, and agent executions are real output from a local model (Qwen 3.6 35B-A3B in LM
+Studio).
+
+Those model-based screenshots and the workflow screenshots still show the previous dashboard frame. Every other
+screenshot shows the current design.
 
 <table>
   <tr>
@@ -374,13 +410,20 @@ Acceptance criteria for every phase are listed in [ROADMAP.md](ROADMAP.md); curr
 - The OpenAI, Anthropic, Gemini, and Bedrock providers are configured through LiteLLM but have not been
   verified against live accounts. Local inference was verified with LM Studio.
 - Circuit-breaker and latency state is kept per gateway process. Shared state for several replicas is
-  planned for Phase 11. Response caching is not implemented yet.
+  not implemented. Response caching is not implemented yet.
 - Adding a member directly by email still reveals whether the email is registered; invitation links avoid this.
 - Email verification and password reset require a notification service (planned).
 - Audit integrity hashes detect modified rows but not deletion by a database superuser; export to write-once
-  storage is planned for Phase 11.
+  storage is not implemented.
 - The enterprise profile (Kafka, Elasticsearch, Neo4j, Flowable) needs about 4 GB more memory than the core
   environment.
+- **Kubernetes chart:**
+  - It covers the core services only.
+  - Network policies need a CNI that enforces them, and egress is not restricted.
+  - The sandbox runner needs a Docker Engine or gVisor/Kata.
+- **Not implemented:** OIDC single sign-on and PostgreSQL row-level security. Both were evaluated as follow-ups
+  ([hardening evaluation](docs/security/hardening-evaluation.md)).
+- **Load testing:** not measured. See [docs/operations/load-testing.md](docs/operations/load-testing.md).
 
 ## Contributing
 
@@ -389,5 +432,5 @@ described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE) for original NexusAI code. Third-party dependencies remain under their own licenses; a full
-license inventory will be published before the first release.
+[MIT](LICENSE) for original NexusAI code. Third-party dependencies remain under their own licenses. The license inventory is in
+[docs/legal/third-party.md](docs/legal/third-party.md).

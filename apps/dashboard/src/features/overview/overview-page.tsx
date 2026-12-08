@@ -1,353 +1,200 @@
-import { useQuery } from "@tanstack/react-query";
 import {
-  ActivityIcon,
+  ArrowRightIcon,
+  BotIcon,
   BoxesIcon,
-  CheckCircle2Icon,
-  CircleIcon,
-  KeyRoundIcon,
-  ServerIcon,
-  ShieldCheckIcon,
-  UsersIcon,
+  LibraryBigIcon,
+  MessageSquareTextIcon,
+  SearchIcon,
+  StampIcon,
 } from "lucide-react";
-import type * as React from "react";
 import { Link, Navigate, useParams } from "react-router";
 
-import { ClassificationBadge, HealthBadge, OutcomeBadge } from "@/components/common/badges";
-import { Mono } from "@/components/common/mono";
-import { PageHeader } from "@/components/common/page-header";
-import { EmptyState, ErrorState } from "@/components/common/states";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ClassificationBadge } from "@/components/common/badges";
+import { EmptyState } from "@/components/common/states";
+import { PALETTE_SHORTCUT } from "@/components/layout/shell-data";
+import { Button } from "@/components/ui/button";
 import { useOrg } from "@/features/organizations/org-context";
-import { GatewayCard } from "@/features/overview/gateway-card";
-import { api, queryKeys } from "@/lib/api/endpoints";
-import { cn, formatDate, formatRelative } from "@/lib/utils";
+import {
+  ApprovalsCard,
+  AuditCard,
+  ExecutionsCard,
+  HealthCard,
+  KpiStrip,
+  SetupCard,
+  TrafficCard,
+} from "@/features/overview/overview-cards";
+import { type OverviewData, useOverviewData } from "@/features/overview/overview-data";
+import { PlatformFlow } from "@/features/overview/platform-flow";
+import type { Workspace } from "@/lib/api/types";
+import { useAuthStore } from "@/lib/auth/store";
+import { CLASSIFICATION_LABELS } from "@/lib/permissions";
+import { type I18n, useI18n } from "@/lib/i18n";
+import { useUiStore } from "@/lib/ui-store";
 
-function Stat({
-  icon: Icon,
-  label,
-  value,
-  hint,
-}: {
-  icon: typeof UsersIcon;
-  label: string;
-  value: React.ReactNode;
-  hint?: string;
-}) {
+function greeting(hour: number): string {
+  if (hour < 5) return "Good evening";
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+/** One sentence built only from what the caller can see; facts still loading are left out. */
+function summary(data: OverviewData, i18n: I18n): string {
+  const { t, tp } = i18n;
+  const parts: string[] = [];
+  const status = data.health.isError ? "unreachable" : data.health.data?.status;
+  if (status === "up") parts.push(t("Everything is running normally."));
+  else if (status === "degraded") parts.push(t("Some services are degraded."));
+  else if (status === "down") parts.push(t("A service is down."));
+  else if (status === "unreachable") parts.push(t("The control plane cannot be reached."));
+  const running = data.running.data?.count;
+  if (data.access.agents && running !== undefined && running > 0)
+    parts.push(tp(running, "One agent run is in progress.", "{count} agent runs are in progress."));
+  const pending = data.approvals.data?.count;
+  if (data.approvals.enabled && pending !== undefined)
+    parts.push(
+      pending === 0
+        ? t("Nothing is waiting on you.")
+        : tp(pending, "One decision is waiting on you.", "{count} decisions are waiting on you."),
+    );
+  return parts.join(" ");
+}
+
+function QuickLink({ to, icon: Icon, label }: { to: string; icon: typeof BotIcon; label: string }) {
   return (
-    <Card>
-      <CardContent className="flex items-start justify-between gap-3 pt-5">
-        <div className="space-y-1">
-          <p className="text-xs font-medium text-muted-foreground">{label}</p>
-          <div className="text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
-          {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    <Link
+      to={to}
+      className="inline-flex h-8 items-center gap-2 rounded-full border bg-card px-3 text-[12.5px] text-fg-2 shadow-card transition-[border-color,color,transform] duration-200 hover:-translate-y-px hover:border-line-strong hover:text-foreground"
+    >
+      <Icon className="size-3.5 text-muted-foreground" />
+      {label}
+    </Link>
+  );
+}
+
+function Overview({ workspace }: { workspace: Workspace }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const { organization, orgPath } = useOrg();
+  const user = useAuthStore((state) => state.user);
+  const openPalette = useUiStore((state) => state.setPaletteOpen);
+  const data = useOverviewData(workspace);
+  const firstName = (user?.display_name || user?.email || "").trim().split(/\s+/)[0] ?? "";
+  const ws = (suffix: string) => orgPath(`w/${workspace.slug}/${suffix}`);
+  const pending = data.approvals.data?.count ?? 0;
+
+  return (
+    <>
+      <header className="space-y-3">
+        <div className="flex nx-rise flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <p className="truncate font-mono text-[11.5px] tracking-[0.06em] text-muted-foreground">
+              {organization.name} / {workspace.name}
+            </p>
+            <ClassificationBadge
+              value={workspace.data_classification}
+              label={t(CLASSIFICATION_LABELS[workspace.data_classification])}
+            />
+          </div>
+          {data.access.agents && (
+            <Button asChild size="sm">
+              <Link to={ws("agents")}>
+                <BotIcon /> {t("Run an agent")}
+              </Link>
+            </Button>
+          )}
         </div>
-        <span className="flex size-8 items-center justify-center rounded-md bg-muted">
-          <Icon className="size-4 text-muted-foreground" />
-        </span>
-      </CardContent>
-    </Card>
+        <h1
+          className="nx-rise text-[clamp(1.75rem,1.2rem+1.6vw,2.6rem)] leading-[1.1] font-semibold tracking-[-0.035em]"
+          style={{ animationDelay: "60ms" }}
+        >
+          {firstName
+            ? t("{greeting}, {name}.", {
+                greeting: t(greeting(new Date().getHours())),
+                name: firstName,
+              })
+            : `${t(greeting(new Date().getHours()))}.`}
+        </h1>
+        <p className="max-w-2xl nx-rise text-[15px] text-fg-2" style={{ animationDelay: "100ms" }}>
+          {summary(data, i18n) ||
+            workspace.description ||
+            t("Here is what is happening in this workspace.")}
+        </p>
+      </header>
+
+      <div className="nx-rise space-y-3" style={{ animationDelay: "140ms" }}>
+        <button
+          type="button"
+          onClick={() => openPalette(true)}
+          className="group flex h-14 w-full items-center gap-3 rounded-2xl border bg-card px-5 text-left shadow-card transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-pop focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <SearchIcon className="size-[18px] text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate text-[15px] text-muted-foreground">
+            {t("Jump to a page, switch workspace, or change a preference…")}
+          </span>
+          <kbd className="rounded-md border bg-muted px-2 font-mono text-[11px] leading-6 text-muted-foreground">
+            {PALETTE_SHORTCUT}
+          </kbd>
+        </button>
+        <div className="flex flex-wrap gap-2">
+          {data.access.knowledge && (
+            <QuickLink to={ws("knowledge")} icon={LibraryBigIcon} label={t("Ask your knowledge")} />
+          )}
+          {data.access.invoke && (
+            <QuickLink
+              to={ws("playground")}
+              icon={MessageSquareTextIcon}
+              label={t("Try a model")}
+            />
+          )}
+          {data.approvals.enabled && pending > 0 && (
+            <QuickLink to={orgPath("approvals")} icon={StampIcon} label={t("Review approvals")} />
+          )}
+          <QuickLink to={orgPath("workspaces")} icon={BoxesIcon} label={t("Manage workspaces")} />
+        </div>
+      </div>
+
+      <PlatformFlow data={data} workspace={workspace} />
+      <KpiStrip data={data} />
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <TrafficCard data={data} />
+        <HealthCard data={data} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <ExecutionsCard data={data} workspace={workspace} />
+        <ApprovalsCard data={data} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <AuditCard data={data} />
+        <SetupCard data={data} />
+      </div>
+    </>
   );
 }
 
 export function OverviewPage() {
   const { workspaceSlug } = useParams();
   const org = useOrg();
-  const { organization, workspaces, can, orgPath } = org;
-  const workspace = workspaces.find((item) => item.slug === workspaceSlug);
-
-  const detail = useQuery({
-    queryKey: queryKeys.workspace(workspace?.id ?? ""),
-    queryFn: () => api.workspace(workspace?.id ?? ""),
-    enabled: Boolean(workspace),
-  });
-  const apiKeys = useQuery({
-    queryKey: queryKeys.apiKeys(organization.id),
-    queryFn: () => api.apiKeys(organization.id),
-  });
-  const health = useQuery({
-    queryKey: queryKeys.systemHealth,
-    queryFn: api.systemHealth,
-    refetchInterval: 30_000,
-  });
-  const canReadAudit = can("audit:read");
-  const recent = useQuery({
-    queryKey: queryKeys.audit(organization.id, { limit: 8 }),
-    queryFn: () => api.auditEvents(organization.id, { limit: 8 }),
-    enabled: canReadAudit,
-  });
-
+  const { t } = useI18n();
+  const workspace = org.workspaces.find((item) => item.slug === workspaceSlug);
   if (!workspace) {
-    if (workspaces[0]) return <Navigate to={org.workspacePath(workspaces[0])} replace />;
+    const first = org.workspaces[0];
+    if (first) return <Navigate to={org.workspacePath(first)} replace />;
     return (
       <EmptyState
         icon={BoxesIcon}
-        title="No accessible workspace"
-        description="Ask an Organization Administrator to grant you access to a workspace."
+        title={t("No accessible workspace")}
+        description={t("Ask an Organization Administrator to grant you access to a workspace.")}
+        action={
+          <Button asChild variant="outline">
+            <Link to={org.orgPath("workspaces")}>
+              {t("Workspaces")} <ArrowRightIcon />
+            </Link>
+          </Button>
+        }
       />
     );
   }
-
-  const checklist = [
-    { label: "Create your organization", done: true, to: orgPath("settings/organization") },
-    { label: "Invite a teammate", done: organization.member_count > 1, to: orgPath("members") },
-    {
-      label: "Create an API key",
-      done: (apiKeys.data?.count ?? 0) > 0,
-      to: orgPath("settings/api-keys"),
-    },
-    {
-      label: "Add another workspace",
-      done: organization.workspace_count > 1,
-      to: orgPath("workspaces"),
-    },
-  ];
-  const completed = checklist.filter((item) => item.done).length;
-
-  return (
-    <>
-      <PageHeader
-        eyebrow={
-          <span className="flex items-center gap-2">
-            Workspace
-            {workspace.is_default && <Badge variant="secondary">Default</Badge>}
-          </span>
-        }
-        title={workspace.name}
-        description={workspace.description || "No description yet."}
-        actions={
-          <>
-            <ClassificationBadge value={workspace.data_classification} />
-            <Mono>{workspace.slug}</Mono>
-          </>
-        }
-      />
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat
-          icon={UsersIcon}
-          label="Members"
-          value={organization.member_count}
-          hint={`in ${organization.name}`}
-        />
-        <Stat
-          icon={BoxesIcon}
-          label="Workspaces"
-          value={organization.workspace_count}
-          hint="in this organization"
-        />
-        <Stat
-          icon={KeyRoundIcon}
-          label={can("api_key:read") ? "API keys" : "Your API keys"}
-          value={
-            apiKeys.isPending ? <Skeleton className="h-7 w-10" /> : (apiKeys.data?.count ?? "—")
-          }
-          hint={can("api_key:read") ? "across the organization" : "visible to you"}
-        />
-        <Stat
-          icon={ShieldCheckIcon}
-          label="Your roles"
-          value={organization.my_roles.length}
-          hint={
-            organization.my_roles.map((role) => role.role_name).join(", ") ||
-            "Baseline member access"
-          }
-        />
-      </div>
-
-      {(can("model:read") || can("usage:read")) && (
-        <GatewayCard
-          playgroundPath={
-            detail.data?.my_permissions.includes("model:invoke")
-              ? orgPath(`w/${workspace.slug}/playground`)
-              : null
-          }
-        />
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <div className="space-y-1">
-              <CardTitle>Recent activity</CardTitle>
-              <CardDescription>Latest audit events in {organization.name}.</CardDescription>
-            </div>
-            {canReadAudit && (
-              <Link
-                to={orgPath("audit")}
-                className="text-xs font-medium text-primary hover:underline"
-              >
-                View audit log
-              </Link>
-            )}
-          </CardHeader>
-          <CardContent>
-            {!canReadAudit ? (
-              <EmptyState
-                icon={ActivityIcon}
-                title="Activity is restricted"
-                description="Viewing audit events requires the audit:read permission."
-                className="py-8"
-              />
-            ) : recent.isPending ? (
-              <div className="space-y-2">
-                {Array.from({ length: 5 }, (_, index) => (
-                  <Skeleton key={index} className="h-9" />
-                ))}
-              </div>
-            ) : recent.isError ? (
-              <ErrorState error={recent.error} onRetry={() => void recent.refetch()} />
-            ) : recent.data.results.length === 0 ? (
-              <EmptyState icon={ActivityIcon} title="No activity yet" className="py-8" />
-            ) : (
-              <ul className="divide-y">
-                {recent.data.results.map((event) => (
-                  <li key={event.id} className="flex items-center gap-3 py-2.5">
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-mono text-[12.5px]">{event.action}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {event.actor.label || event.actor.type}
-                      </span>
-                    </span>
-                    <OutcomeBadge value={event.outcome} />
-                    <span className="w-24 shrink-0 text-right text-xs text-muted-foreground">
-                      {formatRelative(event.occurred_at)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div className="space-y-1">
-              <CardTitle>Getting started</CardTitle>
-              <CardDescription>
-                {completed} of {checklist.length} complete
-              </CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-primary transition-all"
-                style={{ width: `${(completed / checklist.length) * 100}%` }}
-              />
-            </div>
-            <ul className="space-y-1">
-              {checklist.map((item) => (
-                <li key={item.label}>
-                  <Link
-                    to={item.to}
-                    className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm hover:bg-accent"
-                  >
-                    {item.done ? (
-                      <CheckCircle2Icon className="size-4 text-primary" />
-                    ) : (
-                      <CircleIcon className="size-4 text-muted-foreground" />
-                    )}
-                    <span className={cn(item.done && "text-muted-foreground line-through")}>
-                      {item.label}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <div className="space-y-1">
-              <CardTitle>Your access in this workspace</CardTitle>
-              <CardDescription>
-                Effective permissions computed by the control plane.
-              </CardDescription>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-wrap gap-2">
-              {organization.my_roles.length === 0 && (
-                <span className="text-sm text-muted-foreground">No organization-wide roles.</span>
-              )}
-              {organization.my_roles.map((role) => (
-                <Badge key={role.id} variant="outline">
-                  {role.role_name}
-                  <span className="text-muted-foreground">
-                    ·{" "}
-                    {role.scope_type === "organization"
-                      ? "organization-wide"
-                      : (workspaces.find((w) => w.id === role.workspace_id)?.name ?? "workspace")}
-                  </span>
-                </Badge>
-              ))}
-            </div>
-            {detail.isPending ? (
-              <Skeleton className="h-16" />
-            ) : detail.isError ? (
-              <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {detail.data.my_permissions.map((permission) => (
-                  <code
-                    key={permission}
-                    className="rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-[11.5px]"
-                  >
-                    {permission}
-                  </code>
-                ))}
-              </div>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Created {formatDate(workspace.created_at)} · ID <Mono>{workspace.id}</Mono>
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div className="space-y-1">
-              <CardTitle>Service health</CardTitle>
-              <CardDescription>Control plane and its dependencies.</CardDescription>
-            </div>
-            {health.data && <HealthBadge value={health.data.status} />}
-          </CardHeader>
-          <CardContent>
-            {health.isPending ? (
-              <div className="space-y-2">
-                <Skeleton className="h-8" />
-                <Skeleton className="h-8" />
-              </div>
-            ) : health.isError ? (
-              <ErrorState error={health.error} onRetry={() => void health.refetch()} />
-            ) : (
-              <ul className="space-y-2">
-                {Object.entries(health.data.components).map(([name, component]) => (
-                  <li key={name} className="flex items-center gap-3 rounded-md border px-3 py-2">
-                    <ServerIcon className="size-4 text-muted-foreground" />
-                    <span className="flex-1 text-sm capitalize">{name}</span>
-                    {component.latency_ms !== undefined && (
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {component.latency_ms} ms
-                      </span>
-                    )}
-                    <HealthBadge value={component.status} />
-                  </li>
-                ))}
-                <li className="pt-1 text-xs text-muted-foreground">
-                  Version <Mono>{health.data.version}</Mono> · checked{" "}
-                  {formatRelative(health.data.checked_at)}
-                </li>
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    </>
-  );
+  return <Overview key={workspace.id} workspace={workspace} />;
 }

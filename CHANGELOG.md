@@ -52,6 +52,35 @@ All notable changes to this project are documented here. The format follows
   scans, end-to-end tests, dependency review, and filesystem scanning (actions pinned to commit SHAs);
   Dependabot configuration; pre-commit hooks.
 
+### Added — Phase 11 (production hardening and release)
+- Helm chart `deploy/helm/nexusai` for the core services, with optional bundled evaluation infrastructure. Pods are
+  hardened (non-root, read-only filesystem, seccomp, no capabilities, ServiceAccounts without tokens). The chart
+  sets probes, rolling updates with a drain, migrations in an init container, HPAs, PodDisruptionBudgets, and
+  default-deny network policies (ADR-0044, `docs/operations/kubernetes.md`).
+- Security hardening evaluation: PostgreSQL row-level security and OIDC are recorded as follow-ups
+  (`docs/security/hardening-evaluation.md`).
+- Third-party license inventory for Python and dashboard dependencies (`docs/legal/`).
+- Project completion report against the brief's §37 (`docs/completion-report.md`).
+- A Locust scenario and load-testing method (`tests/load/`, `docs/operations/load-testing.md`). It has not been run,
+  so no results are published.
+- README GIFs recorded from the running application (`e2e/readme-gifs.spec.ts`, `scripts/make-readme-gifs.sh`), and
+  refreshed screenshots.
+
+### Changed — Dashboard redesign (ADR-0045)
+- New application frame: an always-dark icon rail of areas, a contextual sub-navigation with the organization and
+  workspace switchers, a sticky glass top bar (breadcrumbs, health, pending approvals, language, theme), a status
+  line (motion switch, version, dependency latencies), and a mobile sheet with every area.
+- Command palette (⌘K / Ctrl+K): every permitted page, workspace switching, theme, language, and motion.
+- "Midnight & Paper" design tokens for light and dark themes, mapped onto the shadcn/ui roles; color is reserved for
+  meaning (live, model work, waiting on a person, failed).
+- New NexusAI mark, wordmark, favicon, and README mark.
+- Redesigned overview built only from real data: greeting and state summary, command bar, live platform flow,
+  KPIs, gateway traffic, system and provider health, recent executions, pending approvals, audit trail, setup or
+  access. Queries the caller cannot read are not sent.
+- Turkish interface (`src/lib/i18n`): English source strings, Turkish dictionary, locale-aware numbers and relative
+  times, and a unit test that fails on untranslated strings. The shell and the overview are translated.
+- End-to-end tests navigate through the rail and the sub-navigation (`e2e/support/navigation.ts`).
+
 ### Added — Phase 10 (optional AWS integration)
 - Bedrock in the LLM gateway: region from provider settings, IAM role (default credential chain) or Bedrock API key,
   live `ListFoundationModels` discovery with capability mapping (ADR-0043).
