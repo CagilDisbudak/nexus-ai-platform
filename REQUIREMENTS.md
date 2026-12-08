@@ -31,7 +31,7 @@ a decision that is explained in an ADR.
 | PRD-002 | The default local installation runs without any cloud account or paid API key. | MUST | P1 |
 | PRD-003 | The primary end-to-end demonstration is the Agentic SDLC workflow (DEMO-001), visible in the UI in real time. | MUST | P6 |
 | PRD-004 | The product is original: no copied proprietary interfaces or implementations of Dify, n8n, LangSmith, Langfuse, Cursor, LiteLLM, or Flowable. | MUST | all |
-| PRD-005 | All source code, comments, documentation, API descriptions, and UI text are written in professional English. | MUST | all |
+| PRD-005 | All source code, comments, documentation, API descriptions, and UI text are written in professional English. The dashboard additionally offers a Turkish translation of its English UI text (ADR-0045). | MUST | all |
 | PRD-006 | Original code is MIT-licensed; third-party licenses are inventoried and verified compatible before release. | MUST | P11 |
 | PRD-007 | Repository name `nexus-ai-platform`; tagline "From business requirements to intelligent execution." | MUST | P0 |
 

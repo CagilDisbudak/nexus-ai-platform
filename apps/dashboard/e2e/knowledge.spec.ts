@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { openModule } from "./support/navigation";
+
 // Registration is rate limited per client IP; each run registers one account.
 const PASSWORD = "Correct-Horse-Battery-Staple-2026";
 
@@ -34,9 +36,7 @@ test("create a knowledge base, upload a document, and get cited answers or an ex
   await page.getByLabel("Organization name").fill(`E2E Knowledge ${stamp}`);
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page).toHaveURL(new RegExp(`/o/e2e-knowledge-${stamp}/w/default/overview$`));
-
-  const nav = page.getByRole("navigation", { name: "Main" });
-  await nav.getByRole("link", { name: "Knowledge" }).click();
+  await openModule(page, "Knowledge");
   await expect(page.getByRole("heading", { level: 1, name: "Knowledge" })).toBeVisible();
   await expect(page.getByText("No knowledge bases yet")).toBeVisible();
 
