@@ -21,7 +21,8 @@ test("register, create an organization, open its default workspace, and sign out
   await page.getByRole("button", { name: "Create organization" }).click();
 
   await expect(page).toHaveURL(new RegExp(`/o/e2e-org-${stamp}/w/default/overview$`));
-  await expect(page.getByRole("heading", { level: 1, name: "Default" })).toBeVisible();
+  // The overview greets the user by first name ("Good morning, End.").
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/, End\.$/);
   await expect(page.getByText("Getting started")).toBeVisible();
 
   await page.getByRole("link", { name: "Team members" }).click();

@@ -1,0 +1,12 @@
+{{- /* The edge's NGINX configuration with Kubernetes DNS: kube-dns as resolver, fully qualified service names. */ -}}
+{{- $ns := .Release.Namespace -}}
+{{- $config := .Files.Get "files/nginx.conf" | replace "resolver 127.0.0.11" "resolver kube-dns.kube-system.svc.cluster.local" -}}
+{{- $config = regexReplaceAll "http://([a-z-]+):([0-9]+);" $config (printf "http://${1}.%s.svc.cluster.local:${2};" $ns) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edge-config
+  labels: {{- include "nexusai.labels" . | nindent 4 }}
+data:
+  nginx.conf: |
+{{ $config | indent 4 }}

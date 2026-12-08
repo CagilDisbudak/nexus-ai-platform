@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { openModule } from "./support/navigation";
+
 /**
  * Phase 2 acceptance criterion 1 against a real local model. Opt-in: it needs LM Studio on the host.
  *
@@ -34,10 +36,9 @@ test("configure an LM Studio model in the dashboard, stream a real answer, and i
   await page.getByLabel("Organization name").fill(`E2E LM Studio ${stamp}`);
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page).toHaveURL(new RegExp(`/o/e2e-lm-studio-${stamp}/w/default/overview$`));
-  const nav = page.getByRole("navigation", { name: "Main" });
 
   // Configure the provider through the dashboard.
-  await nav.getByRole("link", { name: "Model providers" }).click();
+  await openModule(page, "Model providers");
   await page.getByRole("button", { name: "Add provider" }).first().click();
   const providerDialog = page.getByRole("dialog", { name: "Add model provider" });
   await providerDialog.getByRole("combobox", { name: "Provider type" }).click();
@@ -63,7 +64,7 @@ test("configure an LM Studio model in the dashboard, stream a real answer, and i
   );
 
   // Send a real request from the Playground and watch it stream.
-  await nav.getByRole("link", { name: "Playground" }).click();
+  await openModule(page, "Playground");
   await page.getByRole("combobox", { name: "Model" }).click();
   await page.getByRole("option", { name: alias, exact: true }).click();
   await page.getByRole("combobox", { name: "Reasoning" }).click();
@@ -85,7 +86,7 @@ test("configure an LM Studio model in the dashboard, stream a real answer, and i
   await expect(answer.getByText("Time to first token")).toBeVisible();
 
   // The request is recorded with its usage and labeled cost.
-  await nav.getByRole("link", { name: "LLM usage" }).click();
+  await openModule(page, "LLM usage");
   const usageRow = page.getByRole("row").filter({ hasText: alias }).filter({ hasText: "Streamed" });
   await expect(usageRow).toHaveCount(1);
   await expect(usageRow).toContainText("Succeeded");

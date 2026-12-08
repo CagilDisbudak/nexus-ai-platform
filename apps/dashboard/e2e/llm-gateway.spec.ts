@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { openModule } from "./support/navigation";
+
 // Registration is rate limited per client IP; each run registers one account.
 const PASSWORD = "Correct-Horse-Battery-Staple-2026";
 
@@ -17,12 +19,10 @@ test("add a simulated provider and model, stream a Playground message, and find 
   await page.getByLabel("Organization name").fill(`E2E LLM ${stamp}`);
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page).toHaveURL(new RegExp(`/o/e2e-llm-${stamp}/w/default/overview$`));
-  await expect(page.getByText("AI gateway")).toBeVisible();
-
-  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(page.getByText("Gateway traffic")).toBeVisible();
 
   // Model providers: a deterministic provider, slowed down so streaming is observable.
-  await nav.getByRole("link", { name: "Model providers" }).click();
+  await openModule(page, "Model providers");
   await expect(page.getByRole("heading", { level: 1, name: "Model providers" })).toBeVisible();
   await expect(page.getByText("No model providers yet")).toBeVisible();
   await page.getByRole("button", { name: "Add provider" }).first().click();
@@ -47,7 +47,7 @@ test("add a simulated provider and model, stream a Playground message, and find 
   await expect(modelRow).toContainText("Not priced");
 
   // Playground: the answer streams in, labeled as simulated, with usage and timing.
-  await nav.getByRole("link", { name: "Playground" }).click();
+  await openModule(page, "Playground");
   await expect(page.getByRole("heading", { level: 1, name: "Playground" })).toBeVisible();
   await page.getByRole("textbox", { name: "Message" }).fill(prompt);
   await page.getByRole("button", { name: "Send" }).click();
@@ -65,7 +65,7 @@ test("add a simulated provider and model, stream a Playground message, and find 
   await expect(answer.getByText("Time to first token")).toBeVisible();
 
   // LLM usage lists the streamed request.
-  await nav.getByRole("link", { name: "LLM usage" }).click();
+  await openModule(page, "LLM usage");
   await expect(page.getByRole("heading", { level: 1, name: "LLM usage" })).toBeVisible();
   const usageRow = page
     .getByRole("row")

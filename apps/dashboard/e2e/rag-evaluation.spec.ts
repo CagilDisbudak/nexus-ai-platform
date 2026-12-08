@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 
 import { expect, test } from "@playwright/test";
 
+import { openModule } from "./support/navigation";
+
 // Registration is rate limited per client IP; each run registers one account.
 const PASSWORD = "Correct-Horse-Battery-Staple-2026";
 
@@ -20,10 +22,9 @@ test("install the benchmark, evaluate retrieval strategies, export the results, 
   await page.getByLabel("Organization name").fill(`E2E RAG ${stamp}`);
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page).toHaveURL(new RegExp(`/o/e2e-rag-${stamp}/w/default/overview$`));
-  const nav = page.getByRole("navigation", { name: "Main" });
 
   // The bundled benchmark: a knowledge base of synthetic policies and 30 labeled questions.
-  await nav.getByRole("link", { name: "Evaluations" }).click();
+  await openModule(page, "Evaluations");
   await expect(page.getByRole("heading", { level: 1, name: "Evaluations" })).toBeVisible();
   await page.getByRole("button", { name: "Install the banking policies sample" }).click();
   await expect(page.getByRole("list", { name: "Datasets" })).toContainText("30 items");
