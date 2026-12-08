@@ -80,6 +80,7 @@ All notable changes to this project are documented here. The format follows
 - Turkish interface (`src/lib/i18n`): English source strings, Turkish dictionary, locale-aware numbers and relative
   times, and a unit test that fails on untranslated strings. The shell and the overview are translated.
 - End-to-end tests navigate through the rail and the sub-navigation (`e2e/support/navigation.ts`).
+- Fixed: workflow run pages (`…/workflow-runs/:id`) now highlight the Workflows area. They had fallen back to Workspace.
 
 ### Added — Phase 10 (optional AWS integration)
 - Bedrock in the LLM gateway: region from provider settings, IAM role (default credential chain) or Bedrock API key,
