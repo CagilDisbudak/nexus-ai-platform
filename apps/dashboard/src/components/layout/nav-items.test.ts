@@ -38,12 +38,13 @@ describe("buildNavigation", () => {
   });
 
   it("finds the area owning a path, preferring the longest match", () => {
-    const areas = buildNavigation(orgContextValue([]), new Set(["agent:read"]));
+    const areas = buildNavigation(orgContextValue([]), new Set(["agent:read", "workflow:read"]));
     const at = (path: string) => {
       const { area, item } = findActive(areas, path);
       return [area?.key, item?.label];
     };
     expect(at("/o/acme/w/default/executions/0193")).toEqual(["agents", "Executions"]);
+    expect(at("/o/acme/w/default/workflow-runs/0193")).toEqual(["workflows", "Workflows"]);
     expect(at("/o/acme/settings/api-keys")).toEqual(["settings", "API keys"]);
     expect(at("/o/acme/w/default/overview")).toEqual(["workspace", "Overview"]);
     expect(at("/o/acme/unknown")).toEqual(["workspace", undefined]);
