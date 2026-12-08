@@ -119,9 +119,6 @@ Captured from the running application with synthetic data
 Playground, knowledge answers, and agent executions are real output from a local model (Qwen 3.6 35B-A3B in LM
 Studio).
 
-Those model-based screenshots and the workflow screenshots still show the previous dashboard frame. Every other
-screenshot shows the current design.
-
 <table>
   <tr>
     <td width="50%"><img src="docs/assets/screenshots/26-workflow-editor.png" alt="Workflow editor with a node library, a React Flow canvas of a payment exception review, and the Human Approval node's configuration" /><br /><sub>Workflow editor: node library, canvas, validation, and node configuration</sub></td>
