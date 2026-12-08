@@ -20,10 +20,7 @@ Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started
    - OIDC single sign-on;
    - restricted egress;
    - network policies verified on a CNI that enforces them.
-4. **README screenshots in the previous dashboard frame:**
-   - real-model screenshots 10, 13, 14, and 20 (need LM Studio);
-   - workflow screenshots 26 and 27 (need `make up-enterprise`).
-5. **Pending user decision:** the `Security / Dependency review` job fails with HTTP 403 on this private repository.
+4. **Pending user decision:** the `Security / Dependency review` job fails with HTTP 403 on this private repository.
 
 ---
 
@@ -34,8 +31,9 @@ Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started
 - [x] Security hardening evaluation (`docs/security/hardening-evaluation.md`).
 - [x] License inventory (`docs/legal/`).
 - [x] Dashboard redesign: shell, command palette, Turkish localization, new overview (ADR-0045, by the user).
-- [x] README GIFs (`e2e/readme-gifs.spec.ts` and `scripts/make-readme-gifs.sh`, 7 recordings) and refreshed
-      screenshots.
+- [x] README GIFs (`e2e/readme-gifs.spec.ts` and `scripts/make-readme-gifs.sh`, 7 recordings) and all 27 screenshots
+      refreshed in the new design. The model-based screenshots use Qwen 3.6 35B-A3B in LM Studio, and the workflow
+      screenshots use the enterprise profile (2026-12-08).
 - [x] Completion report against brief §37 (`docs/completion-report.md`).
 - [!] Load test: the scenario is written, but measurement was deferred by the user.
 

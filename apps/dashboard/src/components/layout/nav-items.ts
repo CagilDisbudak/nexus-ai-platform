@@ -32,6 +32,8 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   to: string;
+  /** Other path prefixes owned by this item, such as detail pages outside its own path. */
+  also?: string[];
 }
 
 export type AreaKey =
@@ -84,7 +86,12 @@ export function buildNavigation(
 
   const workflows: NavItem[] = [];
   if (workspace && on("workflows") && has("workflow:read"))
-    workflows.push({ label: "Workflows", icon: WorkflowIcon, to: ws("workflows") });
+    workflows.push({
+      label: "Workflows",
+      icon: WorkflowIcon,
+      to: ws("workflows"),
+      also: [ws("workflow-runs")],
+    });
   if (workspace && has("integration:read"))
     workflows.push({ label: "Integrations", icon: PlugIcon, to: ws("integrations") });
 
@@ -151,11 +158,12 @@ export function findActive(
   areas: readonly NavArea[],
   pathname: string,
 ): { area: NavArea | undefined; item: NavItem | undefined } {
-  let best: { area: NavArea; item: NavItem } | undefined;
+  let best: { area: NavArea; item: NavItem; length: number } | undefined;
   for (const area of areas)
     for (const item of area.items)
-      if (matches(pathname, item.to) && (!best || item.to.length > best.item.to.length))
-        best = { area, item };
+      for (const to of [item.to, ...(item.also ?? [])])
+        if (matches(pathname, to) && (!best || to.length > best.length))
+          best = { area, item, length: to.length };
   // Workspace-level paths that are not items (e.g. …/w/default/overview) still belong to the home area.
   return best ?? { area: areas[0], item: undefined };
 }
