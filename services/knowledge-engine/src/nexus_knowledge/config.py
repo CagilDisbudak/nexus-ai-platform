@@ -84,7 +84,15 @@ class Settings(BaseSettings):
     )
 
     # "deterministic" is a labeled, non-semantic test embedder; it is never the default outside tests.
-    embedding_backend: Literal["fastembed", "deterministic"] = "fastembed"
+    embedding_backend: Literal["fastembed", "deterministic", "bedrock"] = "fastembed"
+    # Amazon Bedrock embeddings (optional, ADR-0043): set NEXUS_KNOWLEDGE_EMBEDDING_BACKEND=bedrock and
+    # NEXUS_KNOWLEDGE_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0. Credentials: AWS default chain (IAM role).
+    bedrock_region: str = "us-east-1"
+    bedrock_embedding_dimension: int = 1024
+    # Document text is sent to AWS: workspaces classified above this level are refused.
+    bedrock_max_classification: Literal["public", "internal", "confidential", "restricted"] = (
+        "internal"
+    )
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
     embedding_cache_dir: str | None = None
     embedding_threads: int | None = Field(default=None, ge=1, le=64)

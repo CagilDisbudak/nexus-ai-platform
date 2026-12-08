@@ -7,6 +7,7 @@ conservative defaults are returned and administrators confirm them.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -15,6 +16,7 @@ import httpx
 import litellm
 
 from nexus_gateway.models import Provider
+from nexus_gateway.providers import bedrock
 from nexus_gateway.providers.litellm_provider import LITELLM_PREFIX
 from nexus_service.errors import ProblemError
 
@@ -164,6 +166,25 @@ async def discover_models(
                     model.context_window = int(value)
             discovered.append(_enrich(kind, model))
         return discovered
+
+    if kind == "bedrock":
+        try:
+            region = bedrock.region_of(provider.settings)
+            found = await asyncio.to_thread(bedrock.list_foundation_models, region)
+        except Exception:  # noqa: BLE001 - no AWS credentials or no access: fall back to the catalog
+            found = []
+        if found:
+            return [
+                DiscoveredModel(
+                    item["model_id"],
+                    item["name"],
+                    "provider",
+                    item["kind"],
+                    supports_streaming=item["supports_streaming"],
+                    supports_vision=item["supports_vision"],
+                )
+                for item in found[:_CATALOG_LIMIT]
+            ]
 
     # Cloud catalogs (no network call): Anthropic, Gemini, Bedrock.
     names = sorted(litellm.models_by_provider.get(LITELLM_PREFIX[kind], []))[:_CATALOG_LIMIT]

@@ -161,6 +161,66 @@ class DeterministicEmbedder:
         return self._vector(text)
 
 
+class BedrockEmbedder:
+    """Amazon Titan Text Embeddings through Bedrock `InvokeModel` (AWS-002, ADR-0043). Untested against AWS.
+
+    Credentials come from the AWS default chain (IAM role); the region from `NEXUS_KNOWLEDGE_BEDROCK_REGION`. Document
+    text leaves the deployment, so the knowledge engine refuses it for workspaces classified above
+    `NEXUS_KNOWLEDGE_BEDROCK_MAX_CLASSIFICATION`. Chunk sizes are measured with the regex tokenizer (approximate).
+    """
+
+    backend = "bedrock"
+    simulated = False
+    DIMENSIONS = (256, 512, 1024)
+
+    def __init__(
+        self, model: str, *, region: str, dimension: int, client: Any | None = None
+    ) -> None:
+        if dimension not in self.DIMENSIONS:
+            raise EmbeddingError(f"Titan embeddings support dimensions {self.DIMENSIONS}.")
+        self.model = model
+        self._dimension = dimension
+        if client is None:
+            import boto3
+
+            client = boto3.client("bedrock-runtime", region_name=region)
+        self._client = client
+
+    @property
+    def dimension(self) -> int:
+        return self._dimension
+
+    @property
+    def tokenizer(self) -> Tokenizer:
+        return RegexTokenizer()
+
+    def _embed(self, text: str) -> list[float]:
+        import json
+
+        try:
+            response = self._client.invoke_model(
+                modelId=self.model,
+                contentType="application/json",
+                accept="application/json",
+                body=json.dumps(
+                    {"inputText": text, "dimensions": self._dimension, "normalize": True}
+                ),
+            )
+            body = json.loads(response["body"].read())
+        except Exception as exc:
+            raise EmbeddingError(f"Bedrock embedding failed: {type(exc).__name__}") from exc
+        vector = body.get("embedding")
+        if not isinstance(vector, list) or len(vector) != self._dimension:
+            raise EmbeddingError("Bedrock returned an embedding of an unexpected size.")
+        return [float(value) for value in vector]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._embed(text) for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._embed(text)
+
+
 _cache: dict[tuple[str, str], Embedder] = {}
 _cache_lock = threading.Lock()
 
@@ -179,6 +239,12 @@ def get_embedder(
         if embedder is None:
             if backend == "deterministic":
                 embedder = DeterministicEmbedder()
+            elif backend == "bedrock":
+                embedder = BedrockEmbedder(
+                    model,
+                    region=settings.bedrock_region,
+                    dimension=settings.bedrock_embedding_dimension,
+                )
             elif backend == "fastembed":
                 embedder = FastEmbedEmbedder(
                     model,
