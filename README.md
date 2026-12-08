@@ -13,13 +13,13 @@
 
 ---
 
-> **Project status: Phase 9 (observability) implemented; Phases 10–11 next.** The control plane
+> **Project status: Phase 10 (optional AWS integration) implemented; Phase 11 next.** The control plane
 > (identity, tenancy, access control, audit, approvals, workflows, feature flags), the LLM gateway, the knowledge
 > engine (documents, eight retrieval strategies, the RAG Playground, evaluations, code intelligence), the agent engine
 > (multi-agent executions, skills, memory, the Agentic SDLC agents), the MCP integration hub, the sandbox runner, the
 > workflow bridge (Flowable) and worker, Kafka domain events, and the dashboard are implemented and tested. Not
 > verified with a real model yet: the end-to-end Agentic SDLC run (Phase 6) and the model-based retrieval strategies
-> and judge (Phase 7; see [ROADMAP.md](ROADMAP.md)). AWS and Kubernetes arrive in Phases 10–11. Nothing
+> and judge (Phase 7; see [ROADMAP.md](ROADMAP.md)). AWS integrations are optional and untested against AWS ([docs/cloud/aws.md](docs/cloud/aws.md)); Kubernetes arrives in Phase 11. Nothing
 > in this README describes functionality that does not exist yet unless it is explicitly marked as planned.
 
 <p align="center">
@@ -63,6 +63,7 @@ giving up control. NexusAI is designed around that constraint:
 | BPMN on Flowable | Published workflows compile to BPMN 2.0 (with diagram layout) and run on Flowable in a Spring Boot bridge; a Python worker executes every node with the starter's delegated permissions; runs survive restarts, recorded job outcomes prevent repeated side effects, retries with backoff (external writes never retry automatically), error edges, idempotent starts, pause, resume, and cancel; a bpmn-js viewer and live node states in the dashboard |
 | Events and sagas | Transactional outbox for domain events, relayed to Kafka with an idempotent producer; the worker consumes approval decisions exactly once in effect (processed-event records), dead-letters events that keep failing, and replays them only on an authorized request; failed runs compensate recorded steps in reverse order and report effects that cannot be undone |
 | Observability | OpenTelemetry traces across every service (one trace per agent execution, keyed by its ID), Prometheus metrics (HTTP, model calls, tokens, cost, time to first token, tools, retrieval, queues, Kafka lag, PostgreSQL, RabbitMQ, Qdrant), Grafana dashboards with SLIs against labeled SLO targets, Jaeger, and self-hosted Langfuse for generations, tools, and sessions; secrets and prompts are redacted before export |
+| AWS (optional) | Amazon Bedrock models through the gateway (IAM role or Bedrock API key, region, live model discovery with capability mapping), Bedrock embeddings, Bedrock Agents and AgentCore Runtime/Memory adapters, least-privilege Terraform templates (never applied automatically); every integration marked tested or untested in [docs/cloud/aws.md](docs/cloud/aws.md) |
 | Feature flags | Organization values with workspace overrides for Workflows, HTTP Request nodes (off by default), the RAG Playground, and Evaluations, enforced by the services and reflected in the navigation |
 | Service accounts and invitations | Non-human principals with their own roles and API keys; invitation links that do not reveal whether an email is registered |
 | Code intelligence | Connect a repository (sample, Git https URL, or archive); Tree-sitter analysis of Python, JavaScript, TypeScript, and Java into a code graph whose relationships are marked static or inferred; endpoints, models, tests, dependencies; interactive graph, impact analysis, semantic code search, summaries with documented limitations |
@@ -340,7 +341,7 @@ NexusAI makes no regulatory compliance claims.
 | 7 | Advanced RAG strategies and evaluation lab | Done (model-based strategies not verified with a real model) |
 | 8 | Visual workflows, Kafka events, Flowable BPMN, sagas | Done |
 | 9 | Observability (OpenTelemetry, Prometheus, Grafana, Langfuse) | Done |
-| 10 | Optional AWS integration (Bedrock, AgentCore) | Planned |
+| 10 | Optional AWS integration (Bedrock, AgentCore) | Done (untested against AWS) |
 | 11 | Kubernetes, Helm, load testing, release | Planned |
 
 Acceptance criteria for every phase are listed in [ROADMAP.md](ROADMAP.md); current work is tracked in

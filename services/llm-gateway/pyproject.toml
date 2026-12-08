@@ -5,6 +5,8 @@ description = "NexusAI LLM gateway: provider abstraction, routing, resilience, b
 requires-python = ">=3.13,<3.14"
 license = "MIT"
 dependencies = [
+  # Amazon Bedrock model discovery (ListFoundationModels); invocation goes through LiteLLM (ADR-0043).
+  "boto3==1.44.19",
   "alembic==1.20.1",
   "cryptography==51.0.1",
   "fastapi==0.165.2",

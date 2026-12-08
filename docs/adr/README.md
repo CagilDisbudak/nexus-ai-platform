@@ -50,6 +50,7 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | [0040](0040-telemetry-pipeline.md) | Telemetry pipeline: OpenTelemetry, Prometheus, redaction | Accepted |
 | [0041](0041-ai-observability-langfuse.md) | AI observability with self-hosted Langfuse (LangSmith optional) | Accepted |
 | [0042](0042-sli-slo-and-dashboards.md) | SLIs, SLO targets, and Grafana dashboards | Accepted |
+| [0043](0043-aws-integration.md) | Optional AWS integration (Bedrock, Bedrock Agents, AgentCore) | Accepted |
 
 ## Coverage of the brief's required ADR topics (brief §32)
 
