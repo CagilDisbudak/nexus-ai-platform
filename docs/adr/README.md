@@ -51,6 +51,8 @@ ADRs are immutable once accepted; a changed decision is recorded in a new ADR th
 | [0041](0041-ai-observability-langfuse.md) | AI observability with self-hosted Langfuse (LangSmith optional) | Accepted |
 | [0042](0042-sli-slo-and-dashboards.md) | SLIs, SLO targets, and Grafana dashboards | Accepted |
 | [0043](0043-aws-integration.md) | Optional AWS integration (Bedrock, Bedrock Agents, AgentCore) | Accepted |
+| [0044](0044-kubernetes-deployment.md) | Kubernetes deployment with one Helm chart | Accepted |
+| [0045](0045-dashboard-shell-design-system-and-localization.md) | Dashboard shell, design system, and localization | Accepted |
 
 ## Coverage of the brief's required ADR topics (brief §32)
 

@@ -1,0 +1,161 @@
+{{- range $name, $svc := .Values.services }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{- include "nexusai.labels" $ | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "nexusai.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ $name }}
+spec:
+  {{- if not (and $svc.autoscaling $svc.autoscaling.enabled) }}
+  replicas: 1
+  {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app.kubernetes.io/name: {{ $name }} }
+  template:
+    metadata:
+      labels:
+        {{- include "nexusai.labels" $ | nindent 8 }}
+        app.kubernetes.io/name: {{ $name }}
+        nexusai/tier: {{ if $svc.public }}edge{{ else }}app{{ end }}
+      annotations:
+        checksum/edge-config: {{ include (print $.Template.BasePath "/edge-config.yaml") $ | sha256sum }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+        {{- if $svc.runAsUser }}
+        runAsUser: {{ $svc.runAsUser }}
+        runAsGroup: {{ $svc.runAsUser }}
+        {{- end }}
+      {{- if $svc.migrate }}
+      initContainers:
+        - name: migrate
+          image: {{ $svc.image }}
+          imagePullPolicy: {{ $.Values.imagePullPolicy }}
+          command: {{ toJson $svc.migrate }}
+          envFrom: [{ secretRef: { name: {{ $.Values.existingSecret }} } }]
+          env:
+            {{- range $key, $value := $.Values.common.env }}
+            - { name: {{ $key }}, value: {{ $value | quote }} }
+            {{- end }}
+            {{- range $key, $value := $svc.env }}
+            - { name: {{ $key }}, value: {{ $value | quote }} }
+            {{- end }}
+          securityContext: {{- toYaml $.Values.containerSecurityContext | nindent 12 }}
+          resources: {{- toYaml $svc.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- range $index, $path := $svc.writablePaths }}
+            - { name: writable-{{ $index }}, mountPath: {{ $path }} }
+            {{- end }}
+            {{- if $svc.secretFiles }}
+            - { name: secret-files, mountPath: {{ $svc.secretFiles.mountPath }}, readOnly: true }
+            {{- end }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ $svc.image }}
+          imagePullPolicy: {{ $.Values.imagePullPolicy }}
+          {{- if $svc.command }}
+          command: {{ toJson $svc.command }}
+          {{- end }}
+          envFrom: [{ secretRef: { name: {{ $.Values.existingSecret }} } }]
+          env:
+            {{- range $key, $value := $.Values.common.env }}
+            - { name: {{ $key }}, value: {{ $value | quote }} }
+            {{- end }}
+            {{- range $key, $value := $svc.env }}
+            - { name: {{ $key }}, value: {{ $value | quote }} }
+            {{- end }}
+          {{- if $svc.port }}
+          ports: [{ name: http, containerPort: {{ $svc.port }} }]
+          livenessProbe:
+            httpGet: { path: {{ $svc.probes.live }}, port: http, httpHeaders: [{ name: Host, value: localhost }] }
+            periodSeconds: 15
+            failureThreshold: 4
+          readinessProbe:
+            httpGet: { path: {{ $svc.probes.ready }}, port: http, httpHeaders: [{ name: Host, value: localhost }] }
+            periodSeconds: 10
+          startupProbe:
+            httpGet: { path: {{ $svc.probes.live }}, port: http, httpHeaders: [{ name: Host, value: localhost }] }
+            periodSeconds: 5
+            failureThreshold: 60
+          {{- end }}
+          lifecycle:
+            # Lets endpoints drain before SIGTERM (graceful shutdown).
+            preStop: { sleep: { seconds: 5 } }
+          securityContext: {{- toYaml $.Values.containerSecurityContext | nindent 12 }}
+          resources: {{- toYaml $svc.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- range $index, $path := $svc.writablePaths }}
+            - { name: writable-{{ $index }}, mountPath: {{ $path }} }
+            {{- end }}
+            {{- if $svc.secretFiles }}
+            - { name: secret-files, mountPath: {{ $svc.secretFiles.mountPath }}, readOnly: true }
+            {{- end }}
+            {{- if eq $name "edge" }}
+            - { name: edge-config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true }
+            {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: { medium: Memory, sizeLimit: 256Mi } }
+        {{- if $svc.secretFiles }}
+        - { name: secret-files, secret: { secretName: {{ $svc.secretFiles.secret }}, defaultMode: 0440 } }
+        {{- end }}
+        {{- range $index, $path := $svc.writablePaths }}
+        - { name: writable-{{ $index }}, emptyDir: {} }
+        {{- end }}
+        {{- if eq $name "edge" }}
+        - { name: edge-config, configMap: { name: edge-config } }
+        {{- end }}
+{{- if $svc.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "nexusai.labels" $ | nindent 4 }}
+spec:
+  selector: { app.kubernetes.io/name: {{ $name }} }
+  ports: [{ name: http, port: {{ if $svc.public }}80{{ else }}{{ $svc.port }}{{ end }}, targetPort: http }]
+{{- end }}
+{{- if and $svc.autoscaling $svc.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels: {{- include "nexusai.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $name }} }
+  minReplicas: {{ $svc.autoscaling.min }}
+  maxReplicas: {{ $svc.autoscaling.max }}
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: {{ $svc.autoscaling.cpu }} } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "nexusai.labels" $ | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: {{ $name }} }
+{{- end }}
+{{- end }}

@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 
+import { openArea, openModule } from "./support/navigation";
+
 // Needs the enterprise profile (`make up-enterprise`): the workflow bridge (Flowable), worker, and Kafka.
+// CI starts only the core profile, so this spec runs only when NEXUS_E2E_ENTERPRISE=1.
+test.skip(
+  !process.env.NEXUS_E2E_ENTERPRISE,
+  "Set NEXUS_E2E_ENTERPRISE=1 with the enterprise profile running (make up-enterprise).",
+);
 const PASSWORD = "Correct-Horse-Battery-Staple-2026";
 
 test.setTimeout(4 * 60_000);
@@ -19,7 +26,7 @@ test("edit, validate, publish, and run a workflow; feature flags hide the module
   await expect(page).toHaveURL(new RegExp(`/o/e2e-wf-${stamp}/w/default/overview$`));
   const nav = page.getByRole("navigation", { name: "Main" });
 
-  await nav.getByRole("link", { name: "Workflows" }).click();
+  await openModule(page, "Workflows");
   await expect(page.getByRole("heading", { level: 1, name: "Workflows" })).toBeVisible();
   await expect(page.getByText("No workflows yet")).toBeVisible();
   await page.getByRole("button", { name: "New workflow" }).click();
@@ -54,14 +61,21 @@ test("edit, validate, publish, and run a workflow; feature flags hide the module
   await expect(page.getByRole("list", { name: "Activities" })).toContainText("startEvent");
 
   // Turning the module off for the organization hides it.
-  await nav.getByRole("link", { name: "Feature flags" }).click();
+  await openModule(page, "Feature flags");
   await expect(page.getByRole("heading", { level: 1, name: "Feature flags" })).toBeVisible();
   // The checkbox reflects the saved value, so it changes once the server has stored it.
   const workflowsFlag = page.getByRole("checkbox", { name: "workflows for the organization" });
   await workflowsFlag.click();
   await expect(workflowsFlag).not.toBeChecked();
-  await expect(nav.getByRole("link", { name: "Workflows" })).toBeHidden({ timeout: 10_000 });
+  await openArea(page, "Workflows");
+  await expect(nav.getByRole("link", { name: "Workflows", exact: true })).toBeHidden({
+    timeout: 10_000,
+  });
+  await openModule(page, "Feature flags");
   await workflowsFlag.click();
   await expect(workflowsFlag).toBeChecked();
-  await expect(nav.getByRole("link", { name: "Workflows" })).toBeVisible({ timeout: 10_000 });
+  await openArea(page, "Workflows");
+  await expect(nav.getByRole("link", { name: "Workflows", exact: true })).toBeVisible({
+    timeout: 10_000,
+  });
 });
