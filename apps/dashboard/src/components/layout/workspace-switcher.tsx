@@ -10,34 +10,34 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useOrg } from "@/features/organizations/org-context";
-import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
+import { CLASSIFICATION_LABELS } from "@/lib/permissions";
 
-export function WorkspaceSwitcher({ collapsed = false }: { collapsed?: boolean }) {
+export function WorkspaceSwitcher() {
   const navigate = useNavigate();
   const { workspaces, currentWorkspace, workspacePath, orgPath } = useOrg();
+  const { t } = useI18n();
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="Switch workspace"
-        className={cn(
-          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          collapsed && "justify-center px-0",
-        )}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         <BoxIcon className="size-4 shrink-0 text-muted-foreground" />
-        {!collapsed && (
-          <>
-            <span className="min-w-0 flex-1 truncate">
-              <span className="text-muted-foreground">Workspace · </span>
-              {currentWorkspace?.name ?? "None"}
+        <span className="min-w-0 flex-1 truncate">
+          {currentWorkspace?.name ?? t("None")}
+          {currentWorkspace && (
+            <span className="text-muted-foreground">
+              {" · "}
+              {t(CLASSIFICATION_LABELS[currentWorkspace.data_classification])}
             </span>
-            <ChevronsUpDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          </>
-        )}
+          )}
+        </span>
+        <ChevronsUpDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuLabel>Workspaces you can access</DropdownMenuLabel>
+        <DropdownMenuLabel>{t("Workspaces you can access")}</DropdownMenuLabel>
         {workspaces.map((workspace) => (
           <DropdownMenuItem
             key={workspace.id}
@@ -45,15 +45,17 @@ export function WorkspaceSwitcher({ collapsed = false }: { collapsed?: boolean }
           >
             <BoxIcon />
             <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
-            {workspace.id === currentWorkspace?.id && <CheckIcon className="!text-primary" />}
+            {workspace.id === currentWorkspace?.id && <CheckIcon className="!text-signal" />}
           </DropdownMenuItem>
         ))}
         {workspaces.length === 0 && (
-          <p className="px-2 py-1.5 text-xs text-muted-foreground">No accessible workspaces.</p>
+          <p className="px-2 py-1.5 text-xs text-muted-foreground">
+            {t("No accessible workspaces.")}
+          </p>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void navigate(orgPath("workspaces"))}>
-          <Settings2Icon /> Manage workspaces
+          <Settings2Icon /> {t("Manage workspaces")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

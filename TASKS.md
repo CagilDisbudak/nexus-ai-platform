@@ -2,22 +2,42 @@
 
 Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started · `[!]` blocked (see notes)
 
-**Current phase:** Phase 10 — AWS integration: **implemented; PR pending** (branch `feat/phase-10-aws`, stacked on
-Phase 9 PR #11). Next: Phase 11 (production hardening, Kubernetes/Helm, load tests, release). The user wants fast
-progress: relevant tests only, no long CI waits.
+**Current phase:** All phases (0–11) implemented (2026-12-08). Completion status: [docs/completion-report.md](docs/completion-report.md).
 **Repository:** https://github.com/CagilDisbudak/nexus-ai-platform (private).
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-08
 
-## Next steps
+## Open items (follow-ups, not blocking the release)
 
-1. Merge the Phase 8 PR after CI, then Phase 9 (observability): read ROADMAP Phase 9, REQUIREMENTS OBS-*, ARCHITECTURE
-   (OpenTelemetry, Prometheus, Grafana, Langfuse); write ADRs before code. Mind memory: the enterprise profile uses
-   about 4 GB on top of the core profile; observability adds more.
-2. Pending user decision: `Security / Dependency review` — the auto-mode classifier blocks editing the workflow; the user
-   can edit `.github/workflows/security.yml` (add `&& !github.event.repository.private` to the job condition), allow it,
-   or make the repository public.
+1. **Real-model verification:**
+   - the full Agentic SDLC run (Phase 6, DEMO-001);
+   - the model-based retrieval strategies and the LLM judge (Phase 7).
+
+   Both need more memory than the development machine has free.
+2. **Load testing (Phase 11, acceptance criterion 2):** deferred by the user. The scenario is in
+   `tests/load/locustfile.py` and the method in `docs/operations/load-testing.md`.
+3. **Follow-ups from the hardening evaluation:**
+   - PostgreSQL row-level security for the audit, approval, and memory tables;
+   - OIDC single sign-on;
+   - restricted egress;
+   - network policies verified on a CNI that enforces them.
+4. **README screenshots in the previous dashboard frame:**
+   - real-model screenshots 10, 13, 14, and 20 (need LM Studio);
+   - workflow screenshots 26 and 27 (need `make up-enterprise`).
+5. **Pending user decision:** the `Security / Dependency review` job fails with HTTP 403 on this private repository.
 
 ---
+
+## Phase 11 — Production hardening and release (Done, 2026-12-08)
+
+- [x] Helm chart `deploy/helm/nexusai`: `helm lint` passes; installed on kind 1.37 with 16 pods ready, edge returned
+      200, and a registration returned 201. ADR-0044 and `docs/operations/kubernetes.md`.
+- [x] Security hardening evaluation (`docs/security/hardening-evaluation.md`).
+- [x] License inventory (`docs/legal/`).
+- [x] Dashboard redesign: shell, command palette, Turkish localization, new overview (ADR-0045, by the user).
+- [x] README GIFs (`e2e/readme-gifs.spec.ts` and `scripts/make-readme-gifs.sh`, 7 recordings) and refreshed
+      screenshots.
+- [x] Completion report against brief §37 (`docs/completion-report.md`).
+- [!] Load test: the scenario is written, but measurement was deferred by the user.
 
 ## Phase 0 — Architecture and planning (Done, 2026-12-05)
 

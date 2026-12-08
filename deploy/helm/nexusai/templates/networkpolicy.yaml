@@ -1,0 +1,44 @@
+{{- if .Values.networkPolicy.enabled }}
+# Default deny for ingress; then: anyone -> edge, edge and apps -> apps, apps -> infrastructure.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  labels: {{- include "nexusai.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-edge
+  labels: {{- include "nexusai.labels" . | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { nexusai/tier: edge } }
+  ingress: [{ ports: [{ port: 8080 }] }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-apps-from-nexus
+  labels: {{- include "nexusai.labels" . | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { nexusai/tier: app } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { nexusai/tier: edge } }
+        - podSelector: { matchLabels: { nexusai/tier: app } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-infrastructure-from-apps
+  labels: {{- include "nexusai.labels" . | nindent 4 }}
+spec:
+  podSelector: { matchLabels: { nexusai/tier: infrastructure } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { nexusai/tier: app } }
+        - podSelector: { matchLabels: { nexusai/tier: infrastructure } }
+{{- end }}

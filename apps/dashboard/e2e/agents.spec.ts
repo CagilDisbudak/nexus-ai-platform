@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 
 import { expect, test } from "@playwright/test";
 
+import { openModule } from "./support/navigation";
+
 // Registration is rate limited per client IP; each run registers one account.
 const PASSWORD = "Correct-Horse-Battery-Staple-2026";
 
@@ -33,10 +35,8 @@ test("install agents and skills, manage memory, and follow a real execution to i
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page).toHaveURL(new RegExp(`/o/e2e-agents-${stamp}/w/default/overview$`));
 
-  const nav = page.getByRole("navigation", { name: "Main" });
-
   // Agents: the default Research and Supervisor agents.
-  await nav.getByRole("link", { name: "Agents" }).click();
+  await openModule(page, "Agents");
   await expect(page.getByRole("heading", { level: 1, name: "Agents" })).toBeVisible();
   await expect(page.getByText("No agents yet")).toBeVisible();
   await page.getByRole("button", { name: "Install default agents" }).first().click();
@@ -49,7 +49,7 @@ test("install agents and skills, manage memory, and follow a real execution to i
   await expect(page.getByRole("list", { name: "Agent versions" })).toContainText("Version 1");
 
   // Skills: install one from the catalog, then validate and create one from a pasted SKILL.md.
-  await nav.getByRole("link", { name: "Skills" }).click();
+  await openModule(page, "Skills");
   await expect(page.getByRole("heading", { level: 1, name: "Skills" })).toBeVisible();
   await page.getByRole("tab", { name: "Catalog" }).click();
   await page.getByRole("button", { name: "Install rest-api-design" }).click();
@@ -69,7 +69,7 @@ test("install agents and skills, manage memory, and follow a real execution to i
   await expect(page.getByRole("link", { name: "rest-api-design" })).toBeVisible();
 
   // Memory: a person's memory is approved immediately and can be exported.
-  await nav.getByRole("link", { name: "Memory" }).click();
+  await openModule(page, "Memory");
   await expect(page.getByRole("heading", { level: 1, name: "Memory" })).toBeVisible();
   await expect(page.getByText(/Nothing to review/)).toBeVisible();
   await page.getByRole("button", { name: "Add memory" }).click();
@@ -95,7 +95,7 @@ test("install agents and skills, manage memory, and follow a real execution to i
 
   // Run the Research agent. This organization has no model provider, so the real gateway refuses the
   // model call and the execution must end FAILED with that reason, shown live in the timeline.
-  await nav.getByRole("link", { name: "Agents" }).click();
+  await openModule(page, "Agents");
   await page.getByRole("button", { name: "Run Research" }).click();
   const runDialog = page.getByRole("dialog", { name: "Run Research" });
   await runDialog.getByLabel("Task").fill("How long do refunds take?");
@@ -111,7 +111,7 @@ test("install agents and skills, manage memory, and follow a real execution to i
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
 
   // The run appears in the executions list.
-  await nav.getByRole("link", { name: "Executions" }).click();
+  await openModule(page, "Executions");
   await expect(page.getByRole("row", { name: /How long do refunds take\?/ })).toContainText(
     "Failed",
   );

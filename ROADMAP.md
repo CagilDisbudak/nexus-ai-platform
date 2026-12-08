@@ -359,6 +359,20 @@ release preparation.
 2. Load test results are measured and documented with hardware and configuration; no invented numbers.
 3. The project completion criteria in brief §37 are all satisfied or explicitly reported as not satisfied.
 
+**Verification (2026-12-08):**
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 | Met | `helm lint` passes. The chart (57 resources) installed on kind 1.37 (arm64) with all 16 pods ready; through the edge, `/edge/health` returned 200 and a registration returned 201 ([docs/operations/kubernetes.md](docs/operations/kubernetes.md), ADR-0044). Network policies were created but not enforced: kind's default CNI does not enforce them |
+| 2 | Not met | Load testing was deferred by the user. The Locust scenario and the method are documented in [docs/operations/load-testing.md](docs/operations/load-testing.md); no numbers are published |
+| 3 | Met | [docs/completion-report.md](docs/completion-report.md): 20 criteria met and 3 partially met (real-model runs and AWS), with evidence |
+
+Also delivered:
+- the security hardening evaluation (row-level security and OIDC recorded as follow-ups);
+- the license inventory ([docs/legal](docs/legal/third-party.md));
+- the redesigned dashboard (ADR-0045);
+- refreshed README screenshots and GIFs recorded from the running application.
+
 ---
 
 ## Environment assumptions recorded in Phase 0

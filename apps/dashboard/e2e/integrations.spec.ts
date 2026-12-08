@@ -1,5 +1,7 @@
 import { expect, request, test } from "@playwright/test";
 
+import { openModule } from "./support/navigation";
+
 // Registration is rate limited per client IP; this run registers two accounts (requester and approver).
 const PASSWORD = "Correct-Horse-Battery-Staple-2026";
 // The demonstration MCP server as the hub reaches it inside Compose.
@@ -26,10 +28,8 @@ test("register an MCP server, review tools, and complete an approval with separa
   await page.getByRole("button", { name: "Create organization" }).click();
   await expect(page).toHaveURL(new RegExp(`/o/${slug}/w/default/overview$`));
 
-  const nav = page.getByRole("navigation", { name: "Main" });
-
   // Integrations: add the demo server over Streamable HTTP; discovery finds 10 tools, all disabled.
-  await nav.getByRole("link", { name: "Integrations" }).click();
+  await openModule(page, "Integrations");
   await expect(page.getByRole("heading", { level: 1, name: "Integrations" })).toBeVisible();
   await expect(page.getByText("No MCP servers yet")).toBeVisible();
   await page.getByRole("button", { name: "Add server" }).first().click();
@@ -102,7 +102,7 @@ test("register an MCP server, review tools, and complete an approval with separa
 
   // Invite a security reviewer; the link is shown once.
   const reviewerEmail = `e2e-mcp-reviewer-${stamp}@example.com`;
-  await nav.getByRole("link", { name: "Team members" }).click();
+  await openModule(page, "Team members");
   await page.getByRole("button", { name: "Invite member" }).click();
   const inviteDialog = page.getByRole("dialog", { name: "Invite member" });
   await inviteDialog.getByLabel("Email").fill(reviewerEmail);
@@ -150,7 +150,7 @@ test("register an MCP server, review tools, and complete an approval with separa
   await reviewerContext.close();
 
   // Back as the requester: the same call with the approval runs once.
-  await nav.getByRole("link", { name: "Integrations" }).click();
+  await openModule(page, "Integrations");
   await page.getByRole("link", { name: "Service desk" }).click();
   await page.getByRole("button", { name: "Try notify_customer" }).click();
   tryNotify = page.getByRole("dialog", { name: "Try notify_customer" });
@@ -168,7 +168,7 @@ test("register an MCP server, review tools, and complete an approval with separa
   await tryNotify.getByRole("button", { name: "Close" }).first().click();
 
   // Both calls and the refusal are in the invocation history.
-  await nav.getByRole("link", { name: "Integrations" }).click();
+  await openModule(page, "Integrations");
   await page.getByRole("tab", { name: "Invocation history" }).click();
   const history = page.getByRole("table", { name: "Invocation history" });
   await expect(history.getByRole("row").filter({ hasText: "approval_already_used" })).toHaveCount(

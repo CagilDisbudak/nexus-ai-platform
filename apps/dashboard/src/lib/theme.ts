@@ -9,7 +9,7 @@ interface ThemeState {
   toggle: () => void;
 }
 
-/** Only the theme preference is persisted in localStorage. */
+/** The theme preference is persisted in localStorage (display preferences only, never credentials). */
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set, get) => ({
@@ -25,4 +25,7 @@ export function applyTheme(theme: Theme): void {
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", theme === "dark" ? "#04060a" : "#f3f4f7");
 }

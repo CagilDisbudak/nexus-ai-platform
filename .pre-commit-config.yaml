@@ -10,12 +10,16 @@ repos:
       - id: end-of-file-fixer
       - id: check-yaml
         args: [--allow-multiple-documents]
+        # Helm templates are Go templates, not YAML; `helm lint` checks them.
+        exclude: ^deploy/helm/.*/templates/
       - id: check-toml
       - id: check-json
         exclude: ^apps/dashboard/tsconfig.*\.json$
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=500]
+        # README animations recorded by scripts/make-readme-gifs.sh.
+        exclude: ^docs/assets/gifs/.*\.gif$
       - id: detect-private-key
 
   - repo: https://github.com/astral-sh/ruff-pre-commit

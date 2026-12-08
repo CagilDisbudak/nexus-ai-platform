@@ -7,9 +7,11 @@ import { RouterProvider } from "react-router/dom";
 
 import { AppProviders } from "@/app/providers";
 import { routes } from "@/app/routes";
+import { applyPreferences, usePreferencesStore } from "@/lib/preferences";
 import { applyTheme, useThemeStore } from "@/lib/theme";
 
 applyTheme(useThemeStore.getState().theme);
+applyPreferences(usePreferencesStore.getState());
 
 const router = createBrowserRouter(routes);
 const container = document.getElementById("root");

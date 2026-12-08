@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { openModule } from "./support/navigation";
+
 // Registration is rate limited per client IP; each run registers one account.
 const PASSWORD = "Correct-Horse-Battery-Staple-2026";
 
@@ -22,10 +24,9 @@ test("connect the sample repository, explore it, and run the SDLC agents on it w
 }) => {
   const stamp = Date.now().toString();
   await registerOrganization(page, stamp);
-  const nav = page.getByRole("navigation", { name: "Main" });
 
   // Connect the bundled Banking API sample.
-  await nav.getByRole("link", { name: "Repositories" }).click();
+  await openModule(page, "Repositories");
   await expect(page.getByRole("heading", { level: 1, name: "Repositories" })).toBeVisible();
   await expect(page.getByText("No repositories yet")).toBeVisible();
   await page.getByRole("button", { name: "Connect repository" }).first().click();
@@ -75,7 +76,7 @@ test("connect the sample repository, explore it, and run the SDLC agents on it w
   ).toBeVisible();
 
   // Install the Agentic SDLC agents.
-  await nav.getByRole("link", { name: "Agents" }).click();
+  await openModule(page, "Agents");
   await expect(page.getByRole("heading", { level: 1, name: "Agents" })).toBeVisible();
   await page.getByRole("button", { name: "Install SDLC agents" }).first().click();
   await expect(page.getByRole("link", { name: "Agentic SDLC", exact: true })).toBeVisible();
