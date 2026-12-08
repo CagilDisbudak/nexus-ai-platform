@@ -52,6 +52,15 @@ All notable changes to this project are documented here. The format follows
   scans, end-to-end tests, dependency review, and filesystem scanning (actions pinned to commit SHAs);
   Dependabot configuration; pre-commit hooks.
 
+### Added — Phase 10 (optional AWS integration)
+- Bedrock in the LLM gateway: region from provider settings, IAM role (default credential chain) or Bedrock API key,
+  live `ListFoundationModels` discovery with capability mapping (ADR-0043).
+- Bedrock (Titan v2) embeddings backend in the knowledge engine, refused for workspaces above a configured
+  classification.
+- Agent engine adapters for Bedrock Agents, AgentCore Runtime (W3C trace context passed on), and AgentCore Memory.
+- Least-privilege Terraform templates (`infrastructure/terraform/aws`, never applied by NexusAI) and
+  `docs/cloud/aws.md` with setup, cost, cleanup, and tested/untested status; tests without AWS credentials (Stubber).
+
 ### Added — Phase 9 (observability)
 - OpenTelemetry tracing in every service (FastAPI, Django, Celery, httpx, SQLAlchemy, psycopg) with W3C propagation;
   agent executions use their UUID as trace ID across tasks; logs carry `trace_id`/`span_id` (ADR-0040).
