@@ -42,3 +42,5 @@ apps/dashboard/blob-report/
 
 # Local runtime data (development JWT keys)
 .nexus/
+docs/assets/gifs/raw/
+tests/load/results/

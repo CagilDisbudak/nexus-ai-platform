@@ -576,7 +576,7 @@ test("capture README screenshots", async ({ page, baseURL }) => {
 
   // Captured last so the overview shows the gateway's models, requests, and cost.
   await page.goto(`/o/${org.slug}/w/default/overview`);
-  await expect(page.getByRole("heading", { level: 1, name: "Default" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /Maya\./ })).toBeVisible();
   await capture(page, "02-overview");
 });
 

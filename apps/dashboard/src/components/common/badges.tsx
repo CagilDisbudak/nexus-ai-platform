@@ -11,10 +11,17 @@ const classificationVariant = {
   restricted: "destructive",
 } as const;
 
-export function ClassificationBadge({ value }: { value: DataClassification }) {
+/** `label` overrides the English label, e.g. with a translation. */
+export function ClassificationBadge({
+  value,
+  label,
+}: {
+  value: DataClassification;
+  label?: string;
+}) {
   return (
     <Badge variant={classificationVariant[value]}>
-      <ShieldIcon /> {CLASSIFICATION_LABELS[value]}
+      <ShieldIcon /> {label ?? CLASSIFICATION_LABELS[value]}
     </Badge>
   );
 }
