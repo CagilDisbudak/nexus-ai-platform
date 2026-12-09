@@ -74,7 +74,7 @@ Neo4j → relationships · Langfuse → AI observability · LangSmith → option
 | Frontend lint / types / unit tests / build | `make lint-frontend` · `make typecheck-frontend` · `make test-frontend` · `make build-frontend` |
 | End-to-end tests against the running stack (workflows: `make up-enterprise` and `NEXUS_E2E_ENTERPRISE=1`) | `make test-e2e` |
 | Regenerate README screenshots (running stack) | `NEXUS_CAPTURE_SCREENSHOTS=1 pnpm --dir apps/dashboard test:e2e readme-screenshots` |
-| Record README GIFs (running stack, ffmpeg) | `NEXUS_CAPTURE_GIFS=1 pnpm --dir apps/dashboard test:e2e readme-gifs && scripts/make-readme-gifs.sh` |
+| Record README GIFs (running stack, ffmpeg, LM Studio model via `NEXUS_GIF_LM_STUDIO_URL` / `_MODEL`) | `NEXUS_CAPTURE_GIFS=1 pnpm --dir apps/dashboard test:e2e readme-gifs && scripts/make-readme-gifs.sh` |
 | Everything CI runs locally | `make check` |
 | Export OpenAPI schema | `make openapi` |
 | Security scans (Bandit, Trivy via Docker) | `make security` |
