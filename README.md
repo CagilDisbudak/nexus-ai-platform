@@ -20,7 +20,7 @@ Security lives in code, not in the prompt.
 
 <br />
 
-<img src="docs/assets/gifs/01-tour.gif" alt="A tour of the NexusAI dashboard: overview, agents, knowledge, models, governance, and settings" width="900" />
+<img src="docs/assets/screenshots/02-overview.png" alt="The NexusAI workspace overview: live platform flow, pending decisions, gateway traffic, and recent activity" width="900" />
 
 </div>
 
@@ -42,41 +42,39 @@ model. NexusAI is built on that constraint.
 
 ## See it in action
 
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/assets/gifs/02-command-palette.gif" alt="Opening the Playground from the command palette and streaming a response" />
-      <p align="center"><b>Command palette and Playground</b><br /><sub>Press ⌘K to jump to the Playground and stream a response through the LLM gateway.</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/assets/gifs/03-knowledge-answer.gif" alt="A knowledge base answering a question with citations" />
-      <p align="center"><b>Cited answers</b><br /><sub>Answers come only from your documents, with citations to the exact passages.</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="docs/assets/gifs/04-approval.gif" alt="A security reviewer approving an exact, hash-bound tool action" />
-      <p align="center"><b>Human approvals</b><br /><sub>A reviewer approves the exact action. The requester cannot approve their own request.</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/assets/gifs/05-code-intelligence.gif" alt="Repository files, code graph, and summary" />
-      <p align="center"><b>Code intelligence</b><br /><sub>Tree-sitter analysis shown as a file viewer, a code graph, and a summary.</sub></p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="docs/assets/gifs/06-agents-and-skills.gif" alt="Agents, skills, and MCP integrations" />
-      <p align="center"><b>Agents, skills, and MCP tools</b><br /><sub>Every tool stays disabled until a person reviews it.</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/assets/gifs/07-language-and-theme.gif" alt="Switching to Turkish and between dark and light themes" />
-      <p align="center"><b>English and Turkish, dark and light</b><br /><sub>Switch language and theme from the top bar or the command palette.</sub></p>
-    </td>
-  </tr>
-</table>
+Four short recordings of the running application. The numbered caption at the top of each recording says what is
+happening.
 
-<sub>Recorded from the running application with synthetic data. These GIFs use the deterministic model provider, which
-the dashboard labels as simulated. The screenshots below show real output from a local model (Qwen 3.6 35B-A3B).</sub>
+### 1. Ask your own documents
+
+Upload policies, contracts, or manuals, then ask a question. A local model answers using only the retrieved passages,
+and each statement links to its source.
+
+<img src="docs/assets/gifs/01-ask-your-documents.gif" alt="Asking a knowledge base how long a refund takes; a local model answers with numbered citations, and clicking a citation highlights the source passage" width="100%" />
+
+### 2. A person approves what tools do
+
+A tool call that writes outside the platform (here, notifying a customer) is held until a reviewer decides. The
+reviewer sees the exact tool, arguments, and action hash. The requester cannot approve their own request, and the
+decision is recorded permanently.
+
+<img src="docs/assets/gifs/02-human-approval.gif" alt="A security reviewer opens a pending approval, reviews the exact arguments and hash, approves it with a comment, and the decision appears in the history" width="100%" />
+
+### 3. Talk to any model through one gateway
+
+Press ⌘K to jump to the Playground, then chat with a model. The gateway applies permissions, budgets, and data rules
+to every call and records its tokens, cost, and latency.
+
+<img src="docs/assets/gifs/03-model-playground.gif" alt="Opening the Playground from the command palette and receiving a streamed answer from a local Qwen model, with tokens, cost, and latency" width="100%" />
+
+### 4. Understand a codebase
+
+Connect a repository to get its files, an interactive code graph, and a summary of its endpoints, models, and tests.
+
+<img src="docs/assets/gifs/04-code-intelligence.gif" alt="Opening a file in an analyzed repository, exploring the code graph, and reading the summary of API endpoints" width="100%" />
+
+<sub>Recorded from the running application with synthetic data and a local model (Qwen 3.6 35B-A3B in LM Studio). Model
+waits are shortened in the recordings. The cursor and captions are drawn on top of the page for the recording.</sub>
 
 <details>
 <summary><b>More screenshots</b> (agents, workflows, RAG, governance)</summary>
@@ -376,7 +374,9 @@ To regenerate the README media from the running stack:
 
 ```sh
 NEXUS_CAPTURE_SCREENSHOTS=1 pnpm --dir apps/dashboard test:e2e readme-screenshots
-NEXUS_CAPTURE_GIFS=1 pnpm --dir apps/dashboard test:e2e readme-gifs && scripts/make-readme-gifs.sh
+NEXUS_CAPTURE_GIFS=1 NEXUS_GIF_LM_STUDIO_URL=http://host.docker.internal:1234/v1 \
+  NEXUS_GIF_LM_STUDIO_MODEL=qwen/qwen3.6-35b-a3b \
+  pnpm --dir apps/dashboard test:e2e readme-gifs && scripts/make-readme-gifs.sh
 ```
 
 ## Documentation
