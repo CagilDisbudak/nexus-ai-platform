@@ -31,7 +31,8 @@ Status legend: `[x]` done and verified · `[~]` in progress · `[ ]` not started
 - [x] Security hardening evaluation (`docs/security/hardening-evaluation.md`).
 - [x] License inventory (`docs/legal/`).
 - [x] Dashboard redesign: shell, command palette, Turkish localization, new overview (ADR-0045, by the user).
-- [x] README GIFs (`e2e/readme-gifs.spec.ts` and `scripts/make-readme-gifs.sh`, 7 recordings) and all 27 screenshots
+- [x] README GIFs (`e2e/readme-gifs.spec.ts`, `e2e/support/demo-overlay.js`, `scripts/make-readme-gifs.sh`): four
+      captioned stories with a visible cursor and a real local model (2026-12-09), and all 27 screenshots
       refreshed in the new design. The model-based screenshots use Qwen 3.6 35B-A3B in LM Studio, and the workflow
       screenshots use the enterprise profile (2026-12-08).
 - [x] Completion report against brief §37 (`docs/completion-report.md`).
