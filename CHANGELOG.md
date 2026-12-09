@@ -81,6 +81,9 @@ All notable changes to this project are documented here. The format follows
   times, and a unit test that fails on untranslated strings. The shell and the overview are translated.
 - End-to-end tests navigate through the rail and the sub-navigation (`e2e/support/navigation.ts`).
 - Fixed: workflow run pages (`…/workflow-runs/:id`) now highlight the Workflows area. They had fallen back to Workspace.
+- README recordings redone as four full-width stories: documents, approvals, models, and code. Each has numbered
+  on-screen captions, a visible cursor with click ripples, and answers from a local model. Sign-in and model waits
+  are cut from the recordings.
 
 ### Added — Phase 10 (optional AWS integration)
 - Bedrock in the LLM gateway: region from provider settings, IAM role (default credential chain) or Bedrock API key,

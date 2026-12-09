@@ -27,14 +27,14 @@ limits on the development machine.
 | 2 | Users can authenticate and create isolated organizations | Met | Phase 1; `e2e/onboarding.spec.ts`; cross-tenant tests for every tenant-scoped endpoint |
 | 3 | A real local or cloud LLM can be configured | Met | Phase 2, verified with LM Studio (Qwen 3.6 35B-A3B). Cloud providers are configured but not live-verified |
 | 4 | Documents can be uploaded and indexed | Met | Phase 3; `e2e/knowledge.spec.ts` |
-| 5 | RAG answers include valid source citations | Met | Phase 3; invented citations are removed; README GIF `03-knowledge-answer` |
+| 5 | RAG answers include valid source citations | Met | Phase 3; invented citations are removed; README GIF `01-ask-your-documents` |
 | 6 | Multiple retrieval strategies can be compared | Partially met | Phase 7: Classic, Reranking, Hybrid, and GraphRAG were measured live. Multi-query, RAG-Fusion, Self-RAG-inspired, Corrective, and the LLM judge were tested only with a fake gateway, not with a real model |
 | 7 | Agents can be created and executed | Met | Phase 4, with a real local model (README screenshot 14) |
 | 8 | Multi-agent workflows have persistent execution state | Met | Phase 4: LangGraph PostgreSQL checkpoints; a killed worker resumes without repeating side effects |
 | 9 | MCP tools can be discovered and securely invoked | Met | Phase 5; `e2e/integrations.spec.ts` |
-| 10 | Sensitive operations require human approval | Met | Phase 5: hash-bound, single-use approvals with separation of duties; README GIF `04-approval` |
+| 10 | Sensitive operations require human approval | Met | Phase 5: hash-bound, single-use approvals with separation of duties; README GIF `02-human-approval` |
 | 11 | Repositories can be analyzed | Met | Phase 6; `e2e/repositories.spec.ts` |
-| 12 | Code dependency relationships can be visualized | Met | Phase 6 code graph; README GIF `05-code-intelligence` |
+| 12 | Code dependency relationships can be visualized | Met | Phase 6 code graph; README GIF `04-code-intelligence` |
 | 13 | The Agentic SDLC demonstration produces actual code changes and test results | Partially met | Phase 6: the engine runs every stage with a scripted model, and real sandboxes ran the sample's 51 tests. The full run with a real local model failed twice from memory pressure (20 GB model, 12 GB Docker VM, 32 GB host) |
 | 14 | Visual workflows can be created and executed | Met | Phase 8; `e2e/workflows.spec.ts` |
 | 15 | Business workflows can integrate with Flowable | Met | Phase 8: BPMN 2.0 on Flowable through the Spring Boot bridge |
