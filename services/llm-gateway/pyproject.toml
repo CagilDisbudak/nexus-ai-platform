@@ -15,7 +15,7 @@ dependencies = [
   "litellm==1.112.2",
   "nexus-common",
   "nexus-service",
-  "psycopg[binary]==3.3.9",
+  "psycopg[binary]==3.3.10",
   "pydantic==2.14.4",
   "pydantic-settings==2.16.4",
   "sqlalchemy[asyncio]==2.1.10",

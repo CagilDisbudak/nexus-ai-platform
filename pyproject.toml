@@ -34,7 +34,7 @@ dev = [
   "pytest==9.2.0",
   "pytest-django==4.14.0",
   "pytest-cov==7.1.0",
-  "hypothesis==6.170.29",
+  "hypothesis==6.170.35",
   "bandit[toml]==1.9.4",
   "pre-commit==4.7.0",
 ]
