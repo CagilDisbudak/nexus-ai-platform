@@ -6,7 +6,7 @@ requires-python = ">=3.13,<3.14"
 license = "MIT"
 dependencies = [
   "alembic==1.20.1",
-  "boto3==1.44.19",
+  "boto3==1.45.1",
   "celery==5.7.0",
   "charset-normalizer==3.5.3",
   # AES-256-GCM for the delegation tokens of evaluation runs (ADR-0035).

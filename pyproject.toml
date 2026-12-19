@@ -27,14 +27,14 @@ nexus-service = { workspace = true }
 [dependency-groups]
 dev = [
   "nexus-testing",
-  "ruff==0.17.6",
+  "ruff==0.17.7",
   "django-stubs[compatible-mypy]==5.2.9",
   "djangorestframework-stubs[compatible-mypy]==3.16.9",
   "types-jsonschema==4.26.0.20261006",
   "pytest==9.2.0",
   "pytest-django==4.14.0",
   "pytest-cov==7.1.0",
-  "hypothesis==6.170.29",
+  "hypothesis==6.177.0",
   "bandit[toml]==1.9.4",
   "pre-commit==4.7.0",
 ]
