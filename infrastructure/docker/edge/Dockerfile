@@ -3,7 +3,7 @@
 # Mainline NGINX: the 1.30.6 stable image ships NGINX CVEs fixed in 1.30.7, for which no image exists yet.
 ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.31.7-alpine
 
-FROM ${NGINX_IMAGE}
+FROM ${NGINX_IMAGE} AS runtime
 LABEL org.opencontainers.image.title="nexus-edge" \
       org.opencontainers.image.description="NexusAI edge reverse proxy (unprivileged NGINX)" \
       org.opencontainers.image.licenses="MIT"

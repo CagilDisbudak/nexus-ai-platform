@@ -237,6 +237,8 @@ jobs:
           push: false
           load: true
           tags: nexus/${{ matrix.name }}:ci
+          # Always rebuild the runtime stage: a cached `apk upgrade` layer never picks up new security updates.
+          no-cache-filters: runtime
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
       - name: Trivy image scan
