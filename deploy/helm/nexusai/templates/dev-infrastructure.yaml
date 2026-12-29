@@ -1,18 +1,25 @@
 {{- if .Values.devInfrastructure.enabled }}
 {{- $infra := .Values.devInfrastructure }}
 {{- $secret := .Values.existingSecret }}
-{{- /* Single-replica infrastructure for local clusters and evaluation; not a production setup. */}}
+{{- /* Single-replica infrastructure for local clusters and evaluation; not a production setup.
+     Every container runs as its image's non-root user on a read-only root filesystem; `writable` lists the extra
+     paths (besides /tmp and the data volume) that need an emptyDir. */}}
 {{- $items := list
   (dict "name" "postgres" "image" $infra.postgres.image "port" 5432 "storage" $infra.postgres.storage "mount" "/var/lib/postgresql"
+        "uid" 70 "gid" 70 "writable" (list "/var/run/postgresql")
         "env" (list (dict "name" "POSTGRES_USER" "value" "nexus_admin") (dict "name" "POSTGRES_DB" "value" "postgres")
                     (dict "name" "POSTGRES_PASSWORD" "secret" "NEXUS_POSTGRES_ADMIN_PASSWORD"))
         "probe" (list "pg_isready" "-U" "nexus_admin" "-d" "postgres"))
   (dict "name" "rabbitmq" "image" $infra.rabbitmq.image "port" 5672 "storage" "1Gi" "mount" "/var/lib/rabbitmq"
+        "uid" 100 "gid" 101
         "env" (list (dict "name" "RABBITMQ_DEFAULT_USER" "value" "nexus") (dict "name" "RABBITMQ_DEFAULT_VHOST" "value" "nexus")
                     (dict "name" "RABBITMQ_DEFAULT_PASS" "secret" "NEXUS_RABBITMQ_PASSWORD"))
         "probe" (list "rabbitmq-diagnostics" "-q" "ping"))
   (dict "name" "qdrant" "image" $infra.qdrant.image "port" 6333 "storage" $infra.qdrant.storage "mount" "/qdrant/storage"
-        "env" (list (dict "name" "QDRANT__SERVICE__API_KEY" "secret" "NEXUS_QDRANT_API_KEY") (dict "name" "QDRANT__TELEMETRY_DISABLED" "value" "true")))
+        "uid" 1000 "gid" 1000
+        "env" (list (dict "name" "QDRANT__SERVICE__API_KEY" "secret" "NEXUS_QDRANT_API_KEY") (dict "name" "QDRANT__TELEMETRY_DISABLED" "value" "true")
+                    (dict "name" "QDRANT__STORAGE__SNAPSHOTS_PATH" "value" "/qdrant/storage/snapshots")
+                    (dict "name" "QDRANT_INIT_FILE_PATH" "value" "/qdrant/storage/.qdrant-initialized")))
 }}
 {{- range $items }}
 ---
@@ -37,6 +44,7 @@ spec:
   template:
     metadata: {{- include "nexusai.infraPod" . | nindent 6 }}
     spec:
+      securityContext: {{- include "nexusai.infraSecurityContext" . | nindent 8 }}
       automountServiceAccountToken: false
       containers:
         - name: {{ .name }}
@@ -58,9 +66,19 @@ spec:
           readinessProbe:
             tcpSocket: { port: {{ .port }} }
           {{- end }}
-          securityContext: { allowPrivilegeEscalation: false }
+          securityContext: {{- toYaml $.Values.containerSecurityContext | nindent 12 }}
           resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 512Mi } }
-          volumeMounts: [{ name: data, mountPath: {{ .mount }} }]
+          volumeMounts:
+            - { name: data, mountPath: {{ .mount }} }
+            - { name: tmp, mountPath: /tmp }
+            {{- range $index, $path := .writable }}
+            - { name: writable-{{ $index }}, mountPath: {{ $path }} }
+            {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        {{- range $index, $path := .writable }}
+        - { name: writable-{{ $index }}, emptyDir: {} }
+        {{- end }}
   volumeClaimTemplates:
     - metadata: { name: data }
       spec:
@@ -82,6 +100,7 @@ spec:
   template:
     metadata: {{- include "nexusai.infraPod" (dict "name" "redis") | nindent 6 }}
     spec:
+      securityContext: {{- include "nexusai.infraSecurityContext" (dict "uid" 999 "gid" 1000) | nindent 8 }}
       automountServiceAccountToken: false
       containers:
         - name: redis
@@ -90,8 +109,10 @@ spec:
           env: [{ name: REDIS_PASSWORD, valueFrom: { secretKeyRef: { name: {{ $secret }}, key: NEXUS_REDIS_PASSWORD } } }]
           ports: [{ containerPort: 6379 }]
           readinessProbe: { tcpSocket: { port: 6379 } }
-          securityContext: { allowPrivilegeEscalation: false }
+          securityContext: {{- toYaml $.Values.containerSecurityContext | nindent 12 }}
           resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 128Mi } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]
 ---
 apiVersion: v1
 kind: Service
@@ -112,6 +133,7 @@ spec:
   template:
     metadata: {{- include "nexusai.infraPod" (dict "name" "object-store") | nindent 6 }}
     spec:
+      securityContext: {{- include "nexusai.infraSecurityContext" (dict "uid" 1000 "gid" 1000) | nindent 8 }}
       automountServiceAccountToken: false
       containers:
         - name: object-store
@@ -127,10 +149,10 @@ spec:
             - { name: S3_SECRET_KEY, valueFrom: { secretKeyRef: { name: {{ $secret }}, key: NEXUS_S3_SECRET_KEY } } }
           ports: [{ containerPort: 8333 }]
           readinessProbe: { tcpSocket: { port: 8333 } }
-          securityContext: { allowPrivilegeEscalation: false }
+          securityContext: {{- toYaml $.Values.containerSecurityContext | nindent 12 }}
           resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 384Mi } }
-          volumeMounts: [{ name: data, mountPath: /data }]
-      volumes: [{ name: data, emptyDir: {} }]
+          volumeMounts: [{ name: data, mountPath: /data }, { name: tmp, mountPath: /tmp }]
+      volumes: [{ name: data, emptyDir: {} }, { name: tmp, emptyDir: {} }]
 ---
 apiVersion: v1
 kind: Service
@@ -159,6 +181,7 @@ spec:
   template:
     metadata: {{- include "nexusai.infraPod" (dict "name" "db-provision") | nindent 6 }}
     spec:
+      securityContext: {{- include "nexusai.infraSecurityContext" (dict "uid" 70 "gid" 70) | nindent 8 }}
       restartPolicy: OnFailure
       automountServiceAccountToken: false
       containers:
@@ -170,6 +193,7 @@ spec:
             - { name: PGHOST, value: postgres }
             - { name: PGUSER, value: nexus_admin }
             - { name: PGPASSWORD, valueFrom: { secretKeyRef: { name: {{ $secret }}, key: NEXUS_POSTGRES_ADMIN_PASSWORD } } }
-          volumeMounts: [{ name: script, mountPath: /opt/nexus }]
-      volumes: [{ name: script, configMap: { name: db-provision } }]
+          securityContext: {{- toYaml $.Values.containerSecurityContext | nindent 12 }}
+          volumeMounts: [{ name: script, mountPath: /opt/nexus }, { name: tmp, mountPath: /tmp }]
+      volumes: [{ name: script, configMap: { name: db-provision } }, { name: tmp, emptyDir: {} }]
 {{- end }}
