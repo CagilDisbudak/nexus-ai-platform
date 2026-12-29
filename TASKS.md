@@ -533,6 +533,10 @@ Progress (2026-12-06):
       sample repository, demo PR tool enabled, `set=sdlc`.
 - [x] PR #8 merged as `a611766`. CI fixes during review: `dompurify` override to 3.5.1 (CVE-2026-144292 via
       monaco-editor 0.58.0; Trivy HIGH), reaper test waited for the killed container to stop (race seen in CI).
+- [x] Trivy failures on `main` (2026-12-29, branch `fix/ci-trivy-scans`): CI rebuilds runtime layers, Helm development
+      infrastructure hardened, workflow bridge on Spring Boot 4.1.4 and Flowable 8.0.0. Verified: 31 REST calls match the
+      old bridge (only the job fields `endUserId` and `state` were added), processes started on 7.2 finish on 8.0, the
+      image scan is clean. Not verified: the Helm chart on a real cluster, and the full Compose stack.
 
 ## Phase 5 — MCP integration hub and approvals (Done, 2026-12-06)
 

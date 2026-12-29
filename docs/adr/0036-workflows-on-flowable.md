@@ -20,7 +20,8 @@ engine in Python next to Flowable would give two sources of truth for process st
 **One engine.** Visual workflows are graph JSON. The control plane validates the graph, compiles it to BPMN 2.0
 (`workflows/bpmn.py`), and deploys it to Flowable in the `workflow-bridge` service:
 
-- Spring Boot 3.5 with Flowable 7.2, using its process REST and external-job REST APIs only.
+- Spring Boot 4.1 with Flowable 8.0, using its process REST and external-job REST APIs only (Spring Boot 3.5 with
+  Flowable 7.2 until 2026-12-29).
 - Its own database, `nexus_flowable`.
 - A constant-time service-token filter. Only the control plane and the workflow worker hold tokens.
 - The Flowable tenant ID is the workspace ID.

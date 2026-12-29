@@ -34,8 +34,7 @@ issuer/audience/nonce validation and organization mapping. It is listed as a fol
 
 ## Known accepted findings
 
-- `spring-webmvc` 6.2.19 in the workflow bridge has two critical CVEs; the fix exists only in Spring 7, and Flowable
-  7.2 requires Spring Boot 3. The user accepted the risk on 2026-12-07: the bridge is reachable only on the internal
-  network behind a service token.
+- Resolved on 2026-12-29: the two critical `spring-webmvc` 6.2.19 CVEs in the workflow bridge, accepted on 2026-12-07.
+  The bridge now runs Spring Boot 4.1.4 (Spring 7) with Flowable 8.0.0.
 - The `Security / Dependency review` job fails with HTTP 403: dependency review is unavailable on this private
   repository's plan.

@@ -11,6 +11,8 @@ FROM eclipse-temurin:21-jre-noble AS runtime
 LABEL org.opencontainers.image.title="nexus-workflow-bridge" \
       org.opencontainers.image.description="NexusAI workflow bridge: Flowable BPMN engine behind a service-token API" \
       org.opencontainers.image.licenses="Apache-2.0"
+# Apply Ubuntu security updates published after the base image was built.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 nexus && useradd --system --uid 10001 --gid nexus --home /app nexus
 WORKDIR /app
 COPY --from=build /build/target/workflow-bridge.jar /app/workflow-bridge.jar

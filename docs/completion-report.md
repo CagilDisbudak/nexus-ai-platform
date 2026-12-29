@@ -62,7 +62,7 @@ limits on the development machine.
 
 - **Not implemented:** OIDC single sign-on and PostgreSQL row-level security. Both were evaluated and recorded as
   follow-ups ([hardening-evaluation.md](security/hardening-evaluation.md)).
-- **Accepted risk:** two critical CVEs in `spring-webmvc` in the workflow bridge. The fix needs Spring 7, which
-  Flowable does not support yet.
+- **Accepted risk, since resolved:** two critical CVEs in `spring-webmvc` in the workflow bridge. Fixed on 2026-12-29
+  by the upgrade to Spring Boot 4.1 and Flowable 8.0.
 - **Not live-verified:** cloud LLM providers (OpenAI, Anthropic, Gemini, Bedrock).
 - **Not exercised:** network policies, which need a CNI that enforces them. Egress is not restricted.

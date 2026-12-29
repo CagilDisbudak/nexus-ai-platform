@@ -364,3 +364,8 @@ All notable changes to this project are documented here. The format follows
   the lockfiles, Dockerfiles, or the three images.
 - The edge is the single source of `X-Content-Type-Options`, `Referrer-Policy`, and `X-Frame-Options`
   (duplicate upstream copies are hidden).
+- The workflow bridge runs Spring Boot 4.1.4 and Flowable 8.0.0 instead of 3.5.16 and 7.2.0, which removes the
+  accepted `spring-webmvc` CVEs and the pinned Tomcat and Jackson versions. Flowable upgrades its database on first
+  start; back up `nexus_flowable` before deploying.
+- CI image builds always rerun the runtime stage, so OS security updates are no longer served from a stale cache layer.
+- The Helm chart's development infrastructure pods run as non-root with a read-only root filesystem.

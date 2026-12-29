@@ -91,7 +91,7 @@ planned additions; a unit is created only in the phase that gives it real behavi
 | `kafka` + `kafka-init` + `domain-event-relay` | Event log and outbox relay | Apache Kafka 4.4 (KRaft, single node), confluent-kafka producer in the control plane's relay | derived event stream (`nexus.approvals.v1`) | enterprise | P8 | Implemented (ADR-0037) |
 | `elasticsearch` | Lexical index (BM25 for hybrid retrieval) | Elasticsearch 9.5 | derived index | enterprise | P7 | Implemented (ADR-0034) |
 | `neo4j` | Graph store (entity graph for GraphRAG, code graph projection) | Neo4j 2026 Community | derived graph projection | enterprise | P7 | Implemented (ADR-0034) |
-| `workflow-bridge` | BPM service | Spring Boot 3.5, Flowable 7.2 (process and external-job REST behind a service-token filter) | `nexus_flowable` (Flowable engine tables) | enterprise | P8 | Implemented (ADR-0036) |
+| `workflow-bridge` | BPM service | Spring Boot 4.1, Flowable 8.0 (process and external-job REST behind a service-token filter) | `nexus_flowable` (Flowable engine tables) | enterprise | P8 | Implemented (ADR-0036) |
 | `workflow-worker` | Workflow node execution | FastAPI, httpx, aiokafka, SQLAlchemy 2.1, Alembic | `nexus_workflows` (job records, pending approvals, saga steps, processed events, dead letters, outbox) | enterprise | P8 | Implemented (ADR-0036–0038) |
 | `otel-collector`, `prometheus`, `grafana`, `langfuse` | Observability | — | telemetry stores | observability | P9 | Planned |
 
