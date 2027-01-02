@@ -5,7 +5,7 @@ description = "NexusAI demonstration MCP server: a credential-free service desk 
 requires-python = ">=3.13,<3.14"
 license = "MIT"
 dependencies = [
-  "mcp==2.3.0",
+  "mcp==2.4.1",
   "uvicorn==0.55.0",
 ]
 
